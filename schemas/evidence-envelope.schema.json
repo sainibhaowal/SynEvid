@@ -144,6 +144,10 @@
   },
   "description": "Canonical evidence envelope - the single source of truth for all responses",
   "properties": {
+    "command_id": {
+      "description": "Command or tool identifier when supplied by a client adapter",
+      "type": "string"
+    },
     "blake3_digest": {
       "description": "BLAKE3 digest of the canonical response body",
       "type": "string"
@@ -178,6 +182,20 @@
         }
       ],
       "description": "Evidence receipt with provenance"
+    },
+    "payload": {
+      "description": "Command-specific engine report or structured refusal details",
+      "type": "object"
+    },
+    "repair": {
+      "description": "Engine-provided repair advice for an operation that could not complete",
+      "properties": {
+        "next_action": { "type": "string" },
+        "what_failed": { "type": "string" },
+        "why": { "type": "string" }
+      },
+      "required": ["what_failed", "why", "next_action"],
+      "type": "object"
     },
     "latency_ms": {
       "description": "Request latency in milliseconds",
