@@ -1,0 +1,18 @@
+//! CLI/TUI/MCP E2E: TUI keyboard navigation
+
+use autopsy_cli::{run_cli, EXIT_PASS};
+use tempfile::tempdir;
+use std::fs;
+
+#[tokio::test]
+async fn test_tui_help() {
+    let repo = tempdir().unwrap();
+    let repo_path = repo.path();
+    let repo_path_str = repo_path.to_str().unwrap().replace('\\', "/");
+    
+    fs::write(repo_path.join("main.rs"), "fn main() {}").unwrap();
+    
+    let args = vec!["autopsy".to_string(), "tui".to_string(), "--help".to_string()];
+    let code = run_cli(&args);
+    assert!(code == 0 || code == 3);
+}

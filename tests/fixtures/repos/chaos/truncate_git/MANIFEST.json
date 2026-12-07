@@ -1,0 +1,11 @@
+{
+  "name": "truncate_git",
+  "description": "Chaos fixture: Truncate Git pack",
+  "expected_symbols": 3,
+  "expected_edges": 2,
+  "expected_files": 1,
+  "languages": ["rust"],
+  "expected_verdict": "ERROR",
+  "expected_coverage": "error",
+  "invariants": []
+}

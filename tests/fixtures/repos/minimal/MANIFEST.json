@@ -1,0 +1,11 @@
+{
+  "name": "minimal",
+  "description": "Minimal test fixture - 1 file, 1 symbol, 0 edges",
+  "expected_symbols": 1,
+  "expected_edges": 0,
+  "expected_files": 1,
+  "languages": ["rust"],
+  "expected_verdict": "PASS",
+  "expected_coverage": "verified",
+  "invariants": []
+}

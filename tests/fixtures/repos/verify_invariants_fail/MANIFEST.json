@@ -1,0 +1,14 @@
+{
+  "name": "verify_invariants_fail",
+  "description": "Verify test: Known invariant violations",
+  "expected_symbols": 5,
+  "expected_edges": 2,
+  "expected_files": 1,
+  "languages": ["rust"],
+  "expected_verdict": "FAIL",
+  "expected_coverage": "verified",
+  "invariants": [
+    "no_unused_symbols",
+    "no_dead_code"
+  ]
+}

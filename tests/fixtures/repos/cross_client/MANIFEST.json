@@ -1,0 +1,13 @@
+{
+  "name": "cross_client",
+  "description": "Cross-client test fixture - identical repo for CLI/TUI/MCP/Web",
+  "expected_symbols": 6,
+  "expected_edges": 4,
+  "expected_files": 1,
+  "languages": ["rust"],
+  "expected_verdict": "PASS",
+  "expected_coverage": "verified",
+  "invariants": [
+    "cross_client_consistency"
+  ]
+}

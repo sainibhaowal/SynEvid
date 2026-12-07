@@ -1,0 +1,15 @@
+{
+  "name": "python_pkg",
+  "description": "Python package with C extension simulation",
+  "expected_symbols": 12,
+  "expected_edges": 8,
+  "expected_files": 1,
+  "languages": ["python"],
+  "expected_verdict": "PASS",
+  "expected_coverage": "verified",
+  "invariants": [
+    "no_unused_imports",
+    "type_annotations_present",
+    "no_circular_imports"
+  ]
+}

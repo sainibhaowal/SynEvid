@@ -1,0 +1,15 @@
+{
+  "name": "go_module",
+  "description": "Go module with CGO simulation",
+  "expected_symbols": 8,
+  "expected_edges": 5,
+  "expected_files": 1,
+  "languages": ["go"],
+  "expected_verdict": "PASS",
+  "expected_coverage": "verified",
+  "invariants": [
+    "no_unused_imports",
+    "no_unused_variables",
+    "no_unused_functions"
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "name": "verify_partial",
+  "description": "Verify test: Partial coverage (dynamic imports)",
+  "expected_symbols": 3,
+  "expected_edges": 1,
+  "expected_files": 1,
+  "languages": ["rust"],
+  "expected_verdict": "PARTIAL",
+  "expected_coverage": "partial",
+  "invariants": [
+    "no_unused_symbols",
+    "no_dead_code"
+  ]
+}

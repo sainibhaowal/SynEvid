@@ -1,0 +1,14 @@
+{
+  "name": "verify_unknown",
+  "description": "Verify test: Unknown behavior (eval, FFI)",
+  "expected_symbols": 4,
+  "expected_edges": 2,
+  "expected_files": 1,
+  "languages": ["rust"],
+  "expected_verdict": "UNKNOWN",
+  "expected_coverage": "unknown",
+  "invariants": [
+    "no_unused_symbols",
+    "no_dead_code"
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "name": "session_complex",
+  "description": "Session test: Multi-file, multi-commit session",
+  "expected_symbols": 6,
+  "expected_edges": 5,
+  "expected_files": 1,
+  "languages": ["rust"],
+  "expected_verdict": "PASS",
+  "expected_coverage": "verified",
+  "invariants": []
+}

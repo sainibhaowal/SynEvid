@@ -1,0 +1,11 @@
+{
+  "name": "read_only",
+  "description": "Chaos fixture: Read-only repository",
+  "expected_symbols": 3,
+  "expected_edges": 2,
+  "expected_files": 1,
+  "languages": ["rust"],
+  "expected_verdict": "ERROR",
+  "expected_coverage": "error",
+  "invariants": []
+}

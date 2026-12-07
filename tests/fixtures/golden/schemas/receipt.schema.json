@@ -1,0 +1,44 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://synevid.dev/schemas/receipt.json",
+  "title": "Evidence Receipt",
+  "type": "object",
+  "required": [
+    "algorithm",
+    "digest",
+    "source",
+    "test_reference",
+    "timestamp",
+    "engine_version",
+    "adapter_versions"
+  ],
+  "properties": {
+    "algorithm": {
+      "type": "string",
+      "const": "blake3"
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "source": {
+      "type": "string"
+    },
+    "test_reference": {
+      "type": "string"
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "engine_version": {
+      "type": "string"
+    },
+    "adapter_versions": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string"
+      }
+    }
+  }
+}
