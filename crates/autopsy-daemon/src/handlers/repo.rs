@@ -1,13 +1,11 @@
 //! Repository management handlers
 
 use axum::{
-    extract::{Path, Query, State},
-    http::StatusCode,
+    extract::{Query, State},
     Json,
 };
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Value};
-use crate::{AppState, error::AppError};
 
 /// Connect a new repository
 #[derive(Debug, Deserialize)]
@@ -22,8 +20,13 @@ pub async fn connect(
     Json(request): Json<ConnectRequest>,
 ) -> Result<Json<Value>, crate::error::AppError> {
     let repo_manager = &state.repository_manager;
-    let record = repo_manager.register_repository(&std::path::PathBuf::from(&request.root_path), request.display_name).await?;
-    
+    let record = repo_manager
+        .register_repository(
+            &std::path::PathBuf::from(&request.root_path),
+            request.display_name,
+        )
+        .await?;
+
     Ok(Json(json!({
         "status": "connected",
         "repo_id": record.repo_id,
@@ -45,7 +48,7 @@ pub async fn list(
     State(state): State<crate::AppState>,
 ) -> Result<Json<Value>, crate::error::AppError> {
     let repos = state.repository_manager.list_repositories();
-    
+
     Ok(Json(json!(repos)))
 }
 
@@ -62,7 +65,7 @@ pub async fn switch(
 ) -> Result<Json<Value>, crate::error::AppError> {
     let repo_manager = &state.repository_manager;
     let record = repo_manager.switch_repository(&request.repo_id).await?;
-    
+
     Ok(Json(json!({
         "status": "switched",
         "active_repo": {
@@ -84,8 +87,11 @@ pub async fn remove(
     State(state): State<crate::AppState>,
     Json(request): Json<RemoveRequest>,
 ) -> Result<Json<Value>, crate::error::AppError> {
-    state.repository_manager.remove_repository(&request.repo_id).await?;
-    
+    state
+        .repository_manager
+        .remove_repository(&request.repo_id)
+        .await?;
+
     Ok(Json(json!({
         "status": "removed",
         "repo_id": request.repo_id
@@ -99,16 +105,23 @@ pub async fn export(
     Query(params): Query<std::collections::HashMap<String, String>>,
 ) -> Result<Json<Value>, crate::error::AppError> {
     let active_repo_id = state.repository_manager.get_active_repo_id();
-    let repo_id = params.get("repo_id")
+    let repo_id = params
+        .get("repo_id")
         .cloned()
         .or(active_repo_id)
         .ok_or_else(|| crate::error::AppError::Repository("No active repository".to_string()))?;
-    
-    let snapshot_id = params.get("snapshot_id")
+
+    let snapshot_id = params
+        .get("snapshot_id")
         .cloned()
-        .or_else(|| state.repository_manager.get_repository(&repo_id).and_then(|r| r.latest_snap_id))
+        .or_else(|| {
+            state
+                .repository_manager
+                .get_repository(&repo_id)
+                .and_then(|r| r.latest_snap_id)
+        })
         .ok_or_else(|| crate::error::AppError::Repository("No snapshot available".to_string()))?;
-    
+
     // Export would be implemented here
     Ok(Json(json!({
         "repo_id": repo_id,
@@ -137,9 +150,11 @@ pub async fn browse(
     Query(params): Query<std::collections::HashMap<String, String>>,
 ) -> Result<Json<Value>, crate::error::AppError> {
     let path = params.get("path").map(|s| s.as_str()).unwrap_or("");
-    let _repo_id = state.repository_manager.get_active_repo_id()
+    let _repo_id = state
+        .repository_manager
+        .get_active_repo_id()
         .ok_or_else(|| crate::error::AppError::Repository("No active repository".to_string()))?;
-    
+
     // Browse would be implemented here
     Ok(Json(json!({
         "current_path": path,
@@ -155,9 +170,11 @@ pub async fn browse(
 pub async fn files(
     State(state): State<crate::AppState>,
 ) -> Result<Json<Value>, crate::error::AppError> {
-    let repo_id = state.repository_manager.get_active_repo_id()
+    let repo_id = state
+        .repository_manager
+        .get_active_repo_id()
         .ok_or_else(|| crate::error::AppError::Repository("No active repository".to_string()))?;
-    
+
     Ok(Json(json!({
         "repo_id": repo_id,
         "total_files": 0,
@@ -168,13 +185,13 @@ pub async fn files(
 /// Get file content
 #[axum::debug_handler]
 pub async fn file_content(
-    State(state): State<crate::AppState>,
     Query(params): Query<std::collections::HashMap<String, String>>,
 ) -> Result<Json<Value>, crate::error::AppError> {
-    let path = params.get("path")
+    let path = params
+        .get("path")
         .ok_or_else(|| crate::error::AppError::Validation("path parameter required".to_string()))?;
     let repo_id = params.get("repo_id").cloned();
-    
+
     Ok(Json(json!({
         "repo_id": repo_id,
         "file_path": path,

@@ -1,18 +1,15 @@
 //! Repository management
 
+use blake3;
+use parking_lot::RwLock;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
-use blake3;
-use parking_lot::RwLock;
-use tracing::{debug, info, warn, error};
+use tracing::info;
 
-use crate::auth::LoopbackAuth;
-use autopsy_storage::{StorageEngine, StorageOptions, RepoRecord};
-use autopsy_cli::{builtin_plugin_registry, load_or_default_config, open_storage_engine_with_registry};
-use autopsy_domain::{CoverageState, SnapshotId};
+use autopsy_cli::open_storage_engine_with_registry;
+use autopsy_storage::StorageEngine;
 
 /// Repository identifier
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -39,8 +36,6 @@ pub struct RepositoryManager {
     repositories: Arc<RwLock<BTreeMap<String, RepositoryRecord>>>,
     storage: Arc<Mutex<Option<StorageEngine>>>,
     plugin_registry: Arc<autopsy_plugin_api::PluginRegistry>,
-    data_dir: PathBuf,
-    loopback_auth: Arc<LoopbackAuth>,
     active_repo_id: Arc<RwLock<Option<String>>>,
     active_session_id: Arc<RwLock<Option<String>>>,
 }
@@ -53,14 +48,14 @@ fn current_timestamp() -> u64 {
 }
 
 impl RepositoryManager {
-    pub async fn new(data_dir: &PathBuf, loopback_auth: Arc<LoopbackAuth>) -> Result<Self, Box<dyn std::error::Error>> {
+    pub async fn new(data_dir: &Path) -> Result<Self, Box<dyn std::error::Error>> {
         let storage_path = data_dir.join("storage.db");
         let cache_dir = data_dir.join("cache");
-        
+
         std::fs::create_dir_all(&cache_dir)?;
 
         let plugin_registry = Arc::new(autopsy_plugin_api::PluginRegistry::new());
-        autopsy_cli::register_builtin_language_plugins(&plugin_registry, &data_dir);
+        autopsy_cli::register_builtin_language_plugins(&plugin_registry, data_dir);
         autopsy_cli::register_builtin_storage_plugins(&plugin_registry);
 
         let storage = open_storage_engine_with_registry(
@@ -71,14 +66,13 @@ impl RepositoryManager {
                 use_wal: true,
                 recover_corruption: true,
             },
-        ).ok();
+        )
+        .ok();
 
         let manager = Self {
             repositories: Arc::new(RwLock::new(BTreeMap::new())),
             storage: Arc::new(Mutex::new(storage)),
             plugin_registry,
-            data_dir: data_dir.clone(),
-            loopback_auth,
             active_repo_id: Arc::new(RwLock::new(None)),
             active_session_id: Arc::new(RwLock::new(None)),
         };
@@ -90,13 +84,21 @@ impl RepositoryManager {
     }
 
     /// Register a new repository
-    pub async fn register_repository(&self, root_path: &Path, display_name: Option<String>) -> Result<RepositoryRecord, String> {
-        let canonical = root_path.canonicalize()
+    pub async fn register_repository(
+        &self,
+        root_path: &Path,
+        display_name: Option<String>,
+    ) -> Result<RepositoryRecord, String> {
+        let canonical = root_path
+            .canonicalize()
             .map_err(|e| format!("Cannot canonicalize path: {}", e))?;
-        
+
         let canonical_str = canonical.to_string_lossy().replace('\\', "/");
-        let canonical_str = canonical_str.strip_prefix("//?/").unwrap_or(&canonical_str).to_string();
-        
+        let canonical_str = canonical_str
+            .strip_prefix("//?/")
+            .unwrap_or(&canonical_str)
+            .to_string();
+
         let repo_id = blake3::hash(canonical_str.as_bytes()).to_hex().to_string();
         let display_name = display_name.unwrap_or_else(|| {
             canonical
@@ -119,7 +121,7 @@ impl RepositoryManager {
         }
 
         // Open repository storage
-        let repo_storage = open_storage_engine_with_registry(
+        let _repo_storage = open_storage_engine_with_registry(
             &self.plugin_registry,
             &autopsy_plugin_api::StorageEngineConfig {
                 database_path: canonical.join(".autopsy").join("storage.db"),
@@ -127,7 +129,8 @@ impl RepositoryManager {
                 use_wal: true,
                 recover_corruption: true,
             },
-        ).map_err(|e| format!("Failed to open repository storage: {}", e))?;
+        )
+        .map_err(|e| format!("Failed to open repository storage: {}", e))?;
 
         let now = current_timestamp();
         let repo_record = RepositoryRecord {
@@ -145,7 +148,9 @@ impl RepositoryManager {
         };
 
         // Store in memory
-        self.repositories.write().insert(repo_id.clone(), repo_record.clone());
+        self.repositories
+            .write()
+            .insert(repo_id.clone(), repo_record.clone());
 
         // Persist to central storage
         if let Some(storage) = self.storage.lock().unwrap().as_ref() {
@@ -160,8 +165,12 @@ impl RepositoryManager {
                 monorepo_json: repo_record.monorepo_json.clone(),
                 last_indexed_seq: repo_record.last_indexed_seq,
             };
-            storage.register_repository(&repo_record_for_storage).map_err(|e| format!("Failed to persist repository: {}", e))?;
-            storage.set_daemon_state("active_repo_id", &repo_id).map_err(|e| format!("Failed to set active repo: {}", e))?;
+            storage
+                .register_repository(&repo_record_for_storage)
+                .map_err(|e| format!("Failed to persist repository: {}", e))?;
+            storage
+                .set_daemon_state("active_repo_id", &repo_id)
+                .map_err(|e| format!("Failed to set active repo: {}", e))?;
         }
 
         // Set as active
@@ -180,7 +189,8 @@ impl RepositoryManager {
     /// Switch active repository
     pub async fn switch_repository(&self, repo_id: &str) -> Result<RepositoryRecord, String> {
         let repos = self.repositories.read();
-        let record = repos.get(repo_id)
+        let record = repos
+            .get(repo_id)
             .ok_or_else(|| format!("Repository not found: {}", repo_id))?
             .clone();
         drop(repos);
@@ -190,7 +200,8 @@ impl RepositoryManager {
 
         // Persist
         if let Some(storage) = self.storage.lock().unwrap().as_ref() {
-            storage.set_daemon_state("active_repo_id", repo_id)
+            storage
+                .set_daemon_state("active_repo_id", repo_id)
                 .map_err(|e| format!("Failed to set active repo: {}", e))?;
         }
 
@@ -208,7 +219,7 @@ impl RepositoryManager {
     pub async fn remove_repository(&self, repo_id: &str) -> Result<(), String> {
         let mut repos = self.repositories.write();
         repos.remove(repo_id);
-        
+
         // Clear active if it was this one
         let mut active = self.active_repo_id.write();
         if active.as_ref() == Some(&repo_id.to_string()) {
@@ -218,7 +229,9 @@ impl RepositoryManager {
         // Persist removal
         if let Some(storage) = self.storage.lock().unwrap().as_ref() {
             if active.as_ref() == Some(&repo_id.to_string()) {
-                storage.set_daemon_state("active_repo_id", "").map_err(|e| format!("Failed to clear active repo: {}", e))?;
+                storage
+                    .set_daemon_state("active_repo_id", "")
+                    .map_err(|e| format!("Failed to clear active repo: {}", e))?;
             }
         }
 
@@ -253,7 +266,9 @@ impl RepositoryManager {
     }
 
     /// Get stored active repository ID from persistence
-    pub async fn get_stored_active_repo(&self) -> Result<Option<String>, Box<dyn std::error::Error>> {
+    pub async fn get_stored_active_repo(
+        &self,
+    ) -> Result<Option<String>, Box<dyn std::error::Error>> {
         if let Some(storage) = self.storage.lock().unwrap().as_ref() {
             if let Ok(Some(id)) = storage.get_daemon_state("active_repo_id") {
                 return Ok(Some(id));
@@ -290,11 +305,12 @@ impl RepositoryManager {
 
     /// Refresh repository (re-index on file changes)
     pub async fn refresh_repository(&self, repo_id: &str) -> Result<(), String> {
-        let record = self.get_repository(repo_id)
+        let record = self
+            .get_repository(repo_id)
             .ok_or_else(|| format!("Repository not found: {}", repo_id))?;
 
         let root_path = PathBuf::from(&record.root_path);
-        let repo_storage = open_storage_engine_with_registry(
+        let _repo_storage = open_storage_engine_with_registry(
             &self.plugin_registry,
             &autopsy_plugin_api::StorageEngineConfig {
                 database_path: root_path.join(".autopsy").join("storage.db"),
@@ -302,7 +318,8 @@ impl RepositoryManager {
                 use_wal: true,
                 recover_corruption: true,
             },
-        ).map_err(|e| format!("Failed to open repository storage: {}", e))?;
+        )
+        .map_err(|e| format!("Failed to open repository storage: {}", e))?;
 
         // Update in memory with basic info
         let mut repos = self.repositories.write();
@@ -323,7 +340,8 @@ impl RepositoryManager {
                 monorepo_json: record.monorepo_json.clone(),
                 last_indexed_seq: record.last_indexed_seq,
             };
-            storage.register_repository(&repo_record_for_storage)
+            storage
+                .register_repository(&repo_record_for_storage)
                 .map_err(|e| format!("Failed to persist updated repository: {}", e))?;
         }
 
@@ -335,7 +353,7 @@ impl RepositoryManager {
     pub fn get_storage_for_repo(&self, repo_id: &str) -> Option<StorageEngine> {
         let record = self.get_repository(repo_id)?;
         let root_path = PathBuf::from(&record.root_path);
-        
+
         open_storage_engine_with_registry(
             &self.plugin_registry,
             &autopsy_plugin_api::StorageEngineConfig {
@@ -344,17 +362,20 @@ impl RepositoryManager {
                 use_wal: true,
                 recover_corruption: true,
             },
-        ).ok()
+        )
+        .ok()
     }
 
     /// Get storage for active repository
     pub fn get_storage(&self, snapshot_id: &str) -> Result<StorageEngine, String> {
-        let active_repo_id = self.get_active_repo_id()
+        let active_repo_id = self
+            .get_active_repo_id()
             .ok_or_else(|| "No active repository".to_string())?;
-        
-        let record = self.get_repository(&active_repo_id)
+
+        let record = self
+            .get_repository(&active_repo_id)
             .ok_or_else(|| format!("Active repository not found: {}", active_repo_id))?;
-        
+
         let root_path = PathBuf::from(&record.root_path);
         let repo_storage = open_storage_engine_with_registry(
             &self.plugin_registry,
@@ -364,13 +385,15 @@ impl RepositoryManager {
                 use_wal: true,
                 recover_corruption: true,
             },
-        ).map_err(|e| format!("Failed to open repository storage: {}", e))?;
-        
+        )
+        .map_err(|e| format!("Failed to open repository storage: {}", e))?;
+
         let snapshot = autopsy_domain::SnapshotId::new(snapshot_id);
-        let _snapshot = repo_storage.get_snapshot(&snapshot)
+        let _snapshot = repo_storage
+            .get_snapshot(&snapshot)
             .map_err(|e| format!("Failed to get snapshot: {}", e))?
             .ok_or_else(|| "Snapshot not found".to_string())?;
-        
+
         Ok(repo_storage)
     }
 }

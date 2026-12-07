@@ -292,7 +292,9 @@ fn apply_compact_is_a_noop_when_not_requested() {
             "text summary".to_string(),
             "test",
             "0.6.0",
-        ).expect("build").envelope,
+        )
+        .expect("build")
+        .envelope,
         text: "text summary".to_string(),
     };
     let out = extensions::apply_compact(
@@ -328,7 +330,9 @@ fn apply_compact_preserves_exit_code_and_text_and_slices_json() {
             "text summary".to_string(),
             "test",
             "0.6.0",
-        ).expect("build").envelope,
+        )
+        .expect("build")
+        .envelope,
         text: "text summary".to_string(),
     };
     let out = extensions::apply_compact(
@@ -369,7 +373,9 @@ fn apply_compact_hands_back_a_non_json_report_unchanged() {
             String::new(),
             "test",
             "0.6.0",
-        ).expect("build").envelope,
+        )
+        .expect("build")
+        .envelope,
         text: String::new(),
     };
     let out = extensions::apply_compact(
@@ -381,7 +387,8 @@ fn apply_compact_hands_back_a_non_json_report_unchanged() {
     );
     // Non-object/array payloads should be returned unchanged
     assert_eq!(
-        out.envelope.payload.to_string(), "\"not json at all\"",
+        out.envelope.payload.to_string(),
+        "\"not json at all\"",
         "compaction must never stand between an agent and evidence it already produced"
     );
     assert_eq!(out.exit_code, 0);

@@ -11,7 +11,7 @@ pub fn validate_offline_mode(command_id: &str, offline: bool) -> Result<(), Stri
     if !offline {
         return Ok(());
     }
-    
+
     if !supports_offline(command_id) {
         return Err(format!(
             "command '{}' does not support --offline mode. Offline commands: {}",
@@ -19,7 +19,7 @@ pub fn validate_offline_mode(command_id: &str, offline: bool) -> Result<(), Stri
             OFFLINE_COMMANDS.join(", ")
         ));
     }
-    
+
     Ok(())
 }
 
@@ -31,7 +31,7 @@ pub fn supports_offline(command_id: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     #[test]
     fn test_offline_validation() {
         // These should pass
@@ -39,14 +39,14 @@ mod tests {
         assert!(validate_offline_mode("verify", true).is_ok());
         assert!(validate_offline_mode("baseline", true).is_ok());
         assert!(validate_offline_mode("tui", true).is_ok());
-        
+
         // These should fail
         assert!(validate_offline_mode("attach", true).is_err());
         assert!(validate_offline_mode("status", true).is_err());
         assert!(validate_offline_mode("events", true).is_err());
         assert!(validate_offline_mode("analytics", true).is_err());
     }
-    
+
     #[test]
     fn test_offline_false_always_ok() {
         assert!(validate_offline_mode("impact", false).is_ok());

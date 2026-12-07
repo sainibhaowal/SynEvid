@@ -1,10 +1,9 @@
 //! Loopback authentication for daemon
 
-use std::fs;
-use std::path::PathBuf;
-use std::sync::Arc;
 use parking_lot::RwLock;
-use blake3;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use tracing::{info, warn};
 
 /// Loopback authentication manager
@@ -16,12 +15,21 @@ pub struct LoopbackAuth {
 }
 
 impl LoopbackAuth {
-    pub fn new(data_dir: &PathBuf) -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn new(data_dir: &Path) -> Result<Self, Box<dyn std::error::Error>> {
         let token_file = data_dir.join("loopback-token");
-        let token = if token_file.exists() {
+        let environment_token = std::env::var("SYNEVID_LOOPBACK_TOKEN")
+            .ok()
+            .map(|token| token.trim().to_string())
+            .filter(|token| !token.is_empty());
+        let token = if let Some(token) = environment_token {
+            Some(token)
+        } else if token_file.exists() {
             let token = fs::read_to_string(&token_file)?.trim().to_string();
             if !token.is_empty() {
-                info!("Loaded existing loopback token from {}", token_file.display());
+                info!(
+                    "Loaded existing loopback token from {}",
+                    token_file.display()
+                );
                 Some(token)
             } else {
                 None
@@ -56,7 +64,7 @@ impl LoopbackAuth {
         if self.disabled {
             return String::new();
         }
-        
+
         let mut token_guard = self.token.write();
         if let Some(token) = token_guard.as_ref() {
             return token.clone();
@@ -64,15 +72,21 @@ impl LoopbackAuth {
 
         // Generate new token
         let token = generate_loopback_token();
-        
+
         // Persist token
         if let Some(parent) = self.token_file.parent() {
             fs::create_dir_all(parent).ok();
         }
         if fs::write(&self.token_file, &token).is_ok() {
-            info!("Generated and persisted new loopback token to {}", self.token_file.display());
+            info!(
+                "Generated and persisted new loopback token to {}",
+                self.token_file.display()
+            );
         } else {
-            warn!("Failed to persist loopback token to {}", self.token_file.display());
+            warn!(
+                "Failed to persist loopback token to {}",
+                self.token_file.display()
+            );
         }
 
         *token_guard = Some(token.clone());
@@ -83,8 +97,12 @@ impl LoopbackAuth {
         if self.disabled {
             return true; // Auth disabled
         }
-        
-        self.token.read().as_ref().map(|t| t == provided).unwrap_or(false)
+
+        self.token
+            .read()
+            .as_ref()
+            .map(|t| t == provided)
+            .unwrap_or(false)
     }
 
     pub fn extract_from_headers(&self, headers: &axum::http::HeaderMap) -> Option<String> {
@@ -94,10 +112,6 @@ impl LoopbackAuth {
             .and_then(|h| h.to_str().ok())
             .and_then(|v| v.strip_prefix("Bearer "))
             .map(|s| s.to_string())
-            .or_else(|| {
-                // Fallback to query param (for SSE/WebSocket)
-                None // Would need request context
-            })
     }
 
     pub fn is_disabled(&self) -> bool {
@@ -106,10 +120,9 @@ impl LoopbackAuth {
 }
 
 fn generate_loopback_token() -> String {
-    use blake3;
     let input = format!(
-        "synevid-loopback-{}-{}", 
-        std::process::id(), 
+        "synevid-loopback-{}-{}",
+        std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()

@@ -9,10 +9,16 @@ use crate::{Cli, CliError, EXIT_PASS, OutputFormat};
 pub fn handle_ui(cli: &Cli, port: u16, host: &str, _open: bool) -> Result<i32, CliError> {
     // Phase 7: Deprecation notice - autopsy ui is now a thin wrapper
     // The canonical daemon is autopsy-daemon
-    eprintln!("⚠️  DEPRECATED: 'autopsy ui' is deprecated and will be removed in a future version.");
+    eprintln!(
+        "⚠️  DEPRECATED: 'autopsy ui' is deprecated and will be removed in a future version."
+    );
     eprintln!("   The canonical daemon is 'autopsy-daemon' (single binary, same API).");
-    eprintln!("   Run instead: autopsy-daemon --host {} --port {} --repo-root {}",
-        host, port, cli.repo_root.display());
+    eprintln!(
+        "   Run instead: autopsy-daemon --host {} --port {} --repo-root {}",
+        host,
+        port,
+        cli.repo_root.display()
+    );
     eprintln!();
     eprintln!("   If you need the web dashboard, run 'autopsy-daemon' in one terminal,");
     eprintln!("   then open http://{}:{} in your browser.", host, port);

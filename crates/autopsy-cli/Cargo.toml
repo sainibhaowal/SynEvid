@@ -21,6 +21,10 @@ bin-dir = "autopsy.exe"
 name = "autopsy"
 path = "src/main.rs"
 
+[[bin]]
+name = "verify-receipt"
+path = "src/bin/verify-receipt.rs"
+
 [dependencies]
 clap = { workspace = true }
 serde = { workspace = true }

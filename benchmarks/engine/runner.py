@@ -9,12 +9,12 @@ from pathlib import Path
 from benchmarks.engine.baseline_autopsy import BaselineAutopsy
 from benchmarks.engine.baseline_grep import BaselineGrep
 from benchmarks.engine.baseline_lsp import BaselineLSP
-from benchmarks.engine.integrity import require_evaluable_benchmark
 from benchmarks.engine.gate_evaluator import (
     GateEvaluationResult,
     GateEvaluator,
     write_reproduction_report,
 )
+from benchmarks.engine.integrity import require_evaluable_benchmark
 from benchmarks.engine.metrics import (
     AggregateMetrics,
     TaskResult,

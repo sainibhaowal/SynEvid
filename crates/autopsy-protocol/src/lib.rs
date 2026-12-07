@@ -996,7 +996,7 @@ pub fn all_commands() -> Vec<CommandDefinition> {
 
 /// Offline mode validation
 pub mod offline;
-pub use offline::{validate_offline_mode, supports_offline};
+pub use offline::{supports_offline, validate_offline_mode};
 
 /// Generate JSON Schema for the protocol
 pub fn generate_schema() -> serde_json::Value {

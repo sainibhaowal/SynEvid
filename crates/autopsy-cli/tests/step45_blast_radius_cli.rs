@@ -302,7 +302,10 @@ fn gate_the_radius_output_is_byte_identical_across_ten_runs() {
     let first = radius_of(&root, "component:default/checkout", false);
     for run in 0..10 {
         let again = radius_of(&root, "component:default/checkout", false);
-        assert_eq!(first.envelope.payload, again.envelope.payload, "run {run} differed");
+        assert_eq!(
+            first.envelope.payload, again.envelope.payload,
+            "run {run} differed"
+        );
         assert_eq!(first.exit_code, again.exit_code, "run {run} differed");
     }
 }

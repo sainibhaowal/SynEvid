@@ -37,7 +37,9 @@
 
 use crate::{Cli, CliError, EXIT_PASS, EXIT_POLICY_FAIL, EXIT_UNSUPPORTED, OutputFormat};
 use autopsy_domain::CoverageState;
-use autopsy_envelope::{EvidenceEnvelope, Verdict, CoverageState as EnvelopeCoverage, EnvelopeBuilder, EnvelopeError};
+use autopsy_envelope::{
+    CoverageState as EnvelopeCoverage, EnvelopeBuilder, EvidenceEnvelope, Verdict,
+};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -57,16 +59,15 @@ pub struct Outcome {
 
 impl Outcome {
     pub fn new<T: serde::Serialize>(
-        exit_code: i32, 
-        value: &T, 
+        exit_code: i32,
+        value: &T,
         text: String,
         command_id: &str,
         engine_version: &str,
     ) -> Result<Self, CliError> {
-        let payload = serde_json::to_value(value).map_err(|error| {
-            CliError::Analysis(format!("report is not serializable: {error}"))
-        })?;
-        
+        let payload = serde_json::to_value(value)
+            .map_err(|error| CliError::Analysis(format!("report is not serializable: {error}")))?;
+
         let verdict = match exit_code {
             0 => Verdict::Pass,
             2 => Verdict::Fail,
@@ -74,20 +75,20 @@ impl Outcome {
             4 => Verdict::Unknown,
             _ => Verdict::Error,
         };
-        
+
         let coverage = match exit_code {
             0 => EnvelopeCoverage::Verified,
             4 => EnvelopeCoverage::Unknown,
             _ => EnvelopeCoverage::Partial,
         };
-        
+
         let envelope = EnvelopeBuilder::new(command_id.to_string(), engine_version.to_string())
             .verdict(verdict)
             .coverage_state(coverage)
             .payload(payload)
             .build()
             .map_err(|e| CliError::Analysis(format!("envelope build failed: {e}")))?;
-        
+
         Ok(Self {
             exit_code,
             envelope,
@@ -169,7 +170,7 @@ pub fn apply_compact(outcome: Outcome, args: &CompactArgs) -> Outcome {
     let value = outcome.envelope.payload.clone();
     let compacted = compact_projection(&value, top_k);
     match serde_json::to_string_pretty(&compacted) {
-        Ok(json) => {
+        Ok(_) => {
             let mut new_envelope = outcome.envelope.clone();
             new_envelope.payload = compacted;
             Outcome {
@@ -177,7 +178,7 @@ pub fn apply_compact(outcome: Outcome, args: &CompactArgs) -> Outcome {
                 envelope: new_envelope,
                 text: outcome.text,
             }
-        },
+        }
         // Same rule: if the projection cannot serialize, hand back the original rather
         // than failing a report that was already produced.
         Err(_) => outcome,

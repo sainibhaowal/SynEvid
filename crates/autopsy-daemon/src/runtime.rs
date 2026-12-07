@@ -1,16 +1,12 @@
 //! Runtime lease management
 
-use std::collections::BTreeMap;
-use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
-use std::path::PathBuf;
-use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use blake3;
 use parking_lot::RwLock;
-use tracing::{debug, info, warn};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::sync::{Arc, Mutex};
+use tracing::info;
 
-use crate::auth::LoopbackAuth;
 use crate::repository::RepositoryManager;
 
 /// Unique client identifier
@@ -98,19 +94,23 @@ pub struct RuntimeManager {
     leases: Arc<RwLock<std::collections::BTreeMap<RuntimeLeaseId, RuntimeLease>>>,
     active_repo_id: Arc<RwLock<Option<String>>>,
     active_session_id: Arc<RwLock<Option<String>>>,
-    loopback_auth: Arc<LoopbackAuth>,
     lease_counter: Arc<Mutex<u64>>,
 }
 
-impl RuntimeManager {
-    pub fn new(loopback_auth: Arc<LoopbackAuth>) -> Self {
+impl Default for RuntimeManager {
+    fn default() -> Self {
         Self {
             leases: Arc::new(RwLock::new(std::collections::BTreeMap::new())),
             active_repo_id: Arc::new(RwLock::new(None)),
             active_session_id: Arc::new(RwLock::new(None)),
-            loopback_auth,
             lease_counter: Arc::new(Mutex::new(0)),
         }
+    }
+}
+
+impl RuntimeManager {
+    pub fn new() -> Self {
+        Self::default()
     }
 
     pub fn get_active_repository(&self) -> Option<String> {
@@ -177,7 +177,10 @@ impl RuntimeManager {
         // Store lease
         self.leases.write().insert(lease_id.clone(), lease);
 
-        info!("Runtime connected: client_id={}, client_type={:?}, lease_id={}", client_id.0, client_type_for_log, lease_id.0);
+        info!(
+            "Runtime connected: client_id={}, client_type={:?}, lease_id={}",
+            client_id.0, client_type_for_log, lease_id.0
+        );
 
         Ok(serde_json::json!({
             "lease_id": lease_id.0,
@@ -198,7 +201,9 @@ impl RuntimeManager {
         let lease_id = RuntimeLeaseId(lease_id.to_string());
 
         let mut leases = self.leases.write();
-        let lease = leases.get_mut(&RuntimeLeaseId(lease_id.to_string())).ok_or("Lease not found")?;
+        let lease = leases
+            .get_mut(&RuntimeLeaseId(lease_id.to_string()))
+            .ok_or("Lease not found")?;
 
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -230,13 +235,17 @@ impl RuntimeManager {
     ) -> Result<serde_json::Value, String> {
         let lease_id = lease_id.or_else(|| {
             // Try to find lease by client_id
-            self.leases.read().iter()
+            self.leases
+                .read()
+                .iter()
                 .find(|(_, l)| l.client_id.0 == client_id.as_deref().unwrap_or(""))
                 .map(|(id, _)| id.0.clone())
         });
 
         if let Some(lease_id) = lease_id {
-            self.leases.write().remove(&RuntimeLeaseId(lease_id.clone()));
+            self.leases
+                .write()
+                .remove(&RuntimeLeaseId(lease_id.clone()));
             info!("Runtime disconnected: lease_id={}", lease_id);
         }
 
@@ -246,7 +255,8 @@ impl RuntimeManager {
     /// Get runtime status for a client
     pub fn get_status(&self, client_id: &str) -> serde_json::Value {
         let leases = self.leases.read();
-        let client_leases: Vec<_> = leases.values()
+        let client_leases: Vec<_> = leases
+            .values()
             .filter(|l| l.client_id.0 == client_id)
             .cloned()
             .collect();
@@ -267,20 +277,23 @@ impl RuntimeManager {
     /// List all connected clients
     pub fn list_clients(&self) -> serde_json::Value {
         let leases = self.leases.read();
-        let clients: Vec<_> = leases.values()
-            .map(|l| serde_json::json!({
-                "client_id": l.client_id.0,
-                "client_type": format!("{:?}", l.client_type),
-                "lease_id": l.lease_id.0,
-                "repository_id": l.repository_id,
-                "session_id": l.session_id,
-                "workflow_id": l.workflow_id,
-                "last_event_seq": l.last_event_seq,
-                "lease_age_ms": std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .unwrap()
-                    .as_millis() as u64 - l.last_heartbeat,
-            }))
+        let clients: Vec<_> = leases
+            .values()
+            .map(|l| {
+                serde_json::json!({
+                    "client_id": l.client_id.0,
+                    "client_type": format!("{:?}", l.client_type),
+                    "lease_id": l.lease_id.0,
+                    "repository_id": l.repository_id,
+                    "session_id": l.session_id,
+                    "workflow_id": l.workflow_id,
+                    "last_event_seq": l.last_event_seq,
+                    "lease_age_ms": std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap()
+                        .as_millis() as u64 - l.last_heartbeat,
+                })
+            })
             .collect();
 
         serde_json::json!({ "connected_clients": clients })
@@ -294,7 +307,8 @@ impl RuntimeManager {
             .as_millis() as u64;
 
         let mut leases = self.leases.write();
-        let expired: Vec<_> = leases.iter()
+        let expired: Vec<_> = leases
+            .iter()
             .filter(|(_, l)| now.saturating_sub(l.last_heartbeat) > 5 * 60 * 1000)
             .map(|(id, _)| id.clone())
             .collect();
@@ -312,12 +326,20 @@ impl RuntimeManager {
         events: &Arc<crate::events::EventStore>,
     ) -> Result<(), String> {
         // Restore active repository from storage
-        if let Some(repo_id) = repositories.get_stored_active_repo().await.map_err(|e| e.to_string())? {
+        if let Some(repo_id) = repositories
+            .get_stored_active_repo()
+            .await
+            .map_err(|e| e.to_string())?
+        {
             *self.active_repo_id.write() = Some(repo_id);
         }
 
         // Restore active session from events
-        if let Some(session_id) = events.get_latest_session().await.map_err(|e| e.to_string())? {
+        if let Some(session_id) = events
+            .get_latest_session()
+            .await
+            .map_err(|e| e.to_string())?
+        {
             *self.active_session_id.write() = Some(session_id);
         }
 
@@ -327,8 +349,15 @@ impl RuntimeManager {
     fn generate_lease_id(&self, client_id: &ClientId) -> String {
         let mut counter = self.lease_counter.lock().unwrap();
         *counter += 1;
-        let input = format!("{}-{}-{}", client_id.0, *counter, std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos());
+        let input = format!(
+            "{}-{}-{}",
+            client_id.0,
+            *counter,
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
         blake3::hash(input.as_bytes()).to_hex().to_string()[..16].to_string()
     }
 }

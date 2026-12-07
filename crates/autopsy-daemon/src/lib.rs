@@ -10,18 +10,10 @@ pub mod auth;
 pub mod config;
 pub mod error;
 pub mod events;
+pub mod handlers;
 pub mod repository;
 pub mod runtime;
 pub mod server;
-pub mod handlers;
-
-use std::sync::Arc;
-use axum::Router;
-use crate::config::DaemonConfig;
-use crate::events::EventStore;
-use crate::runtime::RuntimeManager;
-use crate::repository::RepositoryManager;
-use crate::auth::LoopbackAuth;
 
 /// Application state shared across all handlers
 #[derive(Clone)]

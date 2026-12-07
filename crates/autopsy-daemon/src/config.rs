@@ -1,11 +1,14 @@
 //! Daemon configuration and CLI argument parsing
 
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use clap::Parser;
-use figment::{Figment, providers::{Format, Toml, Env, Serialized}};
+use figment::{
+    providers::{Env, Format, Serialized, Toml},
+    Figment,
+};
 use serde::{Deserialize, Serialize};
 
 /// Daemon configuration loaded from CLI args, env vars, and config file
@@ -91,24 +94,40 @@ impl DaemonConfig {
     /// Load configuration from CLI args, environment variables, and config file
     pub fn load() -> anyhow::Result<Self> {
         let args = Args::parse();
-        
+
         let mut figment = Figment::new()
             .merge(Serialized::defaults(Self::default()))
             .merge(Env::prefixed("SYNEVID_").split("_"))
             .merge(Toml::file("autopsy-daemon.toml").nested());
-        
+
         // Apply CLI args
-        if args.port != 3333 { figment = figment.merge(("port", args.port)); }
-        if args.host != "127.0.0.1" { figment = figment.merge(("host", args.host.clone())); }
-        if let Some(data_dir) = &args.data_dir { figment = figment.merge(("data_dir", data_dir.clone())); }
-        if let Some(repo_root) = &args.repo_root { figment = figment.merge(("repo_root", repo_root.clone())); }
-        if args.managed_runtime { figment = figment.merge(("managed_runtime", true)); }
-        if args.no_auth { figment = figment.merge(("no_auth", true)); }
-        if args.log_level != "info" { figment = figment.merge(("log_level", args.log_level.clone())); }
-        if args.json_logs { figment = figment.merge(("json_logs", true)); }
-        
+        if args.port != 3333 {
+            figment = figment.merge(("port", args.port));
+        }
+        if args.host != "127.0.0.1" {
+            figment = figment.merge(("host", args.host.clone()));
+        }
+        if let Some(data_dir) = &args.data_dir {
+            figment = figment.merge(("data_dir", data_dir.clone()));
+        }
+        if let Some(repo_root) = &args.repo_root {
+            figment = figment.merge(("repo_root", repo_root.clone()));
+        }
+        if args.managed_runtime {
+            figment = figment.merge(("managed_runtime", true));
+        }
+        if args.no_auth {
+            figment = figment.merge(("no_auth", true));
+        }
+        if args.log_level != "info" {
+            figment = figment.merge(("log_level", args.log_level.clone()));
+        }
+        if args.json_logs {
+            figment = figment.merge(("json_logs", true));
+        }
+
         let config: DaemonConfig = figment.extract()?;
-        
+
         // Validate
         if config.port == 0 {
             anyhow::bail!("Port cannot be 0");
@@ -119,31 +138,32 @@ impl DaemonConfig {
         if config.max_connections == 0 {
             anyhow::bail!("Max connections cannot be 0");
         }
-        
+
         Ok(config)
     }
-    
+
     pub fn read_timeout(&self) -> Duration {
         Duration::from_secs(self.read_timeout_secs)
     }
-    
+
     pub fn write_timeout(&self) -> Duration {
         Duration::from_secs(self.write_timeout_secs)
     }
-    
+
     pub fn idle_timeout(&self) -> Duration {
         Duration::from_secs(self.idle_timeout_secs)
     }
-    
+
     pub fn request_timeout(&self) -> Duration {
         Duration::from_secs(self.request_timeout_secs)
     }
-    
+
     pub fn socket_addr(&self) -> SocketAddr {
-        format!("{}:{}", self.host, self.port).parse()
+        format!("{}:{}", self.host, self.port)
+            .parse()
             .expect("Invalid socket address")
     }
-    
+
     pub fn base_url(&self) -> String {
         format!("http://{}:{}", self.host, self.port)
     }
@@ -194,7 +214,7 @@ struct Args {
 #[cfg(test)]
 mod tests {
     use super::*;
-    
+
     #[test]
     fn test_default_config() {
         let config = DaemonConfig::default();

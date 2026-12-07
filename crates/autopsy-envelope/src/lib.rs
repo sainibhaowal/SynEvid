@@ -120,6 +120,40 @@ pub struct EvidenceEnvelope {
     pub payload: serde_json::Value,
 }
 
+impl EvidenceEnvelope {
+    /// Serialize to canonical binary format (bincode) for storage/transport
+    pub fn to_bytes(&self) -> Result<Vec<u8>, EnvelopeError> {
+        bincode::serialize(self).map_err(|e| EnvelopeError::Serialization(e.to_string().into()))
+    }
+
+    /// Deserialize from canonical binary format (bincode)
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, EnvelopeError> {
+        bincode::deserialize(bytes).map_err(|e| EnvelopeError::Serialization(e.to_string().into()))
+    }
+
+    /// Get canonical JSON bytes for digest computation (sorted keys, no timestamps in payload)
+    pub fn canonical_bytes(&self) -> Result<Vec<u8>, EnvelopeError> {
+        // Serialize just the payload with sorted keys for deterministic digest
+        // The payload is already a serde_json::Value which serializes with sorted keys when using BTreeMap
+        Ok(serde_json::to_vec(&self.payload)?)
+    }
+
+    /// Get the verdict
+    pub fn verdict(&self) -> &Verdict {
+        &self.verdict
+    }
+
+    /// Get the coverage state
+    pub fn coverage_state(&self) -> &CoverageState {
+        &self.coverage_state
+    }
+
+    /// Get the evidence receipt
+    pub fn evidence_receipt(&self) -> &EvidenceReceipt {
+        &self.evidence_receipt
+    }
+}
+
 /// Canonical verdict states - hard boundary: UNKNOWN/PARTIAL can never become PASS
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "UPPERCASE")]
@@ -385,8 +419,20 @@ pub enum EnvelopeError {
         coverage: CoverageState,
     },
 
-    #[error("JSON serialization failed: {0}")]
-    Serialization(#[from] serde_json::Error),
+    #[error("Serialization failed: {0}")]
+    Serialization(String),
+}
+
+impl From<serde_json::Error> for EnvelopeError {
+    fn from(e: serde_json::Error) -> Self {
+        EnvelopeError::Serialization(e.to_string())
+    }
+}
+
+impl From<bincode::Error> for EnvelopeError {
+    fn from(e: bincode::Error) -> Self {
+        EnvelopeError::Serialization(e.to_string())
+    }
 }
 
 impl Verdict {
@@ -495,9 +541,7 @@ pub fn verify_envelope(envelope: &EvidenceEnvelope) -> Result<(), EnvelopeError>
     let expected_digest = format!("blake3:{}", blake3::hash(&canonical).to_hex());
 
     if envelope.blake3_digest != expected_digest {
-        return Err(EnvelopeError::Serialization(serde_json::Error::io(
-            std::io::Error::new(std::io::ErrorKind::InvalidData, "Digest mismatch"),
-        )));
+        return Err(EnvelopeError::Serialization("Digest mismatch".to_string()));
     }
 
     // Verify verdict/coverage consistency

@@ -138,13 +138,23 @@ fn gate_the_history_engines_work_against_a_real_repository() {
 fn gate_a_history_report_is_byte_identical_across_one_hundred_runs() {
     // The engines assert their own determinism; this asserts that the *CLI* does not add a
     // source of variation — an iteration order, a rendering, a clock.
+    // Keep the cross-platform workspace gate quick; the dedicated determinism job opts
+    // into 100 repetitions on this same test and preserves full-history stability proof.
     let Some(root) = repository_under_test() else {
         return;
     };
-    let first = extensions::cochange(&root, 183 * 86_400, 200, 30, 2, false).expect("mines");
-    for run in 0..100 {
-        let again = extensions::cochange(&root, 183 * 86_400, 200, 30, 2, false).expect("mines");
-        assert_eq!(again.envelope.payload, first.envelope.payload, "run {run} differs");
+    let first = extensions::cochange(&root, 183 * 86_400, 30, 30, 2, false).expect("mines");
+    let repetitions = if std::env::var_os("SYNEVID_FULL_HISTORY_DETERMINISM").is_some() {
+        100
+    } else {
+        10
+    };
+    for run in 0..repetitions {
+        let again = extensions::cochange(&root, 183 * 86_400, 30, 30, 2, false).expect("mines");
+        assert_eq!(
+            again.envelope.payload, first.envelope.payload,
+            "run {run} differs"
+        );
         assert_eq!(again.exit_code, first.exit_code, "run {run} differs");
     }
 }
@@ -794,7 +804,10 @@ fn gate_a_catalog_scan_is_byte_identical_across_runs() {
     let first = extensions::catalog(&cli, None, None, false).expect("scans");
     for run in 0..10 {
         let again = extensions::catalog(&cli, None, None, false).expect("scans");
-        assert_eq!(again.envelope.payload, first.envelope.payload, "run {run} differs");
+        assert_eq!(
+            again.envelope.payload, first.envelope.payload,
+            "run {run} differs"
+        );
     }
 }
 

@@ -1,15 +1,13 @@
 //! Event store for live event streaming and replay
 
-use std::collections::BTreeMap;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use parking_lot::RwLock;
+use rusqlite;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use blake3;
-use parking_lot::RwLock;
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
-use tracing::{debug, warn};
-use rusqlite;
 
 /// Event sequence ID (monotonic)
 pub type EventSeq = i64;
@@ -34,8 +32,6 @@ pub struct EventRecord {
 pub struct EventStore {
     // In-memory ring buffer for recent events (fast access)
     memory_buffer: Arc<RwLock<BTreeMap<EventSeq, EventRecord>>>,
-    // Persistent storage path
-    storage_path: PathBuf,
     // Next sequence ID
     next_seq: Arc<Mutex<EventSeq>>,
     // Broadcast channel for live subscribers
@@ -45,14 +41,14 @@ pub struct EventStore {
 }
 
 impl EventStore {
-    pub fn new(data_dir: &PathBuf) -> Result<Self, Box<dyn std::error::Error>> {
+    pub fn new(data_dir: &Path) -> Result<Self, Box<dyn std::error::Error>> {
         let storage_path = data_dir.join("events.sqlite");
         let (broadcast_tx, _) = broadcast::channel(10000);
 
         // Initialize SQLite for durable event storage
         let sqlite = Arc::new(Mutex::new(None));
         let storage_path_clone = storage_path.clone();
-        
+
         // Initialize database in a blocking task
         let conn = rusqlite::Connection::open(&storage_path_clone)?;
         conn.execute(
@@ -71,10 +67,19 @@ impl EventStore {
             )",
             [],
         )?;
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_events_seq ON events(seq_id)", [])?;
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_events_repo ON events(repository_id)", [])?;
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id)", [])?;
-        
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_events_seq ON events(seq_id)",
+            [],
+        )?;
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_events_repo ON events(repository_id)",
+            [],
+        )?;
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id)",
+            [],
+        )?;
+
         *sqlite.lock().unwrap() = Some(conn);
 
         // Load last sequence ID from SQLite
@@ -91,7 +96,6 @@ impl EventStore {
 
         Ok(Self {
             memory_buffer: Arc::new(RwLock::new(BTreeMap::new())),
-            storage_path,
             next_seq,
             broadcast_tx,
             sqlite,
@@ -151,8 +155,13 @@ impl EventStore {
 
     /// Get events since a sequence ID
     pub async fn get_events_since(&self, since_seq: EventSeq, limit: usize) -> Vec<EventRecord> {
-        let mut events: Vec<EventRecord> = self.memory_buffer.read()
-            .range((std::ops::Bound::Excluded(since_seq), std::ops::Bound::Unbounded))
+        let mut events: Vec<EventRecord> = self
+            .memory_buffer
+            .read()
+            .range((
+                std::ops::Bound::Excluded(since_seq),
+                std::ops::Bound::Unbounded,
+            ))
             .take(limit)
             .map(|(_, v)| v.clone())
             .collect();
@@ -162,13 +171,13 @@ impl EventStore {
             let remaining = limit - events.len();
             let sqlite = self.sqlite.clone();
             let since = since_seq;
-            
+
             // Use blocking task for SQLite query
             if let Ok(extra_events) = tokio::task::spawn_blocking(move || {
                 let mut extra = Vec::new();
                 if let Ok(conn_guard) = sqlite.lock() {
                     if let Some(conn) = conn_guard.as_ref() {
-                        let mut stmt = conn.prepare(
+                        let stmt = conn.prepare(
                             "SELECT seq_id, event_type, timestamp, source_client_id, source_client_type, 
                                    source_lease_id, repository_id, session_id, workflow_id, payload, evidence_digest
                               FROM events 
@@ -176,7 +185,7 @@ impl EventStore {
                               ORDER BY seq_id ASC 
                               LIMIT ?"
                         ).ok();
-                        
+
                         if let Some(mut stmt) = stmt {
                             let rows = stmt.query(rusqlite::params![since, remaining as i64]);
                             if let Ok(mut rows) = rows {
@@ -209,32 +218,34 @@ impl EventStore {
     /// Get latest session ID from events
     pub async fn get_latest_session(&self) -> Result<Option<String>, Box<dyn std::error::Error>> {
         let sqlite = self.sqlite.clone();
-        let session_id = tokio::task::spawn_blocking(move || -> Result<Option<String>, rusqlite::Error> {
-            if let Ok(conn_guard) = sqlite.lock() {
-                if let Some(conn) = conn_guard.as_ref() {
-                    let mut stmt = conn.prepare(
-                        "SELECT DISTINCT session_id FROM events 
+        let session_id =
+            tokio::task::spawn_blocking(move || -> Result<Option<String>, rusqlite::Error> {
+                if let Ok(conn_guard) = sqlite.lock() {
+                    if let Some(conn) = conn_guard.as_ref() {
+                        let mut stmt = conn.prepare(
+                            "SELECT DISTINCT session_id FROM events
                          WHERE session_id IS NOT NULL 
-                         ORDER BY seq_id DESC LIMIT 1"
-                    )?;
-                    let mut rows = stmt.query([])?;
-                    if let Some(row) = rows.next()? {
-                        return Ok(row.get(0).ok());
+                         ORDER BY seq_id DESC LIMIT 1",
+                        )?;
+                        let mut rows = stmt.query([])?;
+                        if let Some(row) = rows.next()? {
+                            return Ok(row.get(0).ok());
+                        }
                     }
                 }
-            }
-            Ok(None)
-        }).await??;
-        
+                Ok(None)
+            })
+            .await??;
+
         Ok(session_id)
     }
 
     fn row_to_event(row: &rusqlite::Row) -> Result<EventRecord, rusqlite::Error> {
         let payload_str: String = row.get(9)?;
         let payload: Value = serde_json::from_str(&payload_str).unwrap_or(Value::Null);
-        
+
         let timestamp: i64 = row.get(2)?;
-        
+
         Ok(EventRecord {
             seq_id: row.get(0)?,
             event_type: row.get(1)?,

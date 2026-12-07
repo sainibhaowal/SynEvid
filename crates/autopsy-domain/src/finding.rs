@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use crate::report_types::{PerformanceResources, ErrorsRecovery};
+use crate::report_types::{ErrorsRecovery, PerformanceResources};
 
 /// Canonical finding state for evidence-backed analytics
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]

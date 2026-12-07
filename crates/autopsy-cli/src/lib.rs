@@ -1393,137 +1393,139 @@ fn run_extension(
         // the whole would be a lie with rows in it.
         let value = &outcome.envelope.payload;
         if let Ok(storage) = get_storage(cli) {
-                // Temporal journal: `journal` is the engine's canonical projection,
-                // an array of facts.
-                if let Some(facts) = value.get("journal").and_then(|v| v.as_array()) {
-                    let mut rows = Vec::with_capacity(facts.len());
-                    for fact in facts {
-                        let fact_id = fact
-                            .get("fact_id")
+            // Temporal journal: `journal` is the engine's canonical projection,
+            // an array of facts.
+            if let Some(facts) = value.get("journal").and_then(|v| v.as_array()) {
+                let mut rows = Vec::with_capacity(facts.len());
+                for fact in facts {
+                    let fact_id = fact
+                        .get("fact_id")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let subject = fact
+                        .get("subject")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let predicate = fact
+                        .get("predicate")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let object = fact
+                        .get("object")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let valid_from = fact
+                        .get("valid_from")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let valid_to = fact
+                        .get("valid_to")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string());
+                    let evidence_digest = fact
+                        .get("evidence_digest")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let coverage = fact
+                        .get("coverage")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("unknown")
+                        .to_string();
+                    rows.push(autopsy_storage::TemporalFactRow {
+                        fact_id,
+                        subject,
+                        predicate,
+                        object,
+                        valid_from,
+                        valid_to,
+                        evidence_digest,
+                        coverage,
+                    });
+                }
+                if !rows.is_empty() {
+                    storage
+                        .save_temporal_facts(&rows)
+                        .map_err(|e| CliError::Analysis(format!("persist: {e}")))?;
+                }
+            }
+            // Co-change report: `edges` + `window.commit_set_digest`.
+            if let (Some(edges), Some(window)) = (
+                value.get("edges").and_then(|v| v.as_array()),
+                value.get("window"),
+            ) {
+                let window_id = window
+                    .get("commit_set_digest")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                if !window_id.is_empty() {
+                    let mut rows = Vec::with_capacity(edges.len());
+                    for edge in edges {
+                        let a = edge
+                            .get("a")
                             .and_then(|v| v.as_str())
                             .unwrap_or("")
                             .to_string();
-                        let subject = fact
-                            .get("subject")
+                        let b = edge
+                            .get("b")
                             .and_then(|v| v.as_str())
                             .unwrap_or("")
                             .to_string();
-                        let predicate = fact
-                            .get("predicate")
+                        let commits_together = edge
+                            .get("commits_together")
+                            .and_then(|v| v.as_i64())
+                            .unwrap_or(0);
+                        let support_ppm = edge
+                            .get("support_ppm")
+                            .and_then(|v| v.as_i64())
+                            .unwrap_or(0);
+                        let confidence_a_to_b_ppm = edge
+                            .get("confidence_a_to_b_ppm")
+                            .and_then(|v| v.as_i64())
+                            .unwrap_or(0);
+                        let lift_ppm = edge.get("lift_ppm").and_then(|v| v.as_i64()).unwrap_or(0);
+                        let claim = edge
+                            .get("claim")
                             .and_then(|v| v.as_str())
-                            .unwrap_or("")
+                            .unwrap_or("temporal_co_occurrence_only")
                             .to_string();
-                        let object = fact
-                            .get("object")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string();
-                        let valid_from = fact
-                            .get("valid_from")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string();
-                        let valid_to = fact
-                            .get("valid_to")
-                            .and_then(|v| v.as_str())
-                            .map(|s| s.to_string());
-                        let evidence_digest = fact
-                            .get("evidence_digest")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_string();
-                        let coverage = fact
+                        let coverage = edge
                             .get("coverage")
                             .and_then(|v| v.as_str())
                             .unwrap_or("unknown")
                             .to_string();
-                        rows.push(autopsy_storage::TemporalFactRow {
-                            fact_id,
-                            subject,
-                            predicate,
-                            object,
-                            valid_from,
-                            valid_to,
-                            evidence_digest,
+                        rows.push(autopsy_storage::CoChangeEdgeRow {
+                            entity_a: a,
+                            entity_b: b,
+                            window_id: window_id.clone(),
+                            commits_together,
+                            support_ppm,
+                            confidence_a_to_b_ppm,
+                            lift_ppm,
+                            claim,
                             coverage,
                         });
                     }
                     if !rows.is_empty() {
                         storage
-                            .save_temporal_facts(&rows)
+                            .save_co_change_edges(&rows)
                             .map_err(|e| CliError::Analysis(format!("persist: {e}")))?;
                     }
                 }
-                // Co-change report: `edges` + `window.commit_set_digest`.
-                if let (Some(edges), Some(window)) = (
-                    value.get("edges").and_then(|v| v.as_array()),
-                    value.get("window"),
-                ) {
-                    let window_id = window
-                        .get("commit_set_digest")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                        .to_string();
-                    if !window_id.is_empty() {
-                        let mut rows = Vec::with_capacity(edges.len());
-                        for edge in edges {
-                            let a = edge
-                                .get("a")
-                                .and_then(|v| v.as_str())
-                                .unwrap_or("")
-                                .to_string();
-                            let b = edge
-                                .get("b")
-                                .and_then(|v| v.as_str())
-                                .unwrap_or("")
-                                .to_string();
-                            let commits_together = edge
-                                .get("commits_together")
-                                .and_then(|v| v.as_i64())
-                                .unwrap_or(0);
-                            let support_ppm = edge
-                                .get("support_ppm")
-                                .and_then(|v| v.as_i64())
-                                .unwrap_or(0);
-                            let confidence_a_to_b_ppm = edge
-                                .get("confidence_a_to_b_ppm")
-                                .and_then(|v| v.as_i64())
-                                .unwrap_or(0);
-                            let lift_ppm =
-                                edge.get("lift_ppm").and_then(|v| v.as_i64()).unwrap_or(0);
-                            let claim = edge
-                                .get("claim")
-                                .and_then(|v| v.as_str())
-                                .unwrap_or("temporal_co_occurrence_only")
-                                .to_string();
-                            let coverage = edge
-                                .get("coverage")
-                                .and_then(|v| v.as_str())
-                                .unwrap_or("unknown")
-                                .to_string();
-                            rows.push(autopsy_storage::CoChangeEdgeRow {
-                                entity_a: a,
-                                entity_b: b,
-                                window_id: window_id.clone(),
-                                commits_together,
-                                support_ppm,
-                                confidence_a_to_b_ppm,
-                                lift_ppm,
-                                claim,
-                                coverage,
-                            });
-                        }
-                        if !rows.is_empty() {
-                            storage
-                                .save_co_change_edges(&rows)
-                                .map_err(|e| CliError::Analysis(format!("persist: {e}")))?;
-                        }
-                    }
-                }
             }
-        if let Ok(note) =
-            extensions::persist_outcome(cli, "analysis", outcome.exit_code, &outcome.envelope.payload)
-        {
+        }
+        if let Ok(note) = extensions::persist_outcome(
+            cli,
+            "analysis",
+            outcome.exit_code,
+            &outcome.envelope.payload,
+        ) {
             println!("{}", note);
         }
     }

@@ -11,16 +11,9 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use autopsy_daemon::server::router;
 use axum::serve;
 use clap::Parser;
-use autopsy_daemon::server::router;
-use autopsy_daemon::config::DaemonConfig;
-use autopsy_daemon::events::EventStore;
-use autopsy_daemon::runtime::RuntimeManager;
-use autopsy_daemon::repository::RepositoryManager;
-use autopsy_daemon::auth::LoopbackAuth;
-use autopsy_daemon::AppState;
-use autopsy_daemon::error::AppError;
 
 #[derive(Parser, Debug)]
 #[command(
@@ -108,27 +101,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Create data directory
     std::fs::create_dir_all(&data_dir)?;
 
-    // Set up loopback token
-    if !args.no_auth {
-        // Generate a loopback token if not already set
-        if std::env::var("SYNEVID_LOOPBACK_TOKEN").is_err() {
-            let token = blake3::hash(
-                format!(
-                    "synevid-loopback-{}-{}",
-                    std::process::id(),
-                    std::time::SystemTime::now()
-                        .duration_since(std::time::UNIX_EPOCH)
-                        .unwrap()
-                        .as_nanos()
-                )
-                .as_bytes(),
-            )
-            .to_hex()
-            .to_string();
-            std::env::set_var("SYNEVID_LOOPBACK_TOKEN", &token);
-        }
-    }
-
     // Determine repo_root for managed runtime
     let repo_root = if args.managed_runtime {
         data_dir.clone()
@@ -150,10 +122,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         Arc::new(autopsy_daemon::auth::LoopbackAuth::new(&data_dir)?)
     };
+    if !args.no_auth {
+        loopback_auth.ensure_token();
+    }
 
     let event_store = Arc::new(autopsy_daemon::events::EventStore::new(&data_dir)?);
-    let runtime_manager = Arc::new(autopsy_daemon::runtime::RuntimeManager::new(loopback_auth.clone()));
-    let repository_manager = Arc::new(autopsy_daemon::repository::RepositoryManager::new(&data_dir, loopback_auth.clone()).await?);
+    let runtime_manager = Arc::new(autopsy_daemon::runtime::RuntimeManager::new());
+    let repository_manager =
+        Arc::new(autopsy_daemon::repository::RepositoryManager::new(&data_dir).await?);
 
     let config = autopsy_daemon::config::DaemonConfig {
         host: args.host.clone(),
@@ -166,7 +142,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ..Default::default()
     };
 
-    let state = AppState {
+    let state = autopsy_daemon::AppState {
         config,
         event_store,
         runtime_manager,

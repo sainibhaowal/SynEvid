@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from benchmarks.engine import gate_evaluator, metrics
 from benchmarks.engine.integrity import audit_benchmark
+from benchmarks.engine import gate_evaluator, metrics
 from benchmarks.engine.runner import BenchmarkRunner
 from benchmarks.engine.task_loader import load_all_tasks
 

@@ -88,10 +88,13 @@ pub fn toolspec(analyzer_version: &str) -> Toolspec {
         analyzer_version: analyzer_version.to_string(),
         envelope: serde_json::json!({
             "fields": {
-                "command": "the subcommand that produced the answer",
-                "exit_code": "0 pass, 2 policy fail with evidence, 3 analysis could not run, 4 coverage gate",
-                "actionable": "true only when exit_code is 0",
-                "report": "the engine report itself",
+                "command_id": "the subcommand/tool that produced the answer",
+                "operation_id": "request identity supplied by the engine; absent identity remains empty and is disclosed as a warning",
+                "verdict": "PASS, FAIL, WARN, PARTIAL, UNKNOWN, ERROR, or UNAVAILABLE",
+                "coverage_state": "verified, partial, unknown, error, or unavailable",
+                "blake3_digest": "engine-produced result digest; missing digest remains empty and is disclosed as a warning",
+                "evidence_receipt": "provenance for the returned result; timestamp is operational metadata only",
+                "payload": "the engine report or structured refusal details",
                 "repair": "present only on failures: {what_failed, why, next_action} parsed from the engine's own stderr markers",
             }
         }),

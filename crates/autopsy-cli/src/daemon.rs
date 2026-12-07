@@ -1395,7 +1395,7 @@ fn print_result(cli: &Cli, value: &Value) -> Result<i32, CliError> {
             },
             payload: value.clone(),
         });
-    
+
     match cli.format {
         OutputFormat::Json => println!(
             "{}",
@@ -1405,7 +1405,9 @@ fn print_result(cli: &Cli, value: &Value) -> Result<i32, CliError> {
         OutputFormat::Text => {
             println!(
                 "daemon: {}",
-                envelope.payload.get("status")
+                envelope
+                    .payload
+                    .get("status")
                     .and_then(Value::as_str)
                     .unwrap_or("UNKNOWN")
             );
@@ -1427,7 +1429,8 @@ fn print_result(cli: &Cli, value: &Value) -> Result<i32, CliError> {
         }
         OutputFormat::Sarif => println!(
             "{}",
-            serde_json::to_string(&envelope).map_err(|error| CliError::Analysis(error.to_string()))?
+            serde_json::to_string(&envelope)
+                .map_err(|error| CliError::Analysis(error.to_string()))?
         ),
     }
     Ok(EXIT_PASS)
