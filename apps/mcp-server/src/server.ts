@@ -3,7 +3,7 @@ import { z } from 'zod';
 import fs from 'node:fs';
 import path from 'node:path';
 import { runAutopsy, type AutopsyExecutionResult } from './cli.js';
-import { asText, evidenceEnvelope, refusedEnvelope } from './evidence.js';
+import { asText, evidenceEnvelope, refusedEnvelope, unavailableEnvelope } from './evidence.js';
 
 /**
  * Resolves a caller-supplied file argument against the tool's repo root (Tier 2.3).
@@ -240,27 +240,7 @@ async function persistMcpAnalysisEvent(options: {
 
 function daemonFailureEnvelope(command: string, error: unknown, nextAction: string) {
   const message = error instanceof Error ? error.message : String(error);
-  return {
-    command,
-    exit_code: 1,
-    actionable: false,
-    repair: {
-      what_failed: 'daemon_unavailable',
-      why: message,
-      next_action: nextAction,
-    },
-    report: { error: message },
-    operation_id: null,
-    repository_id: null,
-    canonical_path: null,
-    snapshot_id: null,
-    coverage_state: 'unavailable',
-    verdict: 'UNAVAILABLE',
-    warnings: [message],
-    latency_ms: null,
-    blake3_digest: null,
-    evidence_receipt: null,
-  };
+  return unavailableEnvelope(command, message, nextAction);
 }
 
 function daemonExecutionResult(data: DaemonResult): AutopsyExecutionResult {
@@ -283,7 +263,7 @@ function daemonExecutionResult(data: DaemonResult): AutopsyExecutionResult {
  * (`find` for symbol resolution, `map` as a graph resource, `session` for repair-loop
  * receipts). Every one of them is read-only: they run the `autopsy` CLI with the flags
  * the caller supplied and return what the engine said — always inside one envelope,
- * with the exit code that says whether the answer is actionable.
+ * with the same verdict, coverage, provenance, and payload fields.
  */
 export function createAutopsyMcpServer(): McpServer {
   const server = new McpServer({
@@ -456,7 +436,11 @@ export function createAutopsyMcpServer(): McpServer {
 
       let result: AutopsyExecutionResult;
       if (args.offline) {
-        result = await runAutopsy('impact', cliArgs, { repoRoot, snapshotId: args.snapshot_id });
+        result = await runAutopsy('impact', cliArgs, {
+          repoRoot,
+          snapshotId: args.snapshot_id,
+          offline: true,
+        });
       } else {
         try {
           await ensureDaemonRuntime(args.session_id);
@@ -501,6 +485,7 @@ export function createAutopsyMcpServer(): McpServer {
           const fullResult = await runAutopsy('impact', fullArgs, {
             repoRoot,
             snapshotId: args.snapshot_id,
+            offline: true,
           });
           if (fullResult.success && fullResult.data?.impact) replayReport = fullResult.data;
         }
@@ -649,7 +634,11 @@ export function createAutopsyMcpServer(): McpServer {
 
       let result: AutopsyExecutionResult;
       if (args.offline) {
-        result = await runAutopsy('verify', cliArgs, { repoRoot, snapshotId: base });
+        result = await runAutopsy('verify', cliArgs, {
+          repoRoot,
+          snapshotId: base,
+          offline: true,
+        });
       } else {
         try {
           await ensureDaemonRuntime(args.session_id);
@@ -799,6 +788,10 @@ export function createAutopsyMcpServer(): McpServer {
               'same evidence (the AUTOPSY_SNAPSHOT environment variable pins a whole ' +
               'session; an explicit argument always wins over the pin)'
           ),
+        offline: z
+          .boolean()
+          .optional()
+          .describe('Explicitly bypass the daemon and run an independent offline CLI analysis'),
       }),
     },
     async (args) => {
@@ -809,7 +802,11 @@ export function createAutopsyMcpServer(): McpServer {
       if (args.limit) cliArgs.push('--limit', String(args.limit));
       if (args.offset) cliArgs.push('--offset', String(args.offset));
 
-      const result = await runAutopsy('find', cliArgs, { repoRoot, snapshotId: args.snapshot_id });
+      const result = await runAutopsy('find', cliArgs, {
+        repoRoot,
+        snapshotId: args.snapshot_id,
+        offline: args.offline,
+      });
 
       return {
         content: [{ type: 'text', text: asText(evidenceEnvelope('find', result)) }],
@@ -1201,6 +1198,10 @@ export function createAutopsyMcpServer(): McpServer {
           .string()
           .optional()
           .describe('Optional verbatim note: what changed and why (record only)'),
+        offline: z
+          .boolean()
+          .optional()
+          .describe('Explicitly bypass the daemon and store an independent offline CLI session'),
       }),
     },
     async (args) => {
@@ -1249,7 +1250,7 @@ export function createAutopsyMcpServer(): McpServer {
         cliArgs.push('--session-id', args.session_id);
       }
 
-      const result = await runAutopsy('session', cliArgs, { repoRoot });
+      const result = await runAutopsy('session', cliArgs, { repoRoot, offline: args.offline });
       // A failing close is a verdict, not a broken engine: if the process emitted
       // no repair advice, the envelope carries none and stays exactly the receipt.
       return {
@@ -1908,7 +1909,9 @@ export function createAutopsyMcpServer(): McpServer {
       mimeType: 'application/json',
     },
     async (uri) => {
-      const result = await runAutopsy('tools', []);
+      // Tool discovery is static CLI metadata, not repository analysis; run it in
+      // explicitly declared offline mode rather than attempting an unsupported daemon route.
+      const result = await runAutopsy('tools', [], { offline: true });
       return {
         contents: [
           {

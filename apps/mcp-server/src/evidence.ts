@@ -1,12 +1,5 @@
 import type { AutopsyExecutionResult } from './cli.js';
-import type { 
-  EvidenceEnvelope, 
-  Verdict, 
-  CoverageState, 
-  EvidenceReceipt,
-  OFFLINE_COMMANDS,
-  supportsOffline
-} from '../types/command-protocol.js';
+import type { EvidenceEnvelope, Verdict, CoverageState } from './types/command-protocol.js';
 
 /**
  * Deterministic next-best-action advice (Tier 2.1).
@@ -25,7 +18,6 @@ export interface RepairAdvice {
   why: string;
   next_action: string;
 }
-
 /**
  * The stderr markers the engine's `run_cli` prints for every fatal error.
  * Parsing these rather than mapping exit codes keeps the advice honest: the
@@ -49,9 +41,9 @@ export function repairAdviceFromStderr(stderr: string): RepairAdvice | null {
 
 /** One place decides when an envelope carries repair advice. */
 export function withRepair(
-  envelope: Record<string, unknown>,
+  envelope: EvidenceEnvelope,
   result: AutopsyExecutionResult
-): Record<string, unknown> {
+): EvidenceEnvelope {
   if (result.exitCode === 0) {
     return envelope;
   }
@@ -65,11 +57,9 @@ export function withRepair(
 /**
  * The envelope every Phase 4.2 tool returns.
  *
- * The exit code is part of the engine's answer, not transport metadata: `4` means the
- * analysis *refused* to hand back an actionable result (coverage unknown or unsupported),
- * and `2` means a policy gate failed while still producing evidence. A tool that returned
- * only the report would drop the one field a consumer needs in order to decide whether to
- * act on it, so `actionable` is computed here, in one place, rather than at four call sites.
+ * Translates the CLI result into the shared evidence vocabulary. Exit codes are mapped
+ * to verdicts, but never exposed as a second competing status field. Missing operation
+ * identity or digest data is kept empty and disclosed in warnings rather than inferred.
  */
 export function evidenceEnvelope(command: string, result: AutopsyExecutionResult): EvidenceEnvelope {
   const report = result.data && typeof result.data === 'object' ? result.data : null;
@@ -80,55 +70,62 @@ export function evidenceEnvelope(command: string, result: AutopsyExecutionResult
   const normalizedCoverage = ['verified', 'partial', 'unknown', 'error', 'unavailable'].includes(coverageState)
     ? coverageState
     : 'unknown';
-  const explicitVerdict = typeof report?.verdict === 'string' ? report.verdict.toUpperCase() : null;
-  const verdict = explicitVerdict || (result.exitCode === 0 ? 'PASS' : result.exitCode === 4 ? 'UNKNOWN' : 'ERROR');
-  const digest =
-    [report?.result_digest, report?.evidence_digest, report?.blake3_digest].find(
-      (candidate): candidate is string => typeof candidate === 'string' && /^blake3:[0-9a-f]{64}$/.test(candidate)
-    ) ?? null;
+  const explicitVerdict = String(report?.verdict ?? '').toUpperCase();
+  const canonicalVerdicts = new Set<Verdict>([
+    'PASS', 'FAIL', 'WARN', 'PARTIAL', 'UNKNOWN', 'ERROR', 'UNAVAILABLE',
+  ]);
+  const verdict: Verdict = canonicalVerdicts.has(explicitVerdict as Verdict)
+    ? (explicitVerdict as Verdict)
+    : explicitVerdict === 'BREAKING'
+      ? 'FAIL'
+      : result.exitCode === 0
+        ? 'PASS'
+        : result.exitCode === 2
+          ? 'FAIL'
+          : result.exitCode === 4
+            ? 'UNKNOWN'
+            : 'ERROR';
+  const rawDigest = [report?.result_digest, report?.evidence_digest, report?.blake3_digest].find(
+    (candidate): candidate is string =>
+      typeof candidate === 'string' && /^(?:blake3:)?[0-9a-f]{64}$/.test(candidate)
+  );
+  const digest = rawDigest ? (rawDigest.startsWith('blake3:') ? rawDigest : `blake3:${rawDigest}`) : null;
   const warnings = Array.isArray(report?.warnings)
     ? report.warnings.filter((warning: unknown): warning is string => typeof warning === 'string')
     : [];
-  
+  const operationId = typeof report?.operation_id === 'string' ? report.operation_id : '';
+  if (!operationId) warnings.push('The CLI did not provide a request operation_id.');
+  if (!digest) warnings.push('The CLI did not provide a valid BLAKE3 result digest.');
+
   // HARD BOUNDARY: UNKNOWN/PARTIAL coverage can never become PASS
-  const finalVerdict: Verdict = (normalizedCoverage !== 'verified' && verdict === 'PASS') ? 'UNKNOWN' : verdict as Verdict;
-  
+  const finalVerdict: Verdict = normalizedCoverage !== 'verified' && verdict === 'PASS' ? 'UNKNOWN' : verdict;
+
   const envelope: EvidenceEnvelope = {
     command_id: command,
-    operation_id: digest ?? '',
-    repository_id: (report?.repository_id ?? report?.repo_id ?? report?.active_repo_id ?? '') as string,
-    canonical_path: (report?.canonical_path ?? report?.repo_root ?? '') as string,
-    snapshot_id: snapshotId ?? undefined,
-    session_id: undefined,
-    workflow_id: undefined,
-    event_seq: undefined,
+    operation_id: operationId,
+    repository_id: (report?.repository_id ?? report?.repo_id ?? report?.active_repo_id ?? null) as string | null,
+    canonical_path: (report?.canonical_path ?? report?.repo_root ?? null) as string | null,
+    snapshot_id: snapshotId,
+    session_id: typeof report?.session_id === 'string' ? report.session_id : null,
+    workflow_id: typeof report?.workflow_id === 'string' ? report.workflow_id : null,
+    event_seq: typeof report?.event_seq === 'number' ? report.event_seq : null,
     verdict: finalVerdict,
     coverage_state: normalizedCoverage as CoverageState,
     warnings,
-    latency_ms: typeof report?.duration_ms === 'number' ? report.duration_ms : null,
+    latency_ms: typeof result.latencyMs === 'number' ? result.latencyMs : null,
     blake3_digest: digest ?? '',
-    evidence_receipt: digest
-      ? { 
-          algorithm: 'BLAKE3', 
-          digest: digest!, 
-          source: 'autopsy CLI result', 
-          test_reference: 'schemas/evidence-envelope.schema.json',
-          timestamp: new Date().toISOString(),
-          engine_version: '0.6.0',
-          adapter_versions: {}
-        }
-      : { 
-          algorithm: 'BLAKE3', 
-          digest: '', 
-          source: 'autopsy CLI result', 
-          test_reference: 'schemas/evidence-envelope.schema.json',
-          timestamp: new Date().toISOString(),
-          engine_version: '0.6.0',
-          adapter_versions: {}
-        },
-    payload: report ?? {}
+    evidence_receipt: {
+      algorithm: 'BLAKE3',
+      digest: digest ?? '',
+      source: 'MCP adapter result',
+      test_reference: 'schemas/evidence-envelope.schema.json',
+      timestamp: new Date().toISOString(),
+      engine_version: String(report?.analyzer_version ?? report?.engine_version ?? 'unknown'),
+      adapter_versions: {},
+    },
+    payload: (report ?? (result.exitCode === 0 ? {} : { error: result.rawStderr || 'The command returned no report.' })) as Record<string, unknown>,
   };
-  
+
   return withRepair(envelope, result);
 }
 
@@ -139,9 +136,8 @@ export function asText(value: unknown): string {
 
 /**
  * The envelope for an input refusal: the same fields the engine's envelope carries, but
- * for a call the engine never got to run. Never a bare `{error}` object: a consumer that
- * branches on `actionable` should be able to branch on every answer a tool can produce,
- * and a refusal *is* an answer. A refusal also carries repair advice (Tier 2.1): the
+ * for a call the engine never got to run. Never a bare `{error}` object: a refusal is an
+ * answer with an explicit non-success verdict. A refusal also carries repair advice (Tier 2.1): the
  * caller supplied something structurally unusable, so the next action names the
  * parameters to fix.
  */
@@ -161,32 +157,61 @@ export function refusedEnvelope(
   return {
     command_id: command,
     operation_id: '',
-    repository_id: '',
-    canonical_path: '',
+    repository_id: null,
+    canonical_path: null,
     coverage_state: 'error',
     verdict: 'ERROR',
     warnings: [reason],
     latency_ms: null,
     blake3_digest: '',
-    evidence_receipt: { 
-      algorithm: 'BLAKE3', 
-      digest: '', 
-      source: 'autopsy CLI result', 
+    evidence_receipt: {
+      algorithm: 'BLAKE3',
+      digest: '',
+      source: 'MCP adapter refusal',
       test_reference: 'schemas/evidence-envelope.schema.json',
       timestamp: new Date().toISOString(),
-      engine_version: '0.6.0',
-      adapter_versions: {}
+      engine_version: 'unknown',
+      adapter_versions: {},
     },
-    payload: { error: reason, repair: advice }
+    payload: { error: reason },
+    repair: advice,
   };
 }
-
-/** Verify an envelope's BLAKE3 digest */
-export function verifyEnvelope(envelope: EvidenceEnvelope): boolean {
-  const { blake3_digest, evidence_receipt, ...payload } = envelope;
-  const canonical = JSON.stringify(payload);
-  // Note: Actual BLAKE3 computation would use @noble/hashes/blake3
-  // This is a placeholder - real implementation in production
-  const expectedDigest = `blake3:${canonical.length}`; // Placeholder
-  return envelope.blake3_digest === expectedDigest;
+/** A daemon outage has the same envelope shape as an engine refusal. */
+export function unavailableEnvelope(
+  command: string,
+  reason: string,
+  nextAction: string
+): EvidenceEnvelope {
+  const advice: RepairAdvice = {
+    what_failed: 'daemon_unavailable',
+    why: reason,
+    next_action: nextAction,
+  };
+  return {
+    command_id: command,
+    operation_id: '',
+    repository_id: null,
+    canonical_path: null,
+    snapshot_id: null,
+    session_id: null,
+    workflow_id: null,
+    event_seq: null,
+    verdict: 'UNAVAILABLE',
+    coverage_state: 'unavailable',
+    warnings: [reason],
+    latency_ms: null,
+    blake3_digest: '',
+    evidence_receipt: {
+      algorithm: 'BLAKE3',
+      digest: '',
+      source: 'MCP adapter refusal',
+      test_reference: 'schemas/evidence-envelope.schema.json',
+      timestamp: new Date().toISOString(),
+      engine_version: 'unknown',
+      adapter_versions: {},
+    },
+    payload: { error: reason },
+    repair: advice,
+  };
 }

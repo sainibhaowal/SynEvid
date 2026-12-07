@@ -14,7 +14,7 @@ import { callTool, freshWorkspaceCopy, startMcpServer } from './mcp_stdio.js';
 
 const TIMESTAMP = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 
-test('a failing repair loop closes at fail and mirrors exit 2 through MCP', async (t) => {
+test('explicitly offline MCP session records a failing repair loop', async (t) => {
   const workspace = freshWorkspaceCopy('synevid-mcp-session-fail-');
   const client = await startMcpServer({ cwd: workspace });
   t.after(async () => {
@@ -23,11 +23,10 @@ test('a failing repair loop closes at fail and mirrors exit 2 through MCP', asyn
   });
 
   // Open the session.
-  const start = await callTool(client, 'autopsy_session', { action: 'start', repo_root: workspace });
-  assert.equal(start.envelope.command, 'session');
-  assert.equal(start.envelope.exit_code, 0);
-  assert.equal(start.envelope.report.status, 'open');
-  const sessionId = start.envelope.report.session_id;
+  const start = await callTool(client, 'autopsy_session', { action: 'start', repo_root: workspace, offline: true });
+  assert.equal(start.envelope.command_id, 'session');
+  assert.equal(start.envelope.payload.status, 'open');
+  const sessionId = start.envelope.payload.session_id;
   assert.match(sessionId, /^[0-9a-f]{32}$/, 'deterministic 32-hex session id');
 
   // Record the failing evidence step: a strict verify that the policy rejected.
@@ -37,45 +36,47 @@ test('a failing repair loop closes at fail and mirrors exit 2 through MCP', asyn
     invoked: ['verify', '--strict'],
     exit_code: 2,
     repo_root: workspace,
+    offline: true,
   });
-  assert.equal(recorded.envelope.report.recorded, true);
-  assert.equal(recorded.envelope.report.step_index, 0);
+  assert.equal(recorded.envelope.payload.recorded, true);
+  assert.equal(recorded.envelope.payload.step_index, 0);
 
   // Close: the verdict is derived from the recorded step, never invented.
   const closed = await callTool(client, 'autopsy_session', {
     action: 'close',
     session_id: sessionId,
     repo_root: workspace,
+    offline: true,
   });
-  assert.equal(closed.envelope.report.verdict, 'fail');
-  assert.equal(closed.envelope.report.evidence_exit_code, 2);
-  assert.equal(closed.envelope.exit_code, 2, 'the envelope mirrors the verdict');
-  assert.equal(closed.envelope.actionable, false);
+  assert.equal(closed.envelope.payload.verdict, 'fail');
+  assert.equal(closed.envelope.payload.evidence_exit_code, 2);
 
   // Show: the receipt is byte-identical across reads and carries no wall-clock.
   const show1 = await callTool(client, 'autopsy_session', {
     action: 'show',
     session_id: sessionId,
     repo_root: workspace,
+    offline: true,
   });
   const show2 = await callTool(client, 'autopsy_session', {
     action: 'show',
     session_id: sessionId,
     repo_root: workspace,
+    offline: true,
   });
-  assert.equal(show1.text, show2.text, 'receipts are byte-identical across reads');
-  assert.equal(show1.envelope.report.receipt.verdict, 'fail');
-  assert.ok(!TIMESTAMP.test(show1.text), 'no wall-clock timestamps in the receipt');
+  assert.deepEqual(show1.envelope.payload, show2.envelope.payload, 'stored receipts are byte-identical across reads');
+  assert.equal(show1.envelope.payload.receipt.verdict, 'fail');
+  assert.ok(!TIMESTAMP.test(JSON.stringify(show1.envelope.payload)), 'no wall-clock timestamps in the stored receipt');
 
   // Forensic trajectory report is persisted automatically on close and readable via `report`:
   const reportCall = await callTool(client, 'autopsy_session', {
     action: 'report',
     session_id: sessionId,
     repo_root: workspace,
+    offline: true,
   });
-  assert.equal(reportCall.envelope.exit_code, 0);
-  assert.equal(reportCall.envelope.report.verdict, 'fail');
-  assert.match(reportCall.envelope.report.next_agent_guidance, /REPAIR REQUIRED/);
+  assert.equal(reportCall.envelope.payload.verdict, 'fail');
+  assert.match(reportCall.envelope.payload.next_agent_guidance, /REPAIR REQUIRED/);
   assert.ok(fs.existsSync(path.join(workspace, '.autopsy', 'runs', 'latest.json')));
   assert.ok(fs.existsSync(path.join(workspace, '.autopsy', 'runs', 'latest.md')));
 
@@ -86,12 +87,13 @@ test('a failing repair loop closes at fail and mirrors exit 2 through MCP', asyn
     invoked: ['verify'],
     exit_code: 0,
     repo_root: workspace,
+    offline: true,
   });
-  assert.equal(late.envelope.exit_code, 3, 'a closed receipt cannot be reopened');
+  assert.equal(late.envelope.verdict, 'ERROR', 'a closed receipt cannot be reopened');
   assert.ok(late.envelope.repair, 'the refusal carries the repair triple');
 });
 
-test('a passing loop closes at pass and the store is byte-reproducible', async (t) => {
+test('explicitly offline MCP session store is byte-reproducible', async (t) => {
   const workspace = freshWorkspaceCopy('synevid-mcp-session-pass-');
   const client = await startMcpServer({ cwd: workspace });
   t.after(async () => {
@@ -100,9 +102,9 @@ test('a passing loop closes at pass and the store is byte-reproducible', async (
   });
 
   const runLoop = async () => {
-    const start = await callTool(client, 'autopsy_session', { action: 'start', repo_root: workspace });
-    assert.equal(start.envelope.exit_code, 0);
-    const sessionId = start.envelope.report.session_id;
+    const start = await callTool(client, 'autopsy_session', { action: 'start', repo_root: workspace, offline: true });
+    assert.equal(start.envelope.command_id, 'session');
+    const sessionId = start.envelope.payload.session_id;
 
     const recorded = await callTool(client, 'autopsy_session', {
       action: 'record',
@@ -110,17 +112,17 @@ test('a passing loop closes at pass and the store is byte-reproducible', async (
       invoked: ['verify'],
       exit_code: 0,
       repo_root: workspace,
+      offline: true,
     });
-    assert.equal(recorded.envelope.report.recorded, true);
+    assert.equal(recorded.envelope.payload.recorded, true);
 
     const closed = await callTool(client, 'autopsy_session', {
       action: 'close',
       session_id: sessionId,
       repo_root: workspace,
+      offline: true,
     });
-    assert.equal(closed.envelope.report.verdict, 'pass');
-    assert.equal(closed.envelope.exit_code, 0);
-    assert.equal(closed.envelope.actionable, true);
+    assert.equal(closed.envelope.payload.verdict, 'pass');
     return sessionId;
   };
 

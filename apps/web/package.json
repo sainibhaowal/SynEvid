@@ -7,7 +7,21 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test --test-concurrency=1 test/*.test.mjs"
+    "typecheck": "tsc --noEmit",
+    "test": "playwright test",
+    "test:headed": "playwright test --headed",
+    "test:debug": "playwright test --debug",
+    "test:ui": "playwright test --ui",
+    "test:update-snapshots": "playwright test --update-snapshots",
+    "test:report": "playwright show-report",
+    "test:a11y": "playwright test --project=a11y",
+    "test:states": "playwright test --project=chromium --grep=\"UI States\"",
+    "test:interactions": "playwright test --project=chromium --grep=\"Interactions\"",
+    "test:visual": "playwright test --project=chromium --grep=\"Visual\"",
+    "test:soap": "playwright test --project=soap",
+    "test:stress": "playwright test --project=stress",
+    "test:chaos": "playwright test --project=chaos",
+    "test:all-browsers": "playwright test --project=chromium --project=firefox --project=webkit --project=chromium-headless-shell --project=chromium-reduced-motion --project=firefox-reduced-motion --project=webkit-reduced-motion --project=chromium-high-contrast --project=firefox-high-contrast --project=webkit-high-contrast --project=chromium-reduced-motion-high-contrast --project=firefox-reduced-motion-high-contrast --project=webkit-reduced-motion-high-contrast --project=chromium-headless-shell-reduced-motion --project=chromium-headless-shell-high-contrast --project=chromium-headless-shell-reduced-motion-high-contrast"
   },
   "dependencies": {
     "@types/three": "^0.186.0",
@@ -21,6 +35,8 @@
     "three": "^0.186.1"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/postcss": "^4",
     "@tailwindcss/turbopack": "^4",
     "@types/node": "^20",

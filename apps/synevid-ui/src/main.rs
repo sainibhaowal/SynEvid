@@ -1,11 +1,8 @@
 //! synevid-ui: Local Web Dashboard Server for SynEvid (Code Autopsy).
 
-mod indexer;
-mod server;
-
 use clap::Parser;
-use server::DashboardServer;
 use std::path::PathBuf;
+use synevid_ui::server::DashboardServer;
 
 #[derive(Parser, Debug)]
 #[command(

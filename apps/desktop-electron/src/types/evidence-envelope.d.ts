@@ -27,7 +27,6 @@ export interface EvidenceReceipt {
   engine_version: string;
   adapter_versions: Record<string, string>;
 }
-
 export interface EvidenceEnvelope {
   operation_id: string;
   repository_id: string | null;
@@ -44,65 +43,4 @@ export interface EvidenceEnvelope {
   evidence_receipt: EvidenceReceipt;
   // Command-specific payload (flattened)
   [key: string]: unknown;
-}
-
-/**
- * Build a successful envelope (PASS + VERIFIED)
- */
-export function buildSuccessEnvelope(
-  operationId: string,
-  engineVersion: string,
-  payload: Record<string, unknown>,
-  repositoryId?: string,
-  snapshotId?: string
-): EvidenceEnvelope {
-  const canonical = JSON.stringify(payload);
-  const blake3Digest = computeBlake3(canonical);
-  return {
-    operation_id: operationId,
-    repository_id: repositoryId ?? null,
-    canonical_path: null,
-    snapshot_id: snapshotId ?? null,
-    session_id: null,
-    workflow_id: null,
-    event_seq: null,
-    verdict: 'PASS',
-    coverage_state: 'verified',
-    warnings: [],
-    latency_ms: null,
-    blake3_digest: `blake3:${blake3Digest}`,
-    evidence_receipt: {
-      algorithm: 'BLAKE3',
-      digest: `blake3:${blake3Digest}`,
-      source: 'daemon response',
-      test_reference: 'schemas/evidence-envelope.schema.json',
-      timestamp: new Date().toISOString(),
-      engine_version: engineVersion,
-      adapter_versions: {},
-    },
-    ...payload,
-  };
-}
-
-/**
- * Verify an envelope's BLAKE3 digest
- */
-export function verifyEnvelope(envelope: EvidenceEnvelope): boolean {
-  const canonical = JSON.stringify(stripEnvelopeMeta(envelope));
-  const expectedDigest = `blake3:${computeBlake3(canonical)}`;
-  return envelope.blake3_digest === expectedDigest;
-}
-
-function stripEnvelopeMeta(env: EvidenceEnvelope): Record<string, unknown> {
-  const { operation_id, repository_id, canonical_path, snapshot_id, session_id,
-    workflow_id, event_seq, verdict, coverage_state, warnings, latency_ms,
-    blake3_digest, evidence_receipt, ...payload } = env;
-  return payload;
-}
-
-// BLAKE3 computation (requires @noble/hashes or similar)
-function computeBlake3(input: string): string {
-  // Implementation would use @noble/hashes/blake3
-  // This is a placeholder - actual implementation in verify.ts
-  return 'placeholder';
 }

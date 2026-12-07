@@ -30,9 +30,12 @@ Official Model Context Protocol (MCP) Server implementing the **2026-07-28 MCP s
 | `autopsy_distributed_blast_radius` | `component: string`, `repo_root?`, `catalog_root?`, `traces?`, `surface?`, `salt_hex?`, `windows?`, `compact?`, `top_k?`, `strict?` | Organisational blast radius of one catalog component through the service graph, optionally fused with an OTLP/JSON trace export. Runtime evidence only narrows claims; unobserved dependencies degrade coverage and are never counted as edges. | Component ranks and edges, observed vs. declared surface, coverage state. |
 | `autopsy_session` | `action: "start"\|"record"\|"close"\|"show"\|"list"`, `repo_root?`, `session_id?`, `invoked?`, `exit_code?`, `snapshot_id?`, `note?` | Repair-loop receipts: persists the agent's evidence loop (commands as invoked, exit codes, pinned snapshot IDs, verbatim notes) in the workspace's `.autopsy/sessions.json`. `show`/`list` re-read it. | Session record or summary; `close` mirrors the evidence exit code (0 pass, 2 fail, 3 unknown). |
 
-One answer envelope for every tool: `{command, exit_code, actionable, report}` — `actionable`
-is exactly `exit_code === 0`; refusals (exit 4) and policy gates (exit 2) travel with their
-evidence rather than as transport errors.
+Every tool returns the shared evidence envelope: `command_id`, `operation_id`, repository
+and snapshot identity when available, `verdict`, `coverage_state`, warnings, measured
+latency, BLAKE3 digest, evidence receipt, and the original report in `payload`. A missing
+identity or digest remains empty and is disclosed; it is never fabricated. Daemon mode is
+the default. `offline: true` is an explicit independent CLI run and is not synchronized
+with the active daemon session.
 
 Bounded, paginated resources (never full dumps):
 - `autopsy://graph{?repo_root}` — index summary;

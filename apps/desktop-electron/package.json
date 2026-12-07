@@ -14,11 +14,18 @@
     "start": "node scripts/dev.js",
     "start:electron": "node scripts/start.js",
     "test": "node --test test/*.test.js",
+    "test:smoke": "node --test test/smoke.test.js",
+    "test:e2e": "node --test test/desktop.test.js",
+    "test:packaged": "node --test test/package-runtime.test.js",
+    "test:manifest": "node --test test/runtime-manifest.test.js",
+    "test:stress": "node --test test/stress.test.js",
+    "test:soap": "node --test test/soap.test.js",
+    "test:security": "node --test test/security.test.js",
+    "test:watch": "node --test --watch test/*.test.js",
     "build:runtime": "node scripts/build-runtime.js",
-    "forge": "electron-forge",
-    "forge:package": "electron-forge package",
-    "forge:make": "electron-forge make",
-    "forge:publish": "electron-forge publish",
+    "dist:win": "npm run build:runtime && electron-builder --win nsis portable msi",
+    "dist:mac": "npm run build:runtime && electron-builder --mac dmg zip",
+    "dist:linux": "npm run build:runtime && electron-builder --linux AppImage deb rpm",
     "lint": "eslint src --ext .js,.ts,.tsx",
     "typecheck": "tsc --noEmit",
     "smoke:packaged": "node scripts/smoke-packaged.js",
@@ -29,29 +36,11 @@
     "node": ">=22.12.0",
     "npm": ">=10.0.0"
   },
-  "dependencies": {
-    "@electron-forge/maker-appimage": "^7.0.0",
-    "@electron-forge/maker-deb": "^7.0.0",
-    "@electron-forge/maker-dmg": "^7.0.0",
-    "@electron-forge/maker-squirrel": "^7.0.0",
-    "@electron-forge/plugin-auto-unpack-natives": "^7.0.0",
-    "@electron-forge/plugin-fuses": "^7.0.0",
-    "electron": "^45.4.1",
-    "electron-builder": "^26.18.0",
-    "node-fetch": "^3.3.2"
-  },
   "devDependencies": {
-    "@electron-forge/cli": "^7.0.0",
-    "@electron-forge/maker-appimage": "^7.0.0",
-    "@electron-forge/maker-deb": "^7.0.0",
-    "@electron-forge/maker-dmg": "^7.0.0",
-    "@electron-forge/maker-squirrel": "^7.0.0",
-    "@electron-forge/plugin-auto-unpack-natives": "^7.0.0",
-    "@electron-forge/plugin-fuses": "^7.0.0",
     "electron": "^45.4.1",
     "electron-builder": "^26.18.0",
     "eslint": "^8.50.0",
-    "typescript": "^5.3.0"
+    "typescript": "^5.9.3"
   },
   "license": "Apache-2.0",
   "build": {
@@ -69,7 +58,11 @@
       "!src/.autopsy{,/**/*}"
     ],
     "win": {
-      "target": ["nsis", "portable", "msi"]
+      "target": [
+        "nsis",
+        "portable",
+        "msi"
+      ]
     },
     "nsis": {
       "artifactName": "SynEvid-${version}-${os}-${arch}-setup.${ext}",
@@ -87,11 +80,18 @@
       "artifactName": "SynEvid-${version}-${os}-${arch}.${ext}"
     },
     "mac": {
-      "target": ["dmg", "zip"],
+      "target": [
+        "dmg",
+        "zip"
+      ],
       "category": "public.app-category.developer-tools"
     },
     "linux": {
-      "target": ["AppImage", "deb", "rpm"],
+      "target": [
+        "AppImage",
+        "deb",
+        "rpm"
+      ],
       "category": "Development",
       "executableName": "synevid",
       "syncDesktopName": true,

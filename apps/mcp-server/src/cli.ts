@@ -147,6 +147,8 @@ export async function runAutopsy(
     maxBufferBytes?: number;
     /** Pin this call to a stored snapshot (Tier 1.4); wins over AUTOPSY_SNAPSHOT. */
     snapshotId?: string;
+    /** Run explicitly independent of the shared daemon; never inferred as a fallback. */
+    offline?: boolean;
   } = {}
 ): Promise<AutopsyExecutionResult> {
   const started = performance.now();
@@ -162,7 +164,16 @@ export async function runAutopsy(
   const pinned = snapshot ? pinningFlags(subcommand, snapshot) : [];
 
   // Build command arguments with JSON output format
-  const fullArgs = [subcommand, '-r', repoRoot, '-f', 'json', ...pinned, ...args];
+  const fullArgs = [
+    ...(options.offline ? ['--offline'] : []),
+    subcommand,
+    '-r',
+    repoRoot,
+    '-f',
+    'json',
+    ...pinned,
+    ...args,
+  ];
 
   try {
     const { stdout, stderr } = await execFileAsync(binary, fullArgs, {

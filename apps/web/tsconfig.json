@@ -154,9 +154,23 @@
     ".next-browser-58852/types/**/*.ts",
     ".next-browser-58852/dev/types/**/*.ts",
     ".next-phase5-csp-60152/types/**/*.ts",
-    ".next-phase5-csp-60152/dev/types/**/*.ts"
+    ".next-phase5-csp-60152/dev/types/**/*.ts",
+    ".next-phase1-55502/types/**/*.ts",
+    ".next-phase1-55502/dev/types/**/*.ts",
+    ".next-browser-51394/types/**/*.ts",
+    ".next-browser-51394/dev/types/**/*.ts",
+    ".next-phase5-csp-50559/types/**/*.ts",
+    ".next-phase5-csp-50559/dev/types/**/*.ts",
+    ".next-phase1-55685/types/**/*.ts",
+    ".next-phase1-55685/dev/types/**/*.ts",
+    ".next-browser-57863/types/**/*.ts",
+    ".next-browser-57863/dev/types/**/*.ts",
+    ".next-phase5-csp-55261/types/**/*.ts",
+    ".next-phase5-csp-55261/dev/types/**/*.ts"
   ],
   "exclude": [
-    "node_modules"
+    "node_modules",
+    "e2e",
+    "playwright.config.ts"
   ]
 }

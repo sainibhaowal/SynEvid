@@ -1,289 +1,253 @@
-#!/usr/bin/env node
-// Packaged smoke test - validates packaged daemon works with auth, health, and analysis
+'use strict';
 
-const { spawn } = require('child_process');
-const fetch = require('node-fetch');
-const path = require('path');
-const fs = require('fs');
-const crypto = require('crypto');
+// Launch one installed/portable Electron artifact with isolated user data and
+// a disposable repository. The application itself performs the authenticated
+// daemon, MCP, UI receipt, security, tray, and watchdog checks and writes the
+// receipt this harness validates.
+const { spawn, spawnSync } = require('node:child_process');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const net = require('node:net');
+const os = require('node:os');
+const path = require('node:path');
 
-const APP_PATH = process.argv[2];
-const SMOKE_REPO = process.env.SYNEVID_SMOKE_REPO || process.cwd();
-const DAEMON_PORT = process.env.SYNEVID_PORT || '3334';
-const LOOPBACK_TOKEN = process.env.SYNEVID_LOOPBACK_TOKEN || 'test-token-123';
-const DAEMON_URL = `http://127.0.0.1:${DAEMON_PORT}`;
+const RECEIPT_NAME = '.synevid-smoke-receipt.json';
+const QUIT_MARKER_NAME = '.synevid-tray-quit-invoked';
+const BLAKE3_PATTERN = /^blake3:[a-f0-9]{64}$/;
+const REQUIRED_SECURITY_CHECKS = [
+  'context_isolation',
+  'node_integration_disabled',
+  'sandbox',
+  'nonce_csp_verified',
+  'untrusted_navigation_blocked',
+  'popup_blocked',
+  'invalid_ipc_sender_refused',
+];
 
-if (!APP_PATH || !fs.existsSync(APP_PATH)) {
-  console.error('Usage: node smoke-packaged.js <path-to-packaged-app>');
-  console.error('Example: node smoke-packaged.js ./release-build/SynEvid-Setup-0.6.0.exe');
-  console.error('         node smoke-packaged.js ./release-build/SynEvid-0.6.0.AppImage');
-  console.error('         node smoke-packaged.js ./release-build/SynEvid-0.6.0.dmg');
-  process.exit(1);
+function requireCondition(condition, message) {
+  if (!condition) throw new Error(message);
 }
 
-async function waitForHealth(url, token, maxAttempts = 60) {
-  for (let i = 0; i < maxAttempts; i++) {
-    try {
-      const response = await fetch(`${url}/api/v1/health`, {
-        headers: { Authorization: `Bearer ${token}` },
-        timeout: 5000,
-      });
-      if (response.ok) {
-        const data = await response.json();
-        if (data.status === 'ok') {
-          console.log('[HEALTH] Daemon is healthy');
-          return true;
-        }
-      }
-    } catch (e) {
-      // ignore, retry
-    }
-    await new Promise(r => setTimeout(r, 1000));
-  }
-  throw new Error('Daemon did not become healthy');
-}
+function validateSmokeReceipt(receipt, platform = process.platform) {
+  requireCondition(receipt && typeof receipt === 'object' && !Array.isArray(receipt), 'Smoke receipt must be an object');
+  requireCondition(receipt.schema_version === 1, 'Unsupported packaged smoke receipt schema');
+  requireCondition(receipt.status === 'PASS', 'Packaged smoke receipt is not PASS');
+  requireCondition(typeof receipt.repository_id === 'string' && receipt.repository_id.length > 0, 'Receipt has no repository identity');
+  requireCondition(typeof receipt.snapshot_id === 'string' && receipt.snapshot_id.length > 0, 'Receipt has no snapshot identity');
+  requireCondition(Number.isSafeInteger(receipt.files_scanned) && receipt.files_scanned > 0, 'Receipt has no positive scanned-file count');
+  requireCondition(BLAKE3_PATTERN.test(receipt.report_digest), 'Receipt report digest is not a BLAKE3 digest');
+  requireCondition(Number.isSafeInteger(receipt.runtime_files_verified) && receipt.runtime_files_verified > 0, 'Packaged runtime manifest was not verified');
+  requireCondition(receipt.mcp_trajectory_persisted === true, 'MCP trajectory persistence was not verified');
+  requireCondition(receipt.ui_receipt_verified === true, 'Visible UI report receipt was not verified');
+  requireCondition(receipt.missing_token_status === 401 && receipt.invalid_token_status === 401, 'Daemon rejected-token checks did not return HTTP 401');
 
-async function request(url, options = {}) {
-  const defaultHeaders = {
-    'Content-Type': 'application/json',
-    Authorization: `Bearer ${LOOPBACK_TOKEN}`,
-  };
-  
-  const response = await fetch(url, {
-    ...options,
-    headers: { ...defaultHeaders, ...options.headers },
-  });
-  
-  const text = await response.text();
-  let json;
-  try {
-    json = JSON.parse(text);
-  } catch {
-    json = { raw: text };
-  }
-  
-  return { status: response.status, ok: response.ok, json, text };
-}
+  const security = receipt.security_verification;
+  requireCondition(security && REQUIRED_SECURITY_CHECKS.every((key) => security[key] === true), 'Packaged Electron security checks are incomplete');
 
-async function runSmokeTest() {
-  console.log('[SMOKE] Starting packaged smoke test');
-  console.log(`[SMOKE] App: ${APP_PATH}`);
-  console.log(`[SMOKE] Repo: ${SMOKE_REPO}`);
-  console.log(`[SMOKE] Daemon: ${DAEMON_URL}`);
-  
-  // Start the packaged app
-  const appProcess = spawn(APP_PATH, [], {
-    env: {
-      ...process.env,
-      SYNEVID_LOOPBACK_TOKEN: LOOPBACK_TOKEN,
-      SYNEVID_PORT: DAEMON_PORT,
-      SYNEVID_DEV: '0',
-      NODE_ENV: 'production',
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-    detached: false,
-    windowsHide: true,
-  });
-  
-  let appOutput = '';
-  let appError = '';
-  
-  appProcess.stdout?.on('data', (data) => {
-    appOutput += data.toString();
-  });
-  
-  appProcess.stderr?.on('data', (data) => {
-    appError += data.toString();
-    if (process.env.SYNEVID_SMOKE === '1') {
-      console.error(`[APP STDERR] ${data.toString().trim()}`);
-    }
-  });
-  
-  appProcess.on('error', (err) => {
-    console.error('[SMOKE] App process error:', err.message);
-  });
-  
-  appProcess.on('exit', (code, signal) => {
-    console.log(`[SMOKE] App exited: code=${code}, signal=${signal}`);
-  });
-  
-  // Wait for daemon to be healthy
-  try {
-    await waitForHealth(`http://127.0.0.1:${DAEMON_PORT}`, LOOPBACK_TOKEN);
-  } catch (e) {
-    console.error('[SMOKE] Daemon health check failed');
-    console.error('[SMOKE] App stdout:', appOutput.slice(-2000));
-    console.error('[SMOKE] App stderr:', appError.slice(-2000));
-    appProcess.kill();
-    process.exit(1);
+  const controls = receipt.desktop_controls;
+  requireCondition(controls?.application_menu_verified === true, 'Native application menu was not verified');
+  const trayRequired = platform === 'win32' || platform === 'darwin';
+  if (trayRequired) requireCondition(controls?.tray_available === true, `Native tray is required on ${platform}`);
+  if (controls?.tray_available) {
+    requireCondition(controls.tray_actions_verified === true && controls.tray_quit_action_verified === true, 'Available tray actions were not verified');
   }
-  
-  console.log('[SMOKE] Daemon is healthy, running tests...');
-  
-  // TEST 1: Unauthenticated request rejected (401)
-  console.log('[TEST 1] Unauthenticated request...');
-  const unauth = await fetch(`http://127.0.0.1:${DAEMON_PORT}/api/v1/health`);
-  if (unauth.status !== 401) {
-    throw new Error(`Expected 401 for missing token, got ${unauth.status}`);
-  }
-  console.log('[PASS] Missing token returns 401');
-  
-  // TEST 2: Invalid token rejected (401)
-  console.log('[TEST 2] Invalid token...');
-  const invalid = await fetch(`${DAEMON_URL}/api/v1/health`, {
-    headers: { Authorization: 'Bearer invalid-token-123' }
-  });
-  if (invalid.status !== 401) {
-    throw new Error(`Expected 401 for invalid token, got ${invalid.status}`);
-  }
-  console.log('[PASS] Invalid token returns 401');
-  
-  // TEST 3: Valid token works (200)
-  console.log('[TEST 3] Valid token...');
-  const authed = await fetch(`${DAEMON_URL}/api/v1/health`, {
-    headers: { Authorization: `Bearer ${LOOPBACK_TOKEN}` }
-  });
-  if (authed.status !== 200) {
-    throw new Error(`Expected 200 for valid token, got ${authed.status}`);
-  }
-  const healthData = await authed.json();
-  console.log('[PASS] Valid token returns 200', healthData);
-  
-  // TEST 4: Connect repo + analyze
-  console.log('[TEST 4] Connect repo...');
-  const connect = await fetch(`${DAEMON_URL}/api/v1/repos/connect`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${LOOPBACK_TOKEN}` },
-    body: JSON.stringify({ root_path: SMOKE_REPO, display_name: 'Phase 5 smoke test' })
-  });
-  if (![200, 201].includes(connect.status)) {
-    const text = await connect.text();
-    throw new Error(`Connect failed: ${connect.status} - ${text}`);
-  }
-  const connectData = await connect.json();
-  const repoId = connectData.repo_id;
-  const snapshotId = connectData.scan?.snapshot_id;
-  console.log('[PASS] Repo connected', { repoId, snapshotId });
-  
-  // TEST 5: Analytics report matches daemon
-  console.log('[TEST 5] Analytics report...');
-  const reportResp = await fetch(`${DAEMON_URL}/api/v1/analytics/report?format=json`, {
-    headers: { Authorization: `Bearer ${LOOPBACK_TOKEN}` }
-  });
-  if (reportResp.status !== 200) {
-    throw new Error(`Analytics report failed: ${reportResp.status}`);
-  }
-  const reportData = await reportResp.json();
-  
-  // Verify report integrity
-  if (reportData.report?.repository?.repo_id !== repoId) {
-    throw new Error(`Report repo_id mismatch: ${reportData.report?.repository?.repo_id} !== ${repoId}`);
-  }
-  if (reportData.report?.snapshot?.snapshot_id !== snapshotId) {
-    throw new Error(`Report snapshot_id mismatch: ${reportData.report?.snapshot?.snapshot_id} !== ${snapshotId}`);
-  }
-  if (reportData.report?.result_digest !== reportData.digest) {
-    throw new Error(`Report digest mismatch: ${reportData.report?.result_digest} !== ${reportData.digest}`);
-  }
-  if (reportData.evidence_receipt?.digest !== reportData.digest) {
-    throw new Error(`Evidence receipt digest mismatch`);
-  }
-  if (!reportData.digest?.startsWith('blake3:')) {
-    throw new Error(`Digest not blake3: ${reportData.digest}`);
-  }
-  console.log('[PASS] Analytics report integrity verified');
-  
-  // TEST 6: Impact analysis
-  console.log('[TEST 6] Impact analysis...');
-  // Find a symbol to test impact
-  const exportResp = await fetch(`${DAEMON_URL}/api/v1/repos/export`, {
-    headers: { Authorization: `Bearer ${LOOPBACK_TOKEN}` }
-  });
-  const exportData = await exportResp.json();
-  const exportNodes = exportData.export?.nodes || [];
-  const impactSeed = exportNodes.find(n => n.node_kind === 'function' && n.file_path?.includes('src/'))?.stable_id;
-  
-  if (impactSeed) {
-    const impactResp = await fetch(`${DAEMON_URL}/api/impact?seed=${encodeURIComponent(impactSeed)}&detail=summary`, {
-      headers: { Authorization: `Bearer ${LOOPBACK_TOKEN}` }
-    });
-    if (impactResp.ok) {
-      const impactData = await impactResp.json();
-      console.log('[PASS] Impact analysis works', { seed: impactSeed, likely: impactData.likely_affected?.length || 0 });
-    }
-  }
-  
-  // TEST 7: Verify report visible in UI (Electron)
-  console.log('[TEST 7] UI verification...');
-  // This would require Electron automation - skip for headless
-  console.log('[SKIP] UI verification requires Electron automation');
-  
-  // All tests passed
-  console.log('\n========================================');
-  console.log('PACKAGED_SMOKE_PASS');
-  console.log(JSON.stringify({
-    repo_id: repoId,
-    snapshot_id: snapshotId,
-    report_digest: reportData.digest,
-    blake3_digest: reportData.digest,
-    evidence_receipt_digest: reportData.evidence_receipt?.digest,
-    repository_id: repoId,
-    snapshot_id: snapshotId,
-  }, null, 2));
-  console.log('========================================\n');
-  
+
+  requireCondition(receipt.watchdog_recovery?.state === 'RECOVERED', 'Daemon watchdog did not report recovery');
+  requireCondition(receipt.watchdog_recovery.same_repository_restored === true, 'Watchdog recovery did not restore the same repository');
   return true;
 }
 
-async function main() {
-  const appProcess = spawn(process.argv[0], [APP_PATH], {
-    env: {
-      ...process.env,
-      SYNEVID_LOOPBACK_TOKEN: LOOPBACK_TOKEN,
-      SYNEVID_PORT: DAEMON_PORT,
-      SYNEVID_DEV: '0',
-      NODE_ENV: 'production',
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-    windowsHide: true,
+function createSmokeRepository(root) {
+  const repository = path.join(root, 'repository');
+  const source = path.join(repository, 'src', 'index.ts');
+  fs.mkdirSync(path.dirname(source), { recursive: true });
+  fs.writeFileSync(source, [
+    'export function calculateTax(amount: number): number {',
+    '  return amount * 1.2;',
+    '}',
+    '',
+    'export function checkout(amount: number): number {',
+    '  return calculateTax(amount);',
+    '}',
+    '',
+  ].join('\n'), { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+  return repository;
+}
+
+function reserveLoopbackPort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const address = server.address();
+      server.close((error) => error ? reject(error) : resolve(address.port));
+    });
   });
-  
-  let appOutput = '';
-  let appError = '';
-  
-  const app = spawn(APP_PATH, [], {
-    env: {
-      ...process.env,
-      SYNEVID_LOOPBACK_TOKEN: LOOPBACK_TOKEN,
-      SYNEVID_PORT: DAEMON_PORT,
-      SYNEVID_DEV: '0',
-    },
-    stdio: ['ignore', 'pipe', 'pipe'],
-    windowsHide: true,
-  });
-  
-  let appOutput = '';
-  let appError = '';
-  
-  app.stdout?.on('data', (data) => { appOutput += data.toString(); });
-  app.stderr?.on('data', (data) => { appError += data.toString(); });
-  
-  try {
-    await waitForHealth(`http://127.0.0.1:${DAEMON_PORT}`, LOOPBACK_TOKEN);
-    await runSmokeTest();
-    console.log('[SMOKE] All tests passed!');
-    process.exit(0);
-  } catch (e) {
-    console.error('[SMOKE] FAILED:', e.message);
-    console.error('[SMOKE] App stdout:', appOutput.slice(-3000));
-    console.error('[SMOKE] App stderr:', appError.slice(-3000));
-    process.exit(1);
-  } finally {
-    appProcess.kill();
+}
+
+function appendBounded(current, chunk, maxBytes = 2 * 1024 * 1024) {
+  const next = current + chunk.toString();
+  return next.length > maxBytes ? next.slice(-maxBytes) : next;
+}
+
+function terminateProcessTree(child) {
+  if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return;
+  if (process.platform === 'win32') {
+    spawnSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], {
+      encoding: 'utf8',
+      timeout: 10_000,
+      windowsHide: true,
+    });
+  } else {
+    try { process.kill(-child.pid, 'SIGTERM'); } catch { /* already exited */ }
   }
 }
 
-main().catch(e => {
-  console.error('[SMOKE] Fatal error:', e);
-  process.exit(1);
-});
+async function waitForAppExit(child, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let timedOut = false;
+    let forceKillTimer;
+    const timeoutError = new Error(`Packaged app did not exit within ${timeoutMs} ms`);
+    const finish = (error, result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      clearTimeout(forceKillTimer);
+      child.off('error', onError);
+      child.off('exit', onExit);
+      if (error) reject(error);
+      else resolve(result);
+    };
+    const onError = (error) => finish(error);
+    const onExit = (code, signal) => finish(timedOut ? timeoutError : null, { code, signal });
+    const timer = setTimeout(() => {
+      timedOut = true;
+      terminateProcessTree(child);
+      forceKillTimer = setTimeout(() => {
+        if (process.platform !== 'win32' && child.pid && child.exitCode === null) {
+          try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already exited */ }
+        }
+        finish(timeoutError);
+      }, 10_000);
+    }, timeoutMs);
+    child.once('error', onError);
+    child.once('exit', onExit);
+  });
+}
+
+async function serviceResponds(url) {
+  try {
+    await fetch(url, { signal: AbortSignal.timeout(750) });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function waitForSmokeServicesToStop(daemonUrl, cockpitUrl, timeoutMs = 10_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const [daemonRunning, cockpitRunning] = await Promise.all([
+      serviceResponds(`${daemonUrl}/api/v1/health`),
+      serviceResponds(cockpitUrl),
+    ]);
+    if (!daemonRunning && !cockpitRunning) return;
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  throw new Error('Packaged app exited but its daemon or cockpit service is still listening');
+}
+
+async function runPackagedSmoke(appPath, { timeoutMs = 240_000 } = {}) {
+  requireCondition(typeof appPath === 'string' && fs.existsSync(appPath), `Packaged application does not exist: ${appPath || '(missing path)'}`);
+  const absoluteAppPath = path.resolve(appPath);
+  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'synevid-packaged-smoke-'));
+  let child;
+  try {
+    const repository = createSmokeRepository(tempRoot);
+    const userData = path.join(tempRoot, 'user-data');
+    fs.mkdirSync(userData, { recursive: true });
+    const receiptPath = path.join(repository, RECEIPT_NAME);
+    const quitMarkerPath = path.join(repository, QUIT_MARKER_NAME);
+    requireCondition(!fs.existsSync(receiptPath) && !fs.existsSync(quitMarkerPath), 'Smoke repository unexpectedly contains prior receipt files');
+
+    const daemonPort = await reserveLoopbackPort();
+    let cockpitPort = await reserveLoopbackPort();
+    while (cockpitPort === daemonPort) cockpitPort = await reserveLoopbackPort();
+    const token = crypto.randomBytes(32).toString('hex');
+    const cleanEnvironment = { ...process.env };
+    delete cleanEnvironment.ELECTRON_RUN_AS_NODE;
+    Object.assign(cleanEnvironment, {
+      NODE_ENV: 'production',
+      SYNEVID_DEV: '0',
+      SYNEVID_SMOKE: '1',
+      SYNEVID_SMOKE_REPO: repository,
+      SYNEVID_PORT: String(daemonPort),
+      SYNEVID_LOOPBACK_TOKEN: token,
+      COCKPIT_URL: `http://127.0.0.1:${cockpitPort}`,
+    });
+
+    child = spawn(absoluteAppPath, ['--user-data-dir', userData], {
+      cwd: tempRoot,
+      env: cleanEnvironment,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
+      windowsHide: true,
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout?.on('data', (chunk) => { stdout = appendBounded(stdout, chunk); });
+    child.stderr?.on('data', (chunk) => { stderr = appendBounded(stderr, chunk); });
+
+    const exit = await waitForAppExit(child, timeoutMs);
+    requireCondition(exit.code === 0, `Packaged app exited unsuccessfully (code=${exit.code}, signal=${exit.signal})\n${stderr.slice(-4000)}\n${stdout.slice(-4000)}`);
+    requireCondition(stdout.includes('PACKAGED_SMOKE_PASS'), `Packaged app did not emit its success marker\n${stderr.slice(-4000)}\n${stdout.slice(-4000)}`);
+    for (const marker of [
+      'PACKAGED_SMOKE_ANALYSIS_PASS',
+      'PACKAGED_SMOKE_UI_RECEIPT_PASS',
+      'PACKAGED_SMOKE_MCP_PASS',
+      'PACKAGED_SECURITY_BOUNDARIES_PASS',
+      'PACKAGED_WATCHDOG_RECOVERY_PASS',
+      'PACKAGED_MENU_TRAY_PASS',
+    ]) {
+      requireCondition(stdout.includes(marker), `Packaged app omitted required smoke evidence: ${marker}`);
+    }
+
+    requireCondition(fs.existsSync(receiptPath), 'Packaged app did not persist its smoke evidence receipt');
+    const receipt = JSON.parse(fs.readFileSync(receiptPath, 'utf8'));
+    validateSmokeReceipt(receipt);
+    if (receipt.desktop_controls.tray_available) {
+      requireCondition(fs.existsSync(quitMarkerPath), 'Tray Quit action did not write the smoke marker');
+      requireCondition(stdout.includes('PACKAGED_TRAY_QUIT_ACTION_PASS'), 'Tray Quit action was not exercised');
+    }
+    await waitForSmokeServicesToStop(`http://127.0.0.1:${daemonPort}`, `http://127.0.0.1:${cockpitPort}`);
+
+    const summary = {
+      platform: process.platform,
+      repository_id: receipt.repository_id,
+      snapshot_id: receipt.snapshot_id,
+      files_scanned: receipt.files_scanned,
+      report_digest: receipt.report_digest,
+      runtime_files_verified: receipt.runtime_files_verified,
+      watchdog_recovered: receipt.watchdog_recovery.same_repository_restored,
+      clean_shutdown: true,
+    };
+    console.log('PACKAGED_INSTALL_SMOKE_PASS', JSON.stringify(summary));
+    return receipt;
+  } finally {
+    if (child && child.exitCode === null && child.signalCode === null) terminateProcessTree(child);
+    const expectedPrefix = path.join(os.tmpdir(), 'synevid-packaged-smoke-');
+    const resolvedTemp = path.resolve(tempRoot);
+    requireCondition(resolvedTemp.startsWith(expectedPrefix), 'Refusing to clean a smoke directory outside the dedicated temp prefix');
+    fs.rmSync(resolvedTemp, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  }
+}
+
+if (require.main === module) {
+  runPackagedSmoke(process.argv[2]).catch((error) => {
+    console.error('PACKAGED_INSTALL_SMOKE_FAIL', error.stack || error.message);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { createSmokeRepository, runPackagedSmoke, validateSmokeReceipt };

@@ -10,7 +10,7 @@ const { verifyRuntimeManifest, writeRuntimeManifest } = require('../src/runtime-
 function createRuntimeFixture(root) {
   const files = [
     'cockpit/server.js',
-    'sidecars/synevid-ui.exe',
+    'sidecars/autopsy-daemon.exe',
     'sidecars/autopsy.exe',
     'mcp-server/index.bundle.js',
     'schemas/evidence-envelope.schema.json',
@@ -32,8 +32,8 @@ test('runtime manifest records deterministic file hashes and verifies resource b
       'cockpit/server.js',
       'mcp-server/index.bundle.js',
       'schemas/evidence-envelope.schema.json',
+      'sidecars/autopsy-daemon.exe',
       'sidecars/autopsy.exe',
-      'sidecars/synevid-ui.exe',
     ]);
     assert.equal(verifyRuntimeManifest(root).files_verified, 5);
 

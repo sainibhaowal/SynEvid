@@ -1317,6 +1317,364 @@ ipcMain.on('daemon:token-sync', (event) => {
   event.returnValue = isTrustedIpcSender(event, COCKPIT_URL) ? LOOPBACK_TOKEN : null;
 });
 
+// ============================================================================
+// PHASE 8: Extended IPC Handlers for Renderer API
+// ============================================================================
+
+// Daemon capabilities
+ipcMain.handle('daemon:capabilities', async (event) => {
+  if (!isTrustedIpcSender(event, COCKPIT_URL)) return { error_code: 'ERR-IPC-403' };
+  try {
+    const response = await requestJson(`http://127.0.0.1:${DAEMON_PORT}/api/v1/capabilities`, {
+      token: LOOPBACK_TOKEN,
+    });
+    return response.json || { error: response.error };
+  } catch (error) {
+    return { error: error.message };
+  }
+});
+
+// Repository operations
+ipcMain.handle('repo:list', async (event) => {
+  if (!isTrustedIpcSender(event, COCKPIT_URL)) return { error_code: 'ERR-IPC-403' };
+  try {
+    const response = await requestJson(`http://127.0.0.1:${DAEMON_PORT}/api/v1/repos/list`, {
+      token: LOOPBACK_TOKEN,
+    });
+    return response.json || { error: response.error };
+  } catch (error) {
+    return { error: error.message };
+  }
+});
+
+ipcMain.handle('repo:add', async (event, path) => {
+  if (!isTrustedIpcSender(event, COCKPIT_URL)) return { error_code: 'ERR-IPC-403' };
+  try {
+    const response = await requestJson(`http://127.0.0.1:${DAEMON_PORT}/api/v1/repos/connect`, {
+      method: 'POST',
+      token: LOOPBACK_TOKEN,
+      body: { root_path: path, display_name: path.split('/').pop() },
+    });
+    return response.json || { error: response.error };
+  } catch (error) {
+    return { error: error.message };
+  }
+});
+
+ipcMain.handle('repo:remove', async (event, repoId) => {
+  if (!isTrustedIpcSender(event, COCKPIT_URL)) return { error_code: 'ERR-IPC-403' };
+  try {
+    const response = await requestJson(`http://127.0.0.1:${DAEMON_PORT}/api/v1/repos/${repoId}`, {
+      method: 'DELETE',
+      token: LOOPBACK_TOKEN,
+    });
+    return response.json || { error: response.error };
+  } catch (error) {
+    return { error: error.message };
+  }
+});
+
+// Baseline operations
+ipcMain.handle('baseline:create', async (event, options = {}) => {
+  if (!isTrustedIpcSender(event, COCKPIT_URL)) return { error_code: 'ERR-IPC-403' };
+  try {
+    const response = await requestJson(`http://127.0.0.1:${DAEMON_PORT}/api/v1/baseline`, {
+      method: 'POST',
+      token: LOOPBACK_TOKEN,
+      body: { persist: options.persist ?? true, repo_root: options.repoRoot },
+    });
+    return response.json || { error: response.error };
+  } catch (error) {
+    return { error: error.message };
+  }
+});
+
+ipcMain.handle('baseline:list', async (event, repoId) => {
+  if (!isTrustedIpcSender(event, COCKPIT_URL)) return { error_code: 'ERR-IPC-403' };
+  try {
+    const response = await requestJson(`http://127.0.0.1:${DAEMON_PORT}/api/v1/snapshots`, {
+      token: LOOPBACK_TOKEN,
+      query: repoId ? { repo_id: repoId } : {},
+    });
+    return response.json || { error: response.error };
+  } catch (error) {
+    return { error: error.message };
+  }
+});
+
+// Impact analysis
+ipcMain.handle('impact:ego', async (event, symbol, options = {}) => {
+  if (!isTrustedIpcSender(event, COCKPIT_URL)) return { error_code: 'ERR-IPC-403' };
+  try {
+    const response = await requestJson(`http://127.0.0.1:${DAEMON_PORT}/api/v1/impact`, {
+      method: 'POST',
+      token: LOOPBACK_TOKEN,
+      body: {
+        seed_symbols: [symbol],
+        direction: options.direction ?? 'forward',
+        max_depth: options.maxDepth ?? 3,
+        budget: options.budget ?? 1000,
+        detail: options.detail ?? 'full',
+        edge_kinds: options.edgeKinds ?? ['calls', 'imports'],
+      },
+    });
+    return response.json || { error: response.error };
+  } catch (error) {
+    return { error: error.message };
+  }
+});
+
+ipcMain.handle('impact:blast', async (event, symbol, options = {}) => {
+  if (!isTrustedIpcSender(event, COCKPIT_URL)) return { error_code: 'ERR-IPC-403' };
+  try {
+    const response = await requestJson(`http://127.0.0.1:${DAEMON_PORT}/api/v1/impact`, {
+      method: 'POST',
+      token: LOOPBACK_TOKEN,
+      body: {
+        seed_symbols: [symbol],
+        direction: 'bidirectional',
+        max_depth: options.maxDepth ?? 3,
+        budget: options.budget ?? 1000,
+        detail: 'full',
+        edge_kinds: options.edgeKinds ?? ['calls', 'imports'],
+      },
+    });
+    return response.json || { error: response.error };
+  } catch (error) {
+    return { error: error.message };
+  }
+});
+
+// Verification
+ipcMain.handle('verify:report', async (event, format = 'json') => {
+  if (!isTrustedIpcSender(event, COCKPIT_URL)) return { error_code: 'ERR-IPC-403' };
+  try {
+    const response = await requestJson(`http://127.0.0.1:${DAEMON_PORT}/api/v1/analytics/report`, {
+      token: LOOPBACK_TOKEN,
+      query: { format },
+    });
+    return response.json || { error: response.error };
+  } catch (error) {
+    return { error: error.message };
+  }
+});
+
+ipcMain.handle('verify:run', async (event, options = {}) => {
+  if (!isTrustedIpcSender(event, COCKPIT_URL)) return { error_code: 'ERR-IPC-403' };
+  try {
+    const response = await requestJson(`http://127.0.0.1:${DAEMON_PORT}/api/v1/verify`, {
+      method: 'POST',
+      token: LOOPBACK_TOKEN,
+      body: {
+        strict: options.strict ?? true,
+        invariants_file: options.invariantsFile,
+      },
+    });
+    return response.json || { error: response.error };
+  } catch (error) {
+    return { error: error.message };
+  }
+});
+
+// Session operations
+ipcMain.handle('session:create', async (event, actor, kind) => {
+  if (!isTrustedIpcSender(event, COCKPIT_URL)) return { error_code: 'ERR-IPC-403' };
+  try {
+    // Need a baseline snapshot ID - would need to get from state
+    const response = await requestJson(`http://127.0.0.1:${DAEMON_PORT}/api/v1/sessions`, {
+      method: 'POST',
+      token: LOOPBACK_TOKEN,
+      body: {
+        actor_name: actor,
+        actor_kind: kind,
+        baseline_snap_id: 'latest', // Would need actual baseline
+      },
+    });
+    return response.json || { error: response.error };
+  } catch (error) {
+    return { error: error.message };
+  }
+});
+
+ipcMain.handle('session:list', async (event) => {
+  if (!isTrustedIpcSender(event, COCKPIT_URL)) return { error_code: 'ERR-IPC-403' };
+  try {
+    const response = await requestJson(`http://127.0.0.1:${DAEMON_PORT}/api/v1/sessions/list`, {
+      token: LOOPBACK_TOKEN,
+    });
+    return response.json || { error: response.error };
+  } catch (error) {
+    return { error: error.message };
+  }
+});
+
+ipcMain.handle('session:get', async (event, sessionId) => {
+  if (!isTrustedIpcSender(event, COCKPIT_URL)) return { error_code: 'ERR-IPC-403' };
+  try {
+    const response = await requestJson(`http://127.0.0.1:${DAEMON_PORT}/api/v1/sessions/${sessionId}`, {
+      token: LOOPBACK_TOKEN,
+    });
+    return response.json || { error: response.error };
+  } catch (error) {
+    return { error: error.message };
+  }
+});
+
+// Git operations
+ipcMain.handle('git:status', async (event) => {
+  if (!isTrustedIpcSender(event, COCKPIT_URL)) return { error_code: 'ERR-IPC-403' };
+  try {
+    const response = await requestJson(`http://127.0.0.1:${DAEMON_PORT}/api/v1/git/status`, {
+      token: LOOPBACK_TOKEN,
+    });
+    return response.json || { error: response.error };
+  } catch (error) {
+    return { error: error.message };
+  }
+});
+
+ipcMain.handle('git:galaxy', async (event, limit) => {
+  if (!isTrustedIpcSender(event, COCKPIT_URL)) return { error_code: 'ERR-IPC-403' };
+  try {
+    const response = await requestJson(`http://127.0.0.1:${DAEMON_PORT}/api/v1/git/galaxy`, {
+      token: LOOPBACK_TOKEN,
+      query: { limit },
+    });
+    return response.json || { error: response.error };
+  } catch (error) {
+    return { error: error.message };
+  }
+});
+
+ipcMain.handle('git:time-travel', async (event, at) => {
+  if (!isTrustedIpcSender(event, COCKPIT_URL)) return { error_code: 'ERR-IPC-403' };
+  try {
+    const response = await requestJson(`http://127.0.0.1:${DAEMON_PORT}/api/v1/git/time-travel`, {
+      token: LOOPBACK_TOKEN,
+      query: { at },
+    });
+    return response.json || { error: response.error };
+  } catch (error) {
+    return { error: error.message };
+  }
+});
+
+// Catalog operations
+ipcMain.handle('catalog:scan', async (event, root) => {
+  if (!isTrustedIpcSender(event, COCKPIT_URL)) return { error_code: 'ERR-IPC-403' };
+  try {
+    const response = await requestJson(`http://127.0.0.1:${DAEMON_PORT}/api/v1/catalog/scan`, {
+      method: 'POST',
+      token: LOOPBACK_TOKEN,
+      body: { root },
+    });
+    return response.json || { error: response.error };
+  } catch (error) {
+    return { error: error.message };
+  }
+});
+
+ipcMain.handle('catalog:blast', async (event, component) => {
+  if (!isTrustedIpcSender(event, COCKPIT_URL)) return { error_code: 'ERR-IPC-403' };
+  try {
+    const response = await requestJson(`http://127.0.0.1:${DAEMON_PORT}/api/v1/catalog/blast`, {
+      method: 'POST',
+      token: LOOPBACK_TOKEN,
+      body: { component },
+    });
+    return response.json || { error: response.error };
+  } catch (error) {
+    return { error: error.message };
+  }
+});
+
+// Temporal operations
+ipcMain.handle('temporal:replay', async (event, options) => {
+  if (!isTrustedIpcSender(event, COCKPIT_URL)) return { error_code: 'ERR-IPC-403' };
+  try {
+    const response = await requestJson(`http://127.0.0.1:${DAEMON_PORT}/api/v1/temporal/replay`, {
+      method: 'POST',
+      token: LOOPBACK_TOKEN,
+      body: options,
+    });
+    return response.json || { error: response.error };
+  } catch (error) {
+    return { error: error.message };
+  }
+});
+
+ipcMain.handle('temporal:lineage', async (event, options) => {
+  if (!isTrustedIpcSender(event, COCKPIT_URL)) return { error_code: 'ERR-IPC-403' };
+  try {
+    const response = await requestJson(`http://127.0.0.1:${DAEMON_PORT}/api/v1/temporal/lineage`, {
+      method: 'POST',
+      token: LOOPBACK_TOKEN,
+      body: options,
+    });
+    return response.json || { error: response.error };
+  } catch (error) {
+    return { error: error.message };
+  }
+});
+
+ipcMain.handle('temporal:cochange', async (event, options) => {
+  if (!isTrustedIpcSender(event, COCKPIT_URL)) return { error_code: 'ERR-IPC-403' };
+  try {
+    const response = await requestJson(`http://127.0.0.1:${DAEMON_PORT}/api/v1/temporal/cochange`, {
+      method: 'POST',
+      token: LOOPBACK_TOKEN,
+      body: options,
+    });
+    return response.json || { error: response.error };
+  } catch (error) {
+    return { error: error.message };
+  }
+});
+
+// Contract operations
+ipcMain.handle('contract:diff', async (event, from, to, protocol) => {
+  if (!isTrustedIpcSender(event, COCKPIT_URL)) return { error_code: 'ERR-IPC-403' };
+  try {
+    const response = await requestJson(`http://127.0.0.1:${DAEMON_PORT}/api/v1/contracts/diff`, {
+      method: 'POST',
+      token: LOOPBACK_TOKEN,
+      body: { from, to, protocol },
+    });
+    return response.json || { error: response.error };
+  } catch (error) {
+    return { error: error.message };
+  }
+});
+
+// State management
+let currentUIState = { kind: 'NO_REPOSITORY' };
+
+function broadcastStateChange(state) {
+  currentUIState = state;
+  // Broadcast to all windows
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) {
+      window.webContents.send('state:change', state);
+    }
+  }
+}
+
+ipcMain.handle('state:get', async (event) => {
+  if (!isTrustedIpcSender(event, COCKPIT_URL)) return { error_code: 'ERR-IPC-403' };
+  return currentUIState;
+});
+
+ipcMain.on('state:set', (event, state) => {
+  if (!isTrustedIpcSender(event, COCKPIT_URL)) return;
+  broadcastStateChange(state);
+});
+
+// Events
+ipcMain.handle('event:subscribe', (event, callback) => {
+  // Would set up event streaming
+  return { subscribed: true };
+});
+
 ipcMain.handle('frame-meter:start', (event) => (isTrustedIpcSender(event, COCKPIT_URL) ? startFrameMeter() : { error_code: 'ERR-IPC-403' }));
 ipcMain.handle('frame-meter:stats', (event) => (isTrustedIpcSender(event, COCKPIT_URL) ? readFrameMeterStats() : { error_code: 'ERR-IPC-403' }));
 ipcMain.handle('frame-meter:stop', (event) => (isTrustedIpcSender(event, COCKPIT_URL) ? stopFrameMeter() : { error_code: 'ERR-IPC-403' }));

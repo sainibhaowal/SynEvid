@@ -2,7 +2,6 @@
 // Connects to local daemon on http://127.0.0.1:3333 (autopsy-daemon)
 
 import type { 
-  EvidenceEnvelope, 
   Verdict, 
   CoverageState, 
   EvidenceReceipt,
@@ -21,7 +20,7 @@ import type {
   supportsOffline
 } from '@/types/command-protocol';
 
-import type { EvidenceEnvelope as SharedEvidenceEnvelope } from '@/types/evidence-envelope';
+import type { EvidenceEnvelope } from '@/types/evidence-envelope';
 
 export interface GitMutationResult {
   success: boolean;

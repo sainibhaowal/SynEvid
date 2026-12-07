@@ -3064,7 +3064,10 @@ impl DashboardServer {
             report["performance_and_resources"]["export_ms"],
             report["errors_and_recovery"]["status"],
             report["errors_and_recovery"]["total_errors"],
-            report["errors_and_recovery"]["unresolved_errors"].as_array().map(|a| a.len()).unwrap_or(0)
+            report["errors_and_recovery"]["unresolved_errors"]
+                .as_array()
+                .map(|a| a.len())
+                .unwrap_or(0)
         );
         let sarif = serde_json::json!({
             "version": "2.1.0",

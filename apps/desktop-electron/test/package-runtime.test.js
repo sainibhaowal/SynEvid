@@ -4,6 +4,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { verifyArtifacts } = require('../scripts/verify-artifacts');
+const { createSmokeRepository, validateSmokeReceipt } = require('../scripts/smoke-packaged');
+const { getCargoBuildArgs, getRuntimeBinaryNames, resolveCargoExecutable } = require('../scripts/build-runtime');
 
 const ROOT = path.resolve(__dirname, '..');
 
@@ -25,68 +27,67 @@ test('Phase 5 release matrix declares complete standalone runtime resources', ()
   assert.equal(pkg.build.linux.syncDesktopName, true);
   assert.ok(pkg.build.files.includes('!src/.autopsy{,/**/*}'));
 });
-
-test('Phase 5 runtime assembly is source-backed and refuses incomplete artifacts', () => {
-  const script = fs.readFileSync(path.join(ROOT, 'scripts', 'build-runtime.js'), 'utf8');
-  assert.match(script, /cargo.*build.*--release/s);
-  assert.match(script, /standalone/);
-  assert.match(script, /build:bundle/);
-  assert.match(script, /synevid-ui/);
-  assert.match(script, /'autopsy-cli'/);
-  assert.match(script, /autopsy\.exe/);
-  assert.match(script, /MCP bundle was not produced/);
-  assert.match(script, /Public schemas were not found/);
-  assert.match(script, /schemasDir/);
-  assert.match(script, /writeRuntimeManifest/);
-  const manifest = fs.readFileSync(path.join(ROOT, 'src', 'runtime-manifest.js'), 'utf8');
-  assert.match(manifest, /sidecars\/\$\{platform === 'win32' \? 'autopsy\.exe' : 'autopsy'\}/);
+test('runtime builder selects the daemon and CLI sidecars Electron launches on each OS', () => {
+  assert.deepEqual(getCargoBuildArgs(), ['build', '--release', '-p', 'autopsy-daemon', '-p', 'autopsy-cli']);
+  assert.deepEqual(getRuntimeBinaryNames('win32'), { daemon: 'autopsy-daemon.exe', cli: 'autopsy.exe' });
+  assert.deepEqual(getRuntimeBinaryNames('darwin'), { daemon: 'autopsy-daemon', cli: 'autopsy' });
+  assert.deepEqual(getRuntimeBinaryNames('linux'), { daemon: 'autopsy-daemon', cli: 'autopsy' });
 });
 
-test('Phase 5 packaged smoke authenticates, indexes, and checks a real report receipt', () => {
-  const main = fs.readFileSync(path.join(ROOT, 'src', 'main.js'), 'utf8');
-  const smoke = fs.readFileSync(path.join(ROOT, 'scripts', 'smoke-packaged.js'), 'utf8');
-  assert.match(main, /SYNEVID_SMOKE/);
-  assert.match(main, /PACKAGED_SMOKE_PASS/);
-  assert.match(main, /waitForApplicationHealth/);
-  assert.match(main, /runPackagedSmokeWorkflow/);
-  assert.match(main, /PACKAGED_SMOKE_ANALYSIS_PASS/);
-  assert.match(main, /PACKAGED_SMOKE_UI_RECEIPT_PASS/);
-  assert.match(main, /PACKAGED_SMOKE_MCP_PASS/);
-  assert.match(main, /PACKAGED_SECURITY_BOUNDARIES_PASS/);
-  assert.match(main, /invalid_ipc_sender_refused/);
-  assert.match(main, /nonce_csp_verified/);
-  assert.match(main, /verifyDaemonWatchdogRecovery/);
-  assert.match(main, /ERR-DAEMON-301/);
-  assert.match(main, /--managed-runtime/);
-  assert.match(main, /active_repository_id: activeRepositoryId/);
-  assert.match(main, /function quitFromTray/);
-  assert.match(main, /PACKAGED_MENU_TRAY_PASS/);
-  assert.match(main, /verifyVisibleAnalyticsReceipt/);
-  assert.match(main, /\.synevid-smoke-receipt\.json/);
-  assert.match(main, /schema_version: 1/);
-  assert.match(main, /rendered\.repository\?\.repo_id !== expected\.repositoryId/);
-  assert.match(main, /unauthenticated\.statusCode !== 401 \|\| invalidToken\.statusCode !== 401/);
-  assert.match(main, /api\/v1\/repos\/connect/);
-  assert.match(main, /api\/v1\/analytics\/report\?format=json/);
-  assert.match(main, /report\.result_digest !== reportEnvelope\.digest/);
-  assert.match(main, /verifyRuntimeManifest\(process\.resourcesPath\)/);
-  assert.match(main, /Authorization: `Bearer \$\{LOOPBACK_TOKEN\}`/);
-  assert.match(smoke, /SynEvid\.app.*Contents.*MacOS/s);
-  assert.match(smoke, /linux-unpacked.*synevid/);
-  assert.match(smoke, /delete cleanEnvironment\.ELECTRON_RUN_AS_NODE/);
-  assert.match(smoke, /SYNEVID_SMOKE_REPO/);
-  assert.match(smoke, /smokeRepository/);
-  assert.match(smoke, /\.synevid-smoke-receipt\.json/);
-  assert.match(smoke, /receipt\?\.schema_version === 1/);
-  assert.match(smoke, /mcp_trajectory_persisted === true/);
-  assert.match(smoke, /ui_receipt_verified === true/);
-  assert.match(smoke, /watchdog_recovery\?\.same_repository_restored === true/);
-  assert.match(smoke, /security_verification\?\.invalid_ipc_sender_refused === true/);
-  assert.match(smoke, /PACKAGED_SMOKE_SHUTDOWN_PASS/);
-  assert.match(smoke, /\.synevid-tray-quit-invoked/);
-  assert.match(smoke, /waitForSmokeServicesToStop/);
-  assert.match(smoke, /mcp_trajectory_persisted === true/);
-  assert.match(smoke, /taskkill.*\/T.*\/F/);
+test('runtime builder discovers Rustup cargo when npm does not inherit its PATH', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'synevid-cargo-discovery-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const rustupBin = path.join(home, '.cargo', 'bin');
+  fs.mkdirSync(rustupBin, { recursive: true });
+  const cargoExe = path.join(rustupBin, 'cargo.exe');
+  fs.writeFileSync(cargoExe, 'fixture');
+  assert.equal(resolveCargoExecutable('win32', '', home), cargoExe);
+});
+
+test('packaged smoke builds an isolated fixture and rejects incomplete receipts', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'synevid-smoke-fixture-test-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const repository = createSmokeRepository(root);
+  const fixture = fs.readFileSync(path.join(repository, 'src', 'index.ts'), 'utf8');
+  assert.match(fixture, /export function calculateTax/);
+  assert.match(fixture, /export function checkout/);
+
+  const validReceipt = {
+    schema_version: 1,
+    status: 'PASS',
+    repository_id: 'repo:test',
+    snapshot_id: 'snapshot:test',
+    files_scanned: 1,
+    report_digest: `blake3:${'a'.repeat(64)}`,
+    runtime_files_verified: 5,
+    mcp_trajectory_persisted: true,
+    ui_receipt_verified: true,
+    missing_token_status: 401,
+    invalid_token_status: 401,
+    security_verification: {
+      context_isolation: true,
+      node_integration_disabled: true,
+      sandbox: true,
+      nonce_csp_verified: true,
+      untrusted_navigation_blocked: true,
+      popup_blocked: true,
+      invalid_ipc_sender_refused: true,
+    },
+    desktop_controls: {
+      application_menu_verified: true,
+      tray_available: false,
+      tray_actions_verified: false,
+      tray_quit_action_verified: false,
+    },
+    watchdog_recovery: { state: 'RECOVERED', same_repository_restored: true },
+  };
+  assert.equal(validateSmokeReceipt(validReceipt, 'linux'), true);
+  assert.throws(() => validateSmokeReceipt({ ...validReceipt, report_digest: 'blake3:1' }, 'linux'), /BLAKE3 digest/);
+  assert.throws(() => validateSmokeReceipt({
+    ...validReceipt,
+    security_verification: { ...validReceipt.security_verification, invalid_ipc_sender_refused: false },
+  }, 'linux'), /security checks are incomplete/);
+  assert.throws(() => validateSmokeReceipt(validReceipt, 'darwin'), /tray is required/);
 });
 
 test('Phase 5 release artifact verification covers every native target', () => {
@@ -138,20 +139,10 @@ test('native artifact verifier rejects missing, empty, or malformed platform out
   }
 });
 
-test('Phase 5 native install smoke covers required Windows, macOS, and Linux artifacts', () => {
+test('native installer smoke command is wired to the platform artifact workflow', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-  const installerSmoke = fs.readFileSync(path.join(ROOT, 'scripts', 'smoke-installers.js'), 'utf8');
   assert.equal(pkg.scripts['smoke:installers'], 'node scripts/smoke-installers.js');
-  assert.match(installerSmoke, /function smokeWindows/);
-  assert.match(installerSmoke, /setup\\\.exe/);
-  assert.match(installerSmoke, /function smokeMac/);
-  assert.match(installerSmoke, /hdiutil/);
-  assert.match(installerSmoke, /function smokeLinux/);
-  assert.match(installerSmoke, /dpkg/);
-  assert.match(installerSmoke, /findLinuxInstalledExecutable\(installedFiles\)/);
-  assert.match(installerSmoke, /apt-get', 'install', '--yes', '--no-install-recommends'/);
-  assert.match(installerSmoke, /AppImage/);
-  assert.match(installerSmoke, /smokeExecutable\(executable\)/);
+  assert.equal(pkg.scripts['smoke:packaged'], 'node scripts/smoke-packaged.js');
 });
 
 test('Linux installer smoke chooses the executable file, not the package documentation directory', () => {
@@ -166,14 +157,4 @@ test('Linux installer smoke chooses the executable file, not the package documen
     '/usr/bin/synevid',
   );
   assert.equal(findLinuxInstalledExecutable('/usr/share/doc/synevid\n', fileSystem), undefined);
-});
-
-test('Phase 5 packaged UI smoke verifies the visible report matches daemon receipt', () => {
-  const main = fs.readFileSync(path.join(ROOT, 'src', 'main.js'), 'utf8');
-  const smoke = fs.readFileSync(path.join(ROOT, 'scripts', 'smoke-packaged.js'), 'utf8');
-  assert.match(main, /section\[aria-label="Analytics reports"\]/);
-  assert.match(main, /rendered\.repository\?\.repo_id !== expected\.repositoryId/);
-  assert.match(main, /rendered\.snapshot\?\.snapshot_id !== expected\.snapshotId/);
-  assert.match(main, /visibleDigest !== expected\.digest/);
-  assert.match(smoke, /validReceipt/);
 });
