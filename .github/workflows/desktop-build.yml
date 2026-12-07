@@ -1,0 +1,257 @@
+name: Desktop Build & Publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to build for (e.g., v0.7.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    name: Build Linux (AppImage, DEB, RPM)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            libdbus-1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libwebkit2gtk-4.1-dev \
+            libgtk-3-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            libdbus-1-dev
+
+      - name: Build Linux artifacts
+        run: |
+          cargo build --release -p autopsy-cli
+          # Build AppImage
+          cargo install cargo-appimage --locked
+          cargo appimage --target x86_64-unknown-linux-gnu
+          
+          # Build DEB
+          cargo install cargo-deb --locked
+          cargo deb --target x86_64-unknown-linux-gnu
+          
+          # Build RPM
+          cargo install cargo-rpm --locked
+          cargo rpm --target x86_64-unknown-linux-gnu
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-artifacts
+          path: |
+            target/release/autopsy*
+            target/debian/*.deb
+            target/rpmbuild/RPMS/*/*.rpm
+            target/*.AppImage
+          retention-days: 30
+
+  build-windows:
+    name: Build Windows (NSIS, Portable, MSI)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build Windows artifacts
+        run: |
+          cargo build --release -p autopsy-cli
+          # Build NSIS installer
+          cargo install cargo-wix --locked
+          cargo wix --target x86_64-pc-windows-msvc
+          
+          # Build portable
+          # Create portable zip
+          mkdir -p target/release/portable
+          cp target/release/autopsy.exe target/release/portable/
+          Compress-Archive -Path target/release/portable/* -DestinationPath target/release/synevid-${{ github.event.inputs.tag }}-windows-portable.zip
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-artifacts
+          path: |
+            target/release/autopsy.exe
+            target/wix/*.msi
+            target/release/*.zip
+          retention-days: 30
+
+  build-macos:
+    name: Build macOS (DMG, ZIP)
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install create-dmg
+        run: brew install create-dmg
+
+      - name: Build macOS artifacts
+        run: |
+          cargo build --release -p autopsy-cli
+          
+          # Create DMG
+          mkdir -p target/release/dmg
+          cp target/release/autopsy target/release/dmg/
+          create-dmg \
+            --volname "SynEvid" \
+            --window-pos 200 120 \
+            --window-size 800 400 \
+            --icon-size 100 \
+            --icon "autopsy" 200 190 \
+            --hide-extension "autopsy" \
+            --app-drop-link 600 185 \
+            target/release/synevid-${{ github.event.inputs.tag }}-macos.dmg \
+            target/release/dmg/
+          
+          # Create ZIP
+          cd target/release
+          zip -r synevid-${{ github.event.inputs.tag }}-macos.zip autopsy
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-artifacts
+          path: |
+            target/release/autopsy
+            target/release/*.dmg
+            target/release/*.zip
+          retention-days: 30
+
+  publish-release:
+    name: Publish to GitHub Release
+    needs: [build-linux, build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download Linux artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-artifacts
+          path: artifacts/linux
+
+      - name: Download Windows artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: windows-artifacts
+          path: artifacts/windows
+
+      - name: Download macOS artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-artifacts
+          path: artifacts/macos
+
+      - name: Publish to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag }}
+          body_path: CHANGELOG.md
+          generate_release_notes: false
+          draft: false
+          prerelease: false
+          files: |
+            artifacts/linux/*.AppImage
+            artifacts/linux/*.deb
+            artifacts/linux/*.rpm
+            artifacts/windows/*.exe
+            artifacts/windows/*.msi
+            artifacts/windows/*.zip
+            artifacts/macos/*.dmg
+            artifacts/macos/*.zip
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Update CHANGELOG.md with release entry
+        run: |
+          # Add release entry to CHANGELOG.md
+          TAG="${{ github.event.inputs.tag }}"
+          DATE=$(date -u +"%Y-%m-%d")
+          
+          # Read existing changelog
+          if [ -f "CHANGELOG.md" ]; then
+            content=$(cat CHANGELOG.md)
+          else
+            content="# Changelog\n\nAll notable changes to this project will be documented in this file."
+          fi
+          
+          # Add release entry after "## Unreleased"
+          if echo "$content" | grep -q "^## Unreleased"; then
+            new_content=$(echo "$content" | awk -v tag="$TAG" -v date="$(date -u +%Y-%m-%d)" '
+              /^## Unreleased/ { print; print ""; print "- **" tag "** (" date "): Release published"; print ""; print "[Full changelog](CHANGELOG/versions/" tag ".md)"; print ""; next }
+              { print }
+            ')
+          else
+            new_content=$(echo "$content" | awk -v tag="$TAG" -v date="$(date -u +%Y-%m-%d)" '
+              NR==1 { print; print ""; print "## Unreleased"; print ""; print "- **" tag "** (" date "): Release published"; print ""; print "[Full changelog](CHANGELOG/versions/" tag ".md)"; print ""; next }
+              { print }
+            ')
+          fi
+          
+          echo "$new_content" > CHANGELOG.md
+          
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add CHANGELOG.md
+          git commit -m "chore: add $TAG to changelog [skip ci]" || true
+          git push origin HEAD:main || true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

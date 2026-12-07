@@ -1,0 +1,21 @@
+{
+  "$schema": "https://unpkg.com/@changesets/config@3.0.0/schema.json",
+  "changelog": "@changesets/cli/changelog",
+  "commit": false,
+  "fixed": [],
+  "linked": [],
+  "access": "public",
+  "baseBranch": "main",
+  "updateInternalDependencies": "patch",
+  "ignore": [
+    "docs/**",
+    "*.md",
+    "!CHANGELOG.md"
+  ],
+  "changelog": {
+    "repo": "sainibhaowal/SynEvid",
+    "changelogFile": "CHANGELOG.md",
+    "commit": true,
+    "commitMessage": "chore: update changelog [skip ci]"
+  }
+}

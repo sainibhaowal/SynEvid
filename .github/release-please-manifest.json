@@ -1,0 +1,20 @@
+{
+  "version": "0.6.0",
+  "release-type": "node",
+  "packages": {
+    ".": {
+      "release-type": "node",
+      "version": "0.6.0",
+      "package-name": "synevid",
+      "changelog-path": "CHANGELOG.md",
+      "version-file": "Cargo.toml",
+      "extra-files": [
+        "Cargo.toml"
+      ]
+    }
+  },
+  "plugins": [
+    "@release-please/plugin-changelog",
+    "@release-please/plugin-github"
+  ]
+}

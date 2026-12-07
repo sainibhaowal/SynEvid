@@ -1,0 +1,162 @@
+name: Changelog & Release Pipeline
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+    branches: [main]
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        description: 'Manual action'
+        required: true
+        options:
+          - semantic-release
+          - desktop-build
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  # ─── PHASE 1: AUTO PR ENTRIES (Every PR, no tag) ──────────────────────────
+  pr-entry:
+    if: github.event_name == 'pull_request' && github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    outputs:
+      pr_number: ${{ github.event.pull_request.number }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, token: ${{ secrets.GITHUB_TOKEN }} }
+      
+      - name: Generate PR changelog entry
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          bash .github/scripts/generate-pr-entry.sh
+      
+      - name: Post preview comment
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const changelog = fs.readFileSync('CHANGELOG/ENTRIES/PR-${{ github.event.pull_request.number }}.md', 'utf8');
+            await github.rest.issues.createComment({
+              issue_number: ${{ github.event.pull_request.number }},
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: '## 📋 Changelog Preview\n\n' + changelog
+            })
+
+  # ─── PHASE 2: TAG PUSHED - GENERATE VERSION CHANGELOG (No Release) ──────────
+  version-changelog:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, token: ${{ secrets.GITHUB_TOKEN }} }
+      
+      - name: Generate version changelog (no release)
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          bash .github/scripts/generate-version-changelog.sh
+          # Does NOT create release, only CHANGELOG/versions/vX.Y.Z.md
+
+  # ─── PHASE 3: PR MERGED - UPDATE MAIN CHANGELOG (No Release) ───────────────
+  merge-changelog:
+    if: github.event_name == 'pull_request' 
+        && github.event.action == 'closed' 
+        && github.event.pull_request.merged == true
+    needs: pr-entry
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, token: ${{ secrets.GITHUB_TOKEN }} }
+      
+      - name: Aggregate PR entry into main CHANGELOG.md
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          bash .github/scripts/aggregate-pr-entries.sh
+
+  # ─── PHASE 4: MANUAL SEMANTIC RELEASE PUBLISH (workflow_dispatch) ──────────
+  semantic-publish:
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'semantic-release'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, token: ${{ secrets.GITHUB_TOKEN }} }
+      
+      - uses: actions/setup-node@v4
+        with: { node-version: '22', cache: 'npm' }
+      
+      - run: npm ci --prefer-offline --no-audit
+      
+      - name: Run semantic-release (publishes to GitHub Release)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npx semantic-release
+      
+      - name: Update main CHANGELOG.md after publish
+        if: success()
+        run: |
+          git fetch --tags --force
+          NEW_TAG=$(git tag --sort=-version:refname | head -1)
+          if [[ "$NEW_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            TAG_NAME=$NEW_TAG bash .github/scripts/generate-version-changelog.sh
+            TAG_NAME=$NEW_TAG bash .github/scripts/update-changelog-for-release.sh
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add CHANGELOG.md
+            git commit -m "chore: update changelog for $NEW_TAG [skip ci]" || true
+            git push origin HEAD:main || true
+          fi
+
+  # ─── PHASE 5: DESKTOP BUILD & PUBLISH TO EXISTING RELEASE ──────────────────
+  desktop-build:
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'desktop-build'
+    needs: semantic-publish
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, token: ${{ secrets.GITHUB_TOKEN }} }
+      
+      - name: Get latest tag
+        id: tag
+        run: |
+          LATEST_TAG=$(git tag --sort=-version:refname | head -1)
+          echo "tag=$LATEST_TAG" >> $GITHUB_OUTPUT
+      
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with: { components: clippy, rustfmt }
+      
+      - name: Build artifacts
+        run: |
+          cargo build --release -p autopsy-cli
+          # Build platform-specific artifacts
+          # Linux: AppImage, DEB, RPM
+          # Windows: NSIS, Portable, MSI
+          # macOS: DMG, ZIP
+      
+      - name: Upload to existing release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.tag }}
+          files: |
+            target/release/autopsy*
+            # Add all built artifacts
+          generate_release_notes: false
