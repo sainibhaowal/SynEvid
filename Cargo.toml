@@ -36,7 +36,14 @@ members = [
     "crates/autopsy-protocol",
     "apps/synevid-lsp",
     "apps/synevid-ui",
-    "tests",
+    "tests/unit",
+    "tests/integration",
+    "tests/chaos",
+    "tests/stress",
+    "tests/soap",
+    "tests/security",
+    "tests/cli-e2e",
+    "tests/schema_validation",
     # Experimental research prototypes (isolated from core v0.1 engine surface)
     "experimental/autopsy-hidden-coupling",
     "experimental/autopsy-incidents",
@@ -63,7 +70,7 @@ rust-version = "1.90"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
-blake3 = "1"
+blake3 = "1.5"
 clap = { version = "4", features = ["derive"] }
 toml = "0.8"
 serde_yaml = "0.9"
@@ -81,3 +88,11 @@ notify = "6"
 tiny_http = "0.12"
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4", "serde"] }
+anyhow = "1.0"
+tempfile = "3.8"
+tokio = { version = "1.38", features = ["full"] }
+reqwest = { version = "0.12", features = ["json", "rustls-tls"] }
+portpicker = "0.1"
+proptest = "1.4"
+jsonschema = "0.16"
+bincode = "1.3"
