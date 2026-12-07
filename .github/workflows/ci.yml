@@ -55,6 +55,9 @@ jobs:
           node-version: '22'
           cache: 'npm'
       - run: npm ci --prefer-offline --no-audit
+      # Install Playwright browsers for web tests
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
       - name: MCP Server Tests
         run: cd apps/mcp-server && npm test
       - name: Desktop Electron Tests

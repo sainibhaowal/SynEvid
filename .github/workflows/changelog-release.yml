@@ -125,8 +125,7 @@ jobs:
   # ─── PHASE 5: DESKTOP BUILD & PUBLISH TO EXISTING RELEASE ──────────────────
   desktop-build:
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'desktop-build'
-    needs: semantic-publish
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
@@ -148,15 +147,91 @@ jobs:
         run: |
           cargo build --release -p autopsy-cli
           # Build platform-specific artifacts
-          # Linux: AppImage, DEB, RPM
-          # Windows: NSIS, Portable, MSI
-          # macOS: DMG, ZIP
+          if [ "${{ matrix.os }}" = "ubuntu-latest" ]; then
+            # Linux: AppImage, DEB, RPM
+            cargo install cargo-appimage --locked
+            cargo appimage --target x86_64-unknown-linux-gnu
+            cargo install cargo-deb --locked
+            cargo deb --target x86_64-unknown-linux-gnu
+            cargo install cargo-rpm --locked
+            cargo rpm --target x86_64-unknown-linux-gnu
+          elif [ "${{ matrix.os }}" = "windows-latest" ]; then
+            # Windows: NSIS, Portable, MSI
+            cargo install cargo-wix --locked
+            cargo wix --target x86_64-pc-windows-msvc
+            # Build portable
+            mkdir -p target/release/portable
+            cp target/release/autopsy.exe target/release/portable/
+            powershell Compress-Archive -Path target/release/portable/* -DestinationPath "target/release/synevid-${{ github.event.inputs.tag }}-windows-portable.zip"
+          elif [ "${{ matrix.os }}" = "macos-latest" ]; then
+            # macOS: DMG, ZIP
+            brew install create-dmg
+            mkdir -p target/release/dmg
+            cp target/release/autopsy target/release/dmg/
+            create-dmg \
+              --volname "SynEvid" \
+              --window-pos 200 120 \
+              --window-size 800 400 \
+              --icon-size 100 \
+              --icon "autopsy" 200 190 \
+              --app-drop-link 600 185 \
+              "target/release/synevid-${{ github.event.inputs.tag }}-macos.dmg" \
+              target/release/dmg/
+            cd target/release
+            zip -r "synevid-${{ github.event.inputs.tag }}-macos.zip" autopsy
+          fi
       
-      - name: Upload to existing release
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: artifacts-${{ matrix.os }}
+          path: |
+            target/release/autopsy*
+            target/release/*.AppImage
+            target/release/*.deb
+            target/release/*.rpm
+            target/release/*.msi
+            target/release/*.dmg
+            target/release/*.zip
+            target/release/*.exe
+          retention-days: 30
+
+  publish-release:
+    name: Publish to GitHub Release
+    needs: desktop-build
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'desktop-build'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, token: ${{ secrets.GITHUB_TOKEN }} }
+      
+      - name: Get latest tag
+        id: tag
+        run: |
+          LATEST_TAG=$(git tag --sort=-version:refname | head -1)
+          echo "tag=$LATEST_TAG" >> $GITHUB_OUTPUT
+      
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: artifacts-*
+          path: artifacts
+      
+      - name: Publish to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.tag.outputs.tag }}
           files: |
-            target/release/autopsy*
-            # Add all built artifacts
+            artifacts/**/*
           generate_release_notes: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      
+      - name: Update main CHANGELOG.md
+        run: |
+          bash .github/scripts/update-changelog-for-release.sh
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add CHANGELOG.md
+          git commit -m "chore: update changelog for ${{ steps.tag.outputs.tag }} [skip ci]" || true
+          git push origin HEAD:main || true
