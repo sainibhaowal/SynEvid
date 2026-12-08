@@ -17,7 +17,7 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,11 +43,20 @@ jobs:
         run: cargo test --workspace --all-targets -- --nocapture
       - name: Run cargo test --doc
         run: cargo test --workspace --doc
+      - name: Build synevid-ui binary
+        run: cargo build --release -p synevid-ui
+      - name: Upload synevid-ui binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: synevid-ui-${{ runner.os }}
+          path: target/release/synevid-ui*
+          retention-days: 1
 
   node:
     name: Node.js Tests
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
+    needs: rust
     steps:
       - uses: actions/checkout@v4
         with:
@@ -56,6 +65,13 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
+      - name: Download synevid-ui binary
+        uses: actions/download-artifact@v4
+        with:
+          name: synevid-ui-ubuntu-latest
+          path: target/release
+      - name: Make synevid-ui executable
+        run: chmod +x target/release/synevid-ui*
       - name: Generate lockfiles if missing
         run: |
           if [ ! -f package-lock.json ]; then
