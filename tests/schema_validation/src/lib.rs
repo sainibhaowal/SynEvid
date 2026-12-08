@@ -24,8 +24,11 @@ fn assert_invalid(schema: &JSONSchema, instance: &Value, context: &str) {
 }
 
 fn fixture_path(name: &str) -> PathBuf {
+    // Schema files are in the repo root schemas/ directory
     let mut path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    path.push("fixtures");
+    path.push("..");
+    path.push("..");
+    path.push("schemas");
     path.push(name);
     path
 }
