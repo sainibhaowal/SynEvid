@@ -116,7 +116,7 @@ jobs:
       - name: Download synevid-ui binary
         uses: actions/download-artifact@v4
         with:
-          name: synevid-ui-ubuntu-latest
+          name: synevid-ui-Linux
           path: target/release
       - name: Make synevid-ui executable
         run: chmod +x target/release/synevid-ui*
