@@ -5,7 +5,6 @@ use std::env;
 use std::fs;
 use std::process;
 use autopsy_envelope::EvidenceEnvelope;
-use blake3;
 
 fn main() {
     let args: Vec<String> = env::args().collect();
