@@ -1,6 +1,0 @@
-[submodule "apps/.test-repo"]
-	path = apps/.test-repo
-	url = https://github.com/sainibhaowal/SynEvid-test-repo
-[submodule "tests/fixtures/repos/git_complex"]
-	path = tests/fixtures/repos/git_complex
-	url = https://github.com/sainibhaowal/git-complex
