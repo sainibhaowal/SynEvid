@@ -1,6 +1,6 @@
 //! Chaos test: Truncate git pack
 
-use autopsy_cli::{run_cli, EXIT_PASS};
+use autopsy_cli::run_cli;
 use tempfile::tempdir;
 use std::fs;
 use std::process::Command;
@@ -23,22 +23,22 @@ async fn test_truncate_git_pack() {
 
     // Truncate a pack file if it exists
     let git_objects = repo_path.join(".git").join("objects").join("pack");
-    let mut found_pack = false;
+    let mut _found_pack = false;
     if git_objects.exists() {
         for entry in fs::read_dir(&git_objects).unwrap() {
             let entry = entry.unwrap();
-            if entry.path().extension().map_or(false, |e| e == "pack") {
+            if entry.path().extension().is_some_and(|e| e == "pack") {
                 // On Windows, we might not have permission to write to the pack file
                 // Skip this test on Windows if we can't write
                 #[cfg(windows)]
                 {
-                    found_pack = true;
+                    _found_pack = true;
                     break;
                 }
                 #[cfg(not(windows))]
                 {
                     fs::write(entry.path(), b"truncated").unwrap();
-                    found_pack = true;
+                    _found_pack = true;
                 }
                 break;
             }
@@ -48,7 +48,7 @@ async fn test_truncate_git_pack() {
     // On Windows, skip the test if we found a pack file but couldn't truncate it
     #[cfg(windows)]
     {
-        if found_pack {
+        if _found_pack {
             println!("Skipping pack truncation test on Windows due to permissions");
             return;
         }

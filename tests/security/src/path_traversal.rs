@@ -1,6 +1,6 @@
 //! Security test: Path traversal blocked
 
-use autopsy_cli::{run_cli, EXIT_PASS};
+use autopsy_cli::run_cli;
 use tempfile::tempdir;
 use std::fs;
 
@@ -8,7 +8,6 @@ use std::fs;
 async fn test_path_traversal_blocked() {
     let repo = tempdir().unwrap();
     let repo_path = repo.path();
-    let repo_path_str = repo_path.to_str().unwrap().replace('\\', "/");
     
     fs::write(repo_path.join("main.rs"), "fn main() {}").unwrap();
     

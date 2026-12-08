@@ -1,6 +1,6 @@
 //! Security test: Zero subprocess execution verified
 
-use autopsy_cli::{run_cli, EXIT_PASS};
+use autopsy_cli::run_cli;
 use tempfile::tempdir;
 use std::fs;
 

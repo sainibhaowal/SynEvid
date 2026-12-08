@@ -1,6 +1,6 @@
 //! Chaos test: Delete referenced git objects
 
-use autopsy_cli::{run_cli, EXIT_PASS};
+use autopsy_cli::run_cli;
 use tempfile::tempdir;
 use std::fs;
 use std::process::Command;
@@ -23,10 +23,9 @@ async fn test_delete_referenced_objects() {
         for entry in fs::read_dir(&git_objects).unwrap() {
             let entry = entry.unwrap();
             if entry.file_type().unwrap().is_dir() && entry.file_name().len() == 2 {
-                for sub_entry in fs::read_dir(entry.path()).unwrap() {
+                if let Some(sub_entry) = fs::read_dir(entry.path()).unwrap().next() {
                     let sub_entry = sub_entry.unwrap();
                     fs::remove_file(sub_entry.path()).unwrap();
-                    break;
                 }
                 break;
             }
