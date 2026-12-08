@@ -37,6 +37,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+          submodules: recursive
 
       - name: Install Rust Stable
         uses: dtolnay/rust-toolchain@stable
