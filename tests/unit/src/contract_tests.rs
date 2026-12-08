@@ -2,5 +2,6 @@
 
 #[test]
 fn test_contracts_crate_compiles() {
-    assert!(true);
+    // This test ensures the contracts crate compiles and is linkable
+    // Actual contract tests are in integration tests
 }

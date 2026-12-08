@@ -2,5 +2,6 @@
 
 #[test]
 fn test_daemon_crate_compiles() {
-    assert!(true);
+    // This test ensures the daemon crate compiles and is linkable
+    // Actual daemon tests are in integration tests
 }

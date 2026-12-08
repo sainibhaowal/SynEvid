@@ -2,8 +2,8 @@
 
 #[test]
 fn test_symbol_crate_compiles() {
-    // Just verify the crate compiles and is accessible
     use autopsy_domain::SymbolId;
     let _id = SymbolId::new("test::function::calculate");
-    assert!(true);
+    // This test ensures the symbols crate compiles and is linkable
+    // Actual symbol tests are in integration tests
 }

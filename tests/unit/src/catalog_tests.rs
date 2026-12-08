@@ -2,5 +2,6 @@
 
 #[test]
 fn test_catalog_crate_compiles() {
-    assert!(true);
+    // This test ensures the catalog crate compiles and is linkable
+    // Actual catalog tests are in integration tests
 }

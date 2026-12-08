@@ -8,5 +8,6 @@ fn test_storage_crate_compiles() {
     let db_path = dir.path().join("test.db");
     let options = StorageOptions { use_wal: true, cache_dir: Some(dir.path().to_path_buf()) };
     let _engine = StorageEngine::open(&db_path, options).unwrap();
-    assert!(true);
+    // This test ensures the storage crate compiles and is linkable
+    // Actual storage tests are in integration tests
 }

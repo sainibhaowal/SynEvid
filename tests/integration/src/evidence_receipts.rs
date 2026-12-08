@@ -1,9 +1,6 @@
 //! Integration test: BLAKE3 digest round-trips
 
-use autopsy_cli::{run_cli, EXIT_PASS};
 use autopsy_envelope::{EvidenceEnvelope, Verdict, CoverageState, EnvelopeBuilder};
-use tempfile::tempdir;
-use std::fs;
 use serde_json::json;
 
 #[tokio::test]

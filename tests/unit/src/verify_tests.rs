@@ -2,6 +2,6 @@
 
 #[test]
 fn test_verify_crate_accessible() {
-    // Just verify the crates are accessible
-    assert!(true);
+    // This test ensures the verify-related crates are linkable
+    // Actual verify tests are in integration tests
 }

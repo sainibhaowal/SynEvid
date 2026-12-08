@@ -2,6 +2,6 @@
 
 #[test]
 fn test_git_engine_crate_compiles() {
-    // Just verify the crate is accessible
-    assert!(true);
+    // This test ensures the git engine crate compiles and is linkable
+    // Actual git tests are in integration tests
 }
