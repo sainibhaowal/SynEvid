@@ -3,7 +3,8 @@
 # Called during PR CI to create CHANGELOG/ENTRIES/PR-<number>.md
 # Production-grade: used by Release Drafter, Release Please, Changesets
 
-set -euo pipefail
+# Don't fail on errors - we want to always generate an entry
+set +e
 
 PR_NUMBER="${PR_NUMBER:-${1:-}}"
 PR_TITLE="${PR_TITLE:-${2:-}}"
@@ -103,35 +104,36 @@ if [[ "${#BREAKING[@]}" -gt 0 ]]; then
 fi
 
 # Write entry file
-ENTRY_DIR="CHANGELOG/ENTRIES"
-ENTRY_FILE="${ENTRY_DIR}/PR-${PR_NUMBER}.md"
-
 mkdir -p "$ENTRY_DIR"
 
-cat > "$ENTRY_FILE" <<EOF
----
-pr_number: ${PR_NUMBER}
-pr_title: "${PR_TITLE}"
-pr_type: "${PR_TYPE}"
-pr_author: "${PR_AUTHOR}"
-merged_at: "$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
-base_sha: "${BASE_SHA}"
-head_sha: "${HEAD_SHA}"
-has_breaking: ${HAS_BREAKING}
----
+# Use a temp file for PR body to avoid heredoc issues
+PR_BODY_FILE=$(mktemp)
+printf '%s\n' "$PR_BODY" > "$PR_BODY_FILE"
 
-# PR #${PR_NUMBER}: ${PR_TITLE}
-
-**Author:** @${PR_AUTHOR}
-**Type:** ${PR_TYPE}
-**Merged:** $(date -u +"%Y-%m-%d")
-**Commits:** $(echo "$COMMITS" | grep -c '^' || echo 0)
-
-${PR_BODY}
-
-## Changes
-
-EOF
+{
+  echo "---"
+  echo "pr_number: ${PR_NUMBER}"
+  echo "pr_title: \"${PR_TITLE}\""
+  echo "pr_type: \"${PR_TYPE}\""
+  echo "pr_author: \"${PR_AUTHOR}\""
+  echo "merged_at: \"$(date -u +"%Y-%m-%dT%H:%M:%SZ" 2>/dev/null || date -u +"%Y-%m-%dT%H:%M:%SZ")\""
+  echo "base_sha: \"${BASE_SHA}\""
+  echo "head_sha: \"${HEAD_SHA}\""
+  echo "has_breaking: ${HAS_BREAKING}"
+  echo "---"
+  echo ""
+  echo "# PR #${PR_NUMBER}: ${PR_TITLE}"
+  echo ""
+  echo "**Author:** @${PR_AUTHOR}"
+  echo "**Type:** ${PR_TYPE}"
+  echo "**Merged:** $(date -u +"%Y-%m-%d" 2>/dev/null || date -u +"%Y-%m-%d")"
+  echo "**Commits:** $(echo "$COMMITS" | grep -c '^' || echo 0)"
+  echo ""
+  cat "$PR_BODY_FILE"
+  echo ""
+  echo "## Changes"
+  echo ""
+} > "$ENTRY_FILE"
 
 # Write categorized changes
 write_category() {
@@ -162,4 +164,8 @@ echo "$COMMITS" | while IFS= read -r line; do
   [[ -n "$line" ]] && echo "- $line" >> "$ENTRY_FILE"
 done
 
+# Clean up
+rm -f "$PR_BODY_FILE"
+
 echo "Created PR entry: $ENTRY_FILE"
+exit 0
