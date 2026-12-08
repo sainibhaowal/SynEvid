@@ -12,7 +12,7 @@ name: Autopsy PR Forensic Gate
 on:
   pull_request:
     types: [opened, synchronize, reopened]
-    branches: ["main", "master", "develop"]
+    branches: ["*"]  # Run on all branches for PRs
 
 permissions:
   contents: read
@@ -30,6 +30,7 @@ jobs:
   forensic-gate:
     name: Blast Radius & Invariant Gate
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Checkout PR Head (full history for base comparison)
         uses: actions/checkout@v4
@@ -117,7 +118,7 @@ jobs:
               const v = JSON.parse(fs.readFileSync('/tmp/autopsy-verify.json', 'utf8'));
               const fails = (v.findings || []).filter(f => f.status === 'fail');
               const unknowns = (v.findings || []).filter(f => f.status === 'unknown');
-              verifyLine = `verify: ${v.findings.length} findings (${fails.length} fail / ${unknowns.length} unknown), digest \`${(v.result_digest || '').slice(0, 16)}…\``;
+              verifyLine = `verify: ${v.findings.length} findings (${fails.length} fail / ${unknowns.length} unknown), digest \`${(v.result_digest || '').slice(0, 16)}\``;
               if (fails.length > 0) {
                 verifyLine += '\n**Failing rules:** ' + fails.map(f => `\`${f.rule_id}\`: ${f.message}`).join('; ');
               }
@@ -125,7 +126,7 @@ jobs:
             let impact = '';
             try { impact = fs.readFileSync('/tmp/autopsy-impact.md', 'utf8'); } catch (e) { impact = '_impact report unavailable_'; }
             const exitCode = '${{ steps.verify.outputs.exit_code }}';
-            const verdict = exitCode === '2' ? '❌ **FAIL — invariant violations**' : '✅ **PASS**';
+            const verdict = exitCode === '2' ? '❌ **FAIL** invariant violations' : '✅ **PASS**';
             const body = `## 🔬 SynEvid Forensic Gate ${verdict}\n\n${verifyLine}\n\n### Blast radius (callers profile, top-10 per file)\n${impact}\n\n_Engine: deterministic offline analysis, zero LLM. Full JSON + SARIF in workflow artifacts._`;
             const issueNumber = context.payload.pull_request ? context.payload.pull_request.number : context.issue.number;
             github.rest.issues.createComment({

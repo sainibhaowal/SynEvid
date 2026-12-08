@@ -3,8 +3,7 @@ name: Changesets
 on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
-    branches:
-      - main
+    branches: ['*']  # Run on all branches
   push:
     branches:
       - main

@@ -6,8 +6,7 @@ on:
       - main
   pull_request:
     types: [opened, reopened, synchronize, closed]
-    branches:
-      - main
+    branches: ['*']  # Run on all branches
 
 permissions:
   contents: write

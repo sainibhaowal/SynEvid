@@ -3,7 +3,7 @@ name: Changelog & Release Pipeline
 on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
-    branches: [main]
+    branches: ['*']  # Run on all branches for PRs
   push:
     tags: ['v*']
   workflow_dispatch:
