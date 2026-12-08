@@ -1,6 +1,6 @@
 //! SOAP test: Request/response envelope validation
 
-use autopsy_envelope::{EvidenceEnvelope, Verdict, CoverageState, EnvelopeBuilder};
+use autopsy_envelope::{Verdict, CoverageState, EnvelopeBuilder};
 use serde_json::json;
 
 #[tokio::test]

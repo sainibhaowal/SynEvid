@@ -1,6 +1,6 @@
 //! SOAP test: WS-Security, signatures, encryption
 
-use autopsy_envelope::{Verdict, CoverageState, EnvelopeBuilder};
+use autopsy_envelope::EnvelopeBuilder;
 use serde_json::json;
 
 #[tokio::test]
