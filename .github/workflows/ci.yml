@@ -56,7 +56,7 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-      - name: Generate lockfile if missing
+      - name: Generate lockfiles if missing
         run: |
           if [ ! -f package-lock.json ]; then
             npm install --package-lock-only --prefer-offline --no-audit
@@ -113,5 +113,5 @@ jobs:
               exit 1
             fi
           else
-            echo "No PR entry yet (expected for first push)"
+            echo "No PR entry yet (expected for initial push)"
           fi
