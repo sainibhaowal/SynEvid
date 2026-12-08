@@ -41,6 +41,8 @@ jobs:
           title: 'Changeset for PR #${{ github.event.pull_request.number }}'
           commit: false
           publish: false
+          # Don't try to publish on PRs
+          version: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
