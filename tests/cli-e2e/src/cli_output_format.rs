@@ -1,6 +1,6 @@
 //! CLI/TUI/MCP E2E: Output format validation
 
-use autopsy_cli::{run_cli, EXIT_PASS};
+use autopsy_cli::run_cli;
 use tempfile::tempdir;
 use std::fs;
 

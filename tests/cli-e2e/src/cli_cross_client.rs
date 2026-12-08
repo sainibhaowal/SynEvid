@@ -1,6 +1,6 @@
 //! CLI/TUI/MCP E2E: Cross-client digest comparison
 
-use autopsy_cli::{run_cli, EXIT_PASS};
+use autopsy_cli::run_cli;
 use tempfile::tempdir;
 use std::fs;
 
