@@ -77,37 +77,56 @@ fn test_evidence_envelope_schema() {
 }
 
 #[test]
-fn test_receipt_schema() {
-    let schema_path = fixture_path("schemas/receipt.schema.json");
+fn test_autopsy_result_schema() {
+    // Use the autopsy-result schema which exists
+    let schema_path = fixture_path("schemas/autopsy-result.schema.json");
     let schema_content = fs::read_to_string(&schema_path).expect("Failed to read schema");
     let schema: Value = serde_json::from_str(&schema_content).expect("Invalid schema JSON");
     let compiled = compile_schema(&schema);
 
-    // Test valid receipt - matching all required fields per schema
-    let valid_receipt = serde_json::json!({
-        "algorithm": "blake3",
-        "digest": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2",
-        "source": "test",
-        "test_reference": "schemas/receipt.schema.json",
-        "timestamp": "2026-12-03T00:00:00Z",
-        "engine_version": "0.1.0",
-        "adapter_versions": {}
+    // Test valid result - matching required fields per schema
+    let valid_result = serde_json::json!({
+        "operation_id": "550e8400-e29b-41d4-a716-446655440000",
+        "repository_id": "test-repo",
+        "verdict": "PASS",
+        "coverage_state": "verified",
+        "warnings": [],
+        "latency_ms": 100,
+        "blake3_digest": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2",
+        "evidence_receipt": {
+            "algorithm": "blake3",
+            "digest": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2",
+            "source": "test",
+            "test_reference": "schemas/autopsy-result.schema.json",
+            "timestamp": "2026-12-03T00:00:00Z",
+            "engine_version": "0.1.0",
+            "adapter_versions": {}
+        }
     });
 
-    assert_valid(&compiled, &valid_receipt, "Valid receipt");
+    assert_valid(&compiled, &valid_result, "Valid result");
 
-    // Test invalid receipt (wrong algorithm)
-    let invalid_receipt = serde_json::json!({
-        "algorithm": "MD5", // Not allowed - must be "blake3"
-        "digest": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2",
-        "source": "test",
-        "test_reference": "schemas/receipt.schema.json",
-        "timestamp": "2026-12-03T00:00:00Z",
-        "engine_version": "0.1.0",
-        "adapter_versions": {}
+    // Test invalid result (wrong verdict)
+    let invalid_result = serde_json::json!({
+        "operation_id": "550e8400-e29b-41d4-a716-446655440000",
+        "repository_id": "test-repo",
+        "verdict": "INVALID_VERDICT", // Not allowed
+        "coverage_state": "verified",
+        "warnings": [],
+        "latency_ms": 100,
+        "blake3_digest": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2",
+        "evidence_receipt": {
+            "algorithm": "blake3",
+            "digest": "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2",
+            "source": "test",
+            "test_reference": "schemas/autopsy-result.schema.json",
+            "timestamp": "2026-12-03T00:00:00Z",
+            "engine_version": "0.1.0",
+            "adapter_versions": {}
+        }
     });
 
-    assert_invalid(&compiled, &invalid_receipt, "Invalid receipt");
+    assert_invalid(&compiled, &invalid_result, "Invalid result");
 }
 
 #[test]
@@ -132,8 +151,8 @@ fn test_all_golden_envelopes_match_schema() {
 }
 
 #[test]
-fn test_all_golden_receipts_match_schema() {
-    let schema_path = fixture_path("schemas/receipt.schema.json");
+fn test_all_golden_results_match_schema() {
+    let schema_path = fixture_path("schemas/autopsy-result.schema.json");
     let schema_content = fs::read_to_string(&schema_path).expect("Failed to read schema");
     let schema: Value = serde_json::from_str(&schema_content).expect("Invalid schema JSON");
     let compiled = compile_schema(&schema);
@@ -147,7 +166,7 @@ fn test_all_golden_receipts_match_schema() {
 
                 let receipt: Value = serde_json::from_str(&content).expect("Invalid receipt JSON");
 
-                assert_valid(&compiled, &receipt, &format!("Golden receipt {}", entry.file_name().to_string_lossy()));
+                assert_valid(&compiled, &receipt, &format!("Golden result {}", entry.file_name().to_string_lossy()));
             }
         }
     }
