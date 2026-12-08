@@ -3,6 +3,8 @@
 use autopsy_cli::{run_cli, EXIT_PASS};
 use tempfile::tempdir;
 use std::fs;
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 
 #[tokio::test]
 async fn test_read_only_permissions() {
