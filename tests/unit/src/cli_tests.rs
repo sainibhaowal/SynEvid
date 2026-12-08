@@ -1,6 +1,9 @@
 //! Unit tests for autopsy-cli crate
 
-use autopsy_cli::{run_cli, EXIT_PASS};
+use autopsy_cli::{
+    run_cli,
+    EXIT_PASS,
+};
 
 #[test]
 fn test_cli_help() {
@@ -20,5 +23,6 @@ fn test_cli_version() {
 fn test_cli_invalid() {
     let args = vec!["autopsy".to_string(), "invalid-command".to_string()];
     let code = run_cli(&args);
-    assert_eq!(code, 3); // ANALYSIS ERROR
+    // ANALYSIS ERROR
+    assert_eq!(code, 3);
 }

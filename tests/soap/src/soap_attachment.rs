@@ -1,6 +1,10 @@
 //! SOAP test: MTOM/XOP attachment handling
 
-use autopsy_envelope::{Verdict, CoverageState, EnvelopeBuilder};
+use autopsy_envelope::{
+    Verdict,
+    CoverageState,
+    EnvelopeBuilder,
+};
 use serde_json::json;
 
 #[tokio::test]
