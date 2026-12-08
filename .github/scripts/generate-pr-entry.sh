@@ -30,7 +30,12 @@ mkdir -p "$ENTRY_DIR"
 # Get commit list for this PR - handle case where BASE_SHA or HEAD_SHA might be invalid
 COMMITS=""
 if [[ -n "$BASE_SHA" && -n "$HEAD_SHA" ]]; then
-  COMMITS=$(git log --oneline --no-merges "${BASE_SHA}..${HEAD_SHA}" 2>/dev/null | head -50 || echo "")
+  # Use git merge-base to check if the range is valid first
+  if git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA" 2>/dev/null; then
+    COMMITS=$(git log --oneline --no-merges "${BASE_SHA}..${HEAD_SHA}" 2>/dev/null | head -50 || echo "")
+  else
+    COMMITS=""
+  fi
 fi
 
 # Categorize commits
