@@ -112,13 +112,13 @@ fn test_all_golden_envelopes_match_schema() {
     let schema_path = fixture_path("schemas/evidence-envelope.schema.json");
     let schema_content = fs::read_to_string(&schema_path).expect("Failed to read schema");
     let schema: Value = serde_json::from_str(&schema_content).expect("Invalid schema JSON");
-    let compiled = compile_schema(&schema);
+    let _compiled = compile_schema(&schema);
 
     let envelopes_dir = fixture_path("envelopes");
     if envelopes_dir.exists() {
         for entry in fs::read_dir(&envelopes_dir).expect("Failed to read envelopes dir") {
             let entry = entry.expect("Failed to read entry");
-            if entry.path().extension().map_or(false, |ext| ext == "bin") {
+            if entry.path().extension().is_some_and(|ext| ext == "bin") {
                 // These are binary BLAKE3 envelopes, not JSON
                 // In real implementation, we'd deserialize and validate
                 // For now, just verify files exist
@@ -139,8 +139,9 @@ fn test_all_golden_receipts_match_schema() {
     if receipts_dir.exists() {
         for entry in fs::read_dir(&receipts_dir).expect("Failed to read receipts dir") {
             let entry = entry.expect("Failed to read entry");
-            if entry.path().extension().map_or(false, |ext| ext == "json") {
+            if entry.path().extension().is_some_and(|ext| ext == "json") {
                 let content = fs::read_to_string(entry.path()).expect("Failed to read receipt");
+
                 let receipt: Value = serde_json::from_str(&content).expect("Invalid receipt JSON");
 
                 assert_valid(&compiled, &receipt, &format!("Golden receipt {}", entry.file_name().to_string_lossy()));
@@ -168,7 +169,7 @@ fn test_chaos_log_format() {
     if chaos_dir.exists() {
         for entry in fs::read_dir(&chaos_dir).expect("Failed to read chaos dir") {
             let entry = entry.expect("Failed to read entry");
-            if entry.path().extension().map_or(false, |ext| ext == "json") {
+            if entry.path().extension().is_some_and(|ext| ext == "json") {
                 let content = fs::read_to_string(entry.path()).expect("Failed to read chaos file");
                 let _: Value = serde_json::from_str(&content).expect("Invalid chaos JSON");
             }
