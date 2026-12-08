@@ -123,12 +123,12 @@ pub struct EvidenceEnvelope {
 impl EvidenceEnvelope {
     /// Serialize to canonical binary format (bincode) for storage/transport
     pub fn to_bytes(&self) -> Result<Vec<u8>, EnvelopeError> {
-        bincode::serialize(self).map_err(|e| EnvelopeError::Serialization(e.to_string().into()))
+        bincode::serialize(self).map_err(|e| EnvelopeError::Serialization(e.to_string()))
     }
 
     /// Deserialize from canonical binary format (bincode)
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, EnvelopeError> {
-        bincode::deserialize(bytes).map_err(|e| EnvelopeError::Serialization(e.to_string().into()))
+        bincode::deserialize(bytes).map_err(|e| EnvelopeError::Serialization(e.to_string()))
     }
 
     /// Get canonical JSON bytes for digest computation (sorted keys, no timestamps in payload)
