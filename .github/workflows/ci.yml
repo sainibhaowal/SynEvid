@@ -17,7 +17,7 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
         with:
@@ -61,6 +61,11 @@ jobs:
           if [ ! -f package-lock.json ]; then
             npm install --package-lock-only --prefer-offline --no-audit
           fi
+          for dir in apps/mcp-server apps/desktop-electron apps/web apps/web-inspector; do
+            if [ -d "$dir" ] && [ ! -f "$dir/package-lock.json" ]; then
+              (cd "$dir" && npm install --package-lock-only --prefer-offline --no-audit)
+            fi
+          done
       - run: npm ci --prefer-offline --no-audit
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium
@@ -107,4 +112,6 @@ jobs:
               echo "Error: PR entry missing pr_number"
               exit 1
             fi
+          else
+            echo "No PR entry yet (expected for first push)"
           fi
