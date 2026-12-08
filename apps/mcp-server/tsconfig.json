@@ -12,7 +12,7 @@
     "skipDefaultLibCheck": true,
     "forceConsistentCasingInFileNames": true,
     "declaration": true,
-    "types": []
+    "types": ["node"]
   },
   "include": ["src/**/*"]
 }
