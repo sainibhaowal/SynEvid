@@ -141,7 +141,6 @@ fn test_all_golden_receipts_match_schema() {
             let entry = entry.expect("Failed to read entry");
             if entry.path().extension().map_or(false, |ext| ext == "json") {
                 let content = fs::read_to_string(entry.path()).expect("Failed to read receipt");
-
                 let receipt: Value = serde_json::from_str(&content).expect("Invalid receipt JSON");
 
                 assert_valid(&compiled, &receipt, &format!("Golden receipt {}", entry.file_name().to_string_lossy()));
