@@ -67,6 +67,13 @@ jobs:
             fi
           done
       - run: npm ci --prefer-offline --no-audit
+      - name: Install sub-project dependencies
+        run: |
+          for dir in apps/mcp-server apps/desktop-electron apps/web apps/web-inspector; do
+            if [ -d "$dir" ] && [ -f "$dir/package.json" ]; then
+              (cd "$dir" && npm ci --prefer-offline --no-audit)
+            fi
+          done
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium
       - name: MCP Server Tests
