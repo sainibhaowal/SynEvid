@@ -17,6 +17,7 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,6 +47,7 @@ jobs:
   node:
     name: Node.js Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,8 +56,12 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
+      - name: Generate lockfile if missing
+        run: |
+          if [ ! -f package-lock.json ]; then
+            npm install --package-lock-only --prefer-offline --no-audit
+          fi
       - run: npm ci --prefer-offline --no-audit
-      # Install Playwright browsers for web tests
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium
       - name: MCP Server Tests
@@ -77,6 +83,7 @@ jobs:
   verify-determinism:
     name: Determinism Verification
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
