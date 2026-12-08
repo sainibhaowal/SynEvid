@@ -31,9 +31,14 @@ mkdir -p "$ENTRY_DIR"
 COMMITS=""
 if [[ -n "$BASE_SHA" && -n "$HEAD_SHA" ]]; then
   # Use git merge-base to check if the range is valid first
+  # --is-ancestor returns 0 if BASE_SHA is ancestor of HEAD_SHA, 1 if not, 128 on error
   if git merge-base --is-ancestor "$BASE_SHA" "$HEAD_SHA" 2>/dev/null; then
     COMMITS=$(git log --oneline --no-merges "${BASE_SHA}..${HEAD_SHA}" 2>/dev/null | head -50 || echo "")
+  elif [[ $? -eq 1 ]]; then
+    # Not an ancestor, but command succeeded - just no commits in range
+    COMMITS=""
   else
+    # Error (exit code 128) - treat as empty
     COMMITS=""
   fi
 fi
