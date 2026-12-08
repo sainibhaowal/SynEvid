@@ -15,7 +15,7 @@ async fn test_attachment_envelope() {
         }))
         .build()
         .unwrap();
-    
+
     assert_eq!(envelope.verdict, autopsy_envelope::Verdict::Pass);
 }
 
@@ -30,6 +30,6 @@ async fn test_binary_attachment_reference() {
         }))
         .build()
         .unwrap();
-    
+
     assert_eq!(envelope.verdict, autopsy_envelope::Verdict::Pass);
 }

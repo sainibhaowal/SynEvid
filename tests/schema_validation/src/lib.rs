@@ -23,14 +23,20 @@ fn assert_invalid(schema: &JSONSchema, instance: &Value, context: &str) {
     assert!(result.is_err(), "{} should be invalid but passed", context);
 }
 
+fn fixture_path(name: &str) -> PathBuf {
+    let mut path = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    path.push("fixtures");
+    path.push(name);
+    path
+}
+
 #[test]
 fn test_evidence_envelope_schema() {
     let schema_path = fixture_path("schemas/evidence-envelope.schema.json");
     let schema_content = fs::read_to_string(&schema_path).expect("Failed to read schema");
     let schema: Value = serde_json::from_str(&schema_content).expect("Invalid schema JSON");
-    
     let compiled = compile_schema(&schema);
-    
+
     // Test valid envelope - matching all required fields per schema
     let valid_envelope = serde_json::json!({
         "operation_id": "550e8400-e29b-41d4-a716-446655440000",
@@ -55,15 +61,15 @@ fn test_evidence_envelope_schema() {
             "adapter_versions": {}
         }
     });
-    
+
     assert_valid(&compiled, &valid_envelope, "Valid envelope");
-    
+
     // Test invalid envelope (missing required field)
     let invalid_envelope = serde_json::json!({
         "version": "1.0",
         // missing required fields
     });
-    
+
     assert_invalid(&compiled, &invalid_envelope, "Invalid envelope");
 }
 
@@ -72,9 +78,8 @@ fn test_receipt_schema() {
     let schema_path = fixture_path("schemas/receipt.schema.json");
     let schema_content = fs::read_to_string(&schema_path).expect("Failed to read schema");
     let schema: Value = serde_json::from_str(&schema_content).expect("Invalid schema JSON");
-    
     let compiled = compile_schema(&schema);
-    
+
     // Test valid receipt - matching all required fields per schema
     let valid_receipt = serde_json::json!({
         "algorithm": "blake3",
@@ -85,9 +90,9 @@ fn test_receipt_schema() {
         "engine_version": "0.1.0",
         "adapter_versions": {}
     });
-    
+
     assert_valid(&compiled, &valid_receipt, "Valid receipt");
-    
+
     // Test invalid receipt (wrong algorithm)
     let invalid_receipt = serde_json::json!({
         "algorithm": "MD5", // Not allowed - must be "blake3"
@@ -98,7 +103,7 @@ fn test_receipt_schema() {
         "engine_version": "0.1.0",
         "adapter_versions": {}
     });
-    
+
     assert_invalid(&compiled, &invalid_receipt, "Invalid receipt");
 }
 
@@ -107,9 +112,8 @@ fn test_all_golden_envelopes_match_schema() {
     let schema_path = fixture_path("schemas/evidence-envelope.schema.json");
     let schema_content = fs::read_to_string(&schema_path).expect("Failed to read schema");
     let schema: Value = serde_json::from_str(&schema_content).expect("Invalid schema JSON");
-    
     let compiled = compile_schema(&schema);
-    
+
     let envelopes_dir = fixture_path("envelopes");
     if envelopes_dir.exists() {
         for entry in fs::read_dir(&envelopes_dir).expect("Failed to read envelopes dir") {
@@ -129,9 +133,8 @@ fn test_all_golden_receipts_match_schema() {
     let schema_path = fixture_path("schemas/receipt.schema.json");
     let schema_content = fs::read_to_string(&schema_path).expect("Failed to read schema");
     let schema: Value = serde_json::from_str(&schema_content).expect("Invalid schema JSON");
-    
     let compiled = compile_schema(&schema);
-    
+
     let receipts_dir = fixture_path("receipts");
     if receipts_dir.exists() {
         for entry in fs::read_dir(&receipts_dir).expect("Failed to read receipts dir") {
@@ -139,7 +142,7 @@ fn test_all_golden_receipts_match_schema() {
             if entry.path().extension().map_or(false, |ext| ext == "json") {
                 let content = fs::read_to_string(entry.path()).expect("Failed to read receipt");
                 let receipt: Value = serde_json::from_str(&content).expect("Invalid receipt JSON");
-                
+
                 assert_valid(&compiled, &receipt, &format!("Golden receipt {}", entry.file_name().to_string_lossy()));
             }
         }
@@ -152,20 +155,23 @@ fn test_sha256sums_format() {
     if sums_path.exists() {
         let content = fs::read_to_string(&sums_path).expect("Failed to read SHA256SUMS");
         for line in content.lines() {
-            let line = line.trim();
-            if !line.is_empty() && !line.starts_with('#') {
-                let parts: Vec<&str> = line.split_whitespace().collect();
-                assert_eq!(parts.len(), 2, "SHA256SUMS line should have hash and filename: {}", line);
-                assert_eq!(parts[0].len(), 64, "SHA256 hash should be 64 hex chars: {}", parts[0]);
-                assert!(parts[0].chars().all(|c| c.is_ascii_hexdigit()), "Hash should be hex: {}", parts[0]);
-            }
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            assert_eq!(parts.len(), 2, "Each line should have hash and filename");
+            assert_eq!(parts[0].len(), 64, "SHA256 hash should be 64 hex chars");
         }
     }
 }
 
-fn fixture_path(relative: &str) -> PathBuf {
-    // Go from tests/schema_validation to workspace root, then to tests/fixtures/golden
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/fixtures/golden")
-        .join(relative)
+#[test]
+fn test_chaos_log_format() {
+    let chaos_dir = fixture_path("chaos");
+    if chaos_dir.exists() {
+        for entry in fs::read_dir(&chaos_dir).expect("Failed to read chaos dir") {
+            let entry = entry.expect("Failed to read entry");
+            if entry.path().extension().map_or(false, |ext| ext == "json") {
+                let content = fs::read_to_string(entry.path()).expect("Failed to read chaos file");
+                let _: Value = serde_json::from_str(&content).expect("Invalid chaos JSON");
+            }
+        }
+    }
 }

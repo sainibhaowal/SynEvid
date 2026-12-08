@@ -9,18 +9,18 @@ use std::process::Command;
 async fn test_truncate_git_pack() {
     let repo = tempdir().unwrap();
     let repo_path = repo.path();
-    
+
     Command::new("git").args(["init"]).current_dir(repo_path).status().unwrap();
     Command::new("git").args(["config", "user.name", "Test User"]).current_dir(repo_path).status().unwrap();
     Command::new("git").args(["config", "user.email", "test@test.com"]).current_dir(repo_path).status().unwrap();
-    
+
     fs::write(repo_path.join("main.rs"), "fn main() {}").unwrap();
     Command::new("git").args(["add", "."]).current_dir(repo_path).status().unwrap();
     Command::new("git").args(["commit", "-m", "Initial"]).current_dir(repo_path).status().unwrap();
-    
+
     // Create a pack file
     Command::new("git").args(["gc", "--aggressive"]).current_dir(repo_path).status().unwrap();
-    
+
     // Truncate a pack file if it exists
     let git_objects = repo_path.join(".git").join("objects").join("pack");
     let mut found_pack = false;
@@ -44,7 +44,7 @@ async fn test_truncate_git_pack() {
             }
         }
     }
-    
+
     // On Windows, skip the test if we found a pack file but couldn't truncate it
     #[cfg(windows)]
     {
@@ -53,7 +53,7 @@ async fn test_truncate_git_pack() {
             return;
         }
     }
-    
+
     let repo_path_str = repo_path.to_str().unwrap().replace('\\', "/");
     let args = vec!["autopsy".to_string(), "--offline".to_string(), "baseline".to_string(), repo_path_str];
     let code = run_cli(&args);

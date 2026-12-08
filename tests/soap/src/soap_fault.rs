@@ -15,7 +15,7 @@ async fn test_soap_fault_envelope() {
         }))
         .build()
         .unwrap();
-    
+
     assert_eq!(envelope.verdict, autopsy_envelope::Verdict::Error);
 }
 
@@ -30,6 +30,6 @@ async fn test_client_fault_envelope() {
         }))
         .build()
         .unwrap();
-    
+
     assert_eq!(envelope.verdict, autopsy_envelope::Verdict::Unavailable);
 }
