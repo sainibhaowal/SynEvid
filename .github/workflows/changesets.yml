@@ -35,14 +35,9 @@ jobs:
 
       - name: Create Changeset
         if: github.event_name == 'pull_request' && github.event.action != 'closed'
-        id: changeset
-        uses: changesets/action@v1
-        with:
-          title: 'Changeset for PR #${{ github.event.pull_request.number }}'
-          commit: false
-          publish: false
-          # Don't try to publish on PRs
-          version: false
+        run: |
+          # Create changeset file manually for PRs
+          npx changeset add --empty --message "Changeset for PR #${{ github.event.pull_request.number }}" || true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
