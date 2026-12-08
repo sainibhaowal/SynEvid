@@ -27,8 +27,11 @@ ENTRY_FILE="${ENTRY_DIR}/PR-${PR_NUMBER}.md"
 
 mkdir -p "$ENTRY_DIR"
 
-# Get commit list for this PR
-COMMITS=$(git log --oneline --no-merges "${BASE_SHA}..${HEAD_SHA}" 2>/dev/null | head -50 || echo "")
+# Get commit list for this PR - handle case where BASE_SHA or HEAD_SHA might be invalid
+COMMITS=""
+if [[ -n "$BASE_SHA" && -n "$HEAD_SHA" ]]; then
+  COMMITS=$(git log --oneline --no-merges "${BASE_SHA}..${HEAD_SHA}" 2>/dev/null | head -50 || echo "")
+fi
 
 # Categorize commits
 FEATURES=()
