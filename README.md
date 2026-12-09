@@ -759,4 +759,5 @@ Synevid enforces strict, verifiable evidence documentation for every subsystem a
 Licensed under the Apache License, Version 2.0 (the "License"). You may obtain a copy of the License at [`LICENSE`](LICENSE) or at [http://www.apache.org/licenses/LICENSE-2.0](http://www.apache.org/licenses/LICENSE-2.0).
 
 #   C I   t r i g g e r  
+ #   C I   t r i g g e r  
  
