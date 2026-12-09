@@ -25,11 +25,6 @@ ignore = [
     "RUSTSEC-2026-0258",
 ]
 
-[licenses]
-# Disable licenses check due to cargo-deny version compatibility issues
-# (unlicensed key removed in 0.22, CVSS 4.0 not supported in 0.14, edition 2024 not supported in 0.15)
-disabled = true
-
 [bans]
 multiple-versions = "warn"
 wildcards = "allow"
