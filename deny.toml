@@ -46,8 +46,6 @@ allow = [
     "Unlicense",
 ]
 confidence-threshold = 0.8
-# Default lint level for license checks (including unlicensed crates)
-default = "warn"
 
 [bans]
 multiple-versions = "warn"
