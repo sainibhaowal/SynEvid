@@ -182,8 +182,8 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: MCP Server Tests
         run: cd apps/mcp-server && npm test
-      - name: Desktop Electron Tests
-        run: cd apps/desktop-electron && npm test
+      - name: Desktop Electron Package Tests
+        run: cd apps/desktop-electron && npm run test:packaged
       - name: Web Inspector Tests
         run: cd apps/web-inspector && npm test
       - name: Web Cockpit Tests
