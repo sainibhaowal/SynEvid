@@ -46,8 +46,8 @@ allow = [
     "Unlicense",
 ]
 confidence-threshold = 0.8
-# Warn on unallowed licenses instead of failing
-warn-on-unallowed = true
+# Warn on unallowed licenses instead of failing (cargo-deny 0.20 uses 'unlicensed' field)
+unlicensed = "warn"
 
 [bans]
 multiple-versions = "warn"
@@ -66,8 +66,6 @@ allow = [
     { name = "thiserror" },
     { name = "thiserror-impl" },
 ]
-# Warn on multiple versions instead of failing
-warn-on-multiple-versions = true
 
 [sources]
 unknown-registry = "deny"
