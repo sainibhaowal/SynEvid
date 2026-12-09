@@ -46,8 +46,6 @@ allow = [
     "Unlicense",
 ]
 confidence-threshold = 0.8
-# Warn on crates without license info (test crates, local crates)
-unlicensed = "warn"
 
 [bans]
 multiple-versions = "warn"
