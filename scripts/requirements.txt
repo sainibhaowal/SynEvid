@@ -1,0 +1,6 @@
+# Phase 9: Python dependencies for test scripts and validation
+jsonschema>=4.20.0
+pyyaml>=6.0
+ruff>=0.1.0
+bandit>=1.7.0
+pytest>=7.4.0

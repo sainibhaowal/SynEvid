@@ -1,0 +1,10 @@
+[package]
+name = "schema_validation"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.90"
+
+[dependencies]
+anyhow = { workspace = true }
+jsonschema = { workspace = true }
+serde_json = { workspace = true }

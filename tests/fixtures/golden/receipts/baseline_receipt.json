@@ -1,0 +1,12 @@
+{
+  "algorithm": "blake3",
+  "digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "source": "autopsy-daemon",
+  "test_reference": "test_baseline_minimal",
+  "timestamp": "2026-12-03T00:00:00Z",
+  "engine_version": "0.9.0",
+  "adapter_versions": {
+    "rust": "1.90",
+    "autopsy": "0.9.0"
+  }
+}

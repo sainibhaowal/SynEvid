@@ -1,0 +1,127 @@
+# Release Drafter Configuration - Production Grade
+# Generates changelogs from merged PRs automatically
+# Used by: Google, Microsoft, Facebook, etc.
+
+name-template: 'v$RESOLVED_VERSION'
+tag-template: 'v$RESOLVED_VERSION'
+
+# Categories for changelog organization
+categories:
+  - title: 'Features'
+    labels:
+      - 'feature'
+      - 'enhancement'
+  - title: 'Bug Fixes'
+    labels:
+      - 'bug'
+      - 'fix'
+  - title: 'Documentation'
+    labels:
+      - 'documentation'
+      - 'docs'
+  - title: 'Maintenance'
+    labels:
+      - 'maintenance'
+      - 'chore'
+      - 'dependencies'
+  - title: 'Performance'
+    labels:
+      - 'performance'
+      - 'optimization'
+  - title: 'Security'
+    labels:
+      - 'security'
+      - 'vulnerability'
+  - title: 'Tests'
+    labels:
+      - 'test'
+      - 'tests'
+  - title: 'Refactoring'
+    labels:
+      - 'refactor'
+  - title: 'Build & CI'
+    labels:
+      - 'build'
+      - 'ci'
+      - 'github-actions'
+
+# Template for each change entry
+change-template: '- $TITLE (@$AUTHOR) #$NUMBER'
+
+# Template for the release body
+template: |
+  ## Changes
+
+  $CHANGES
+
+  ---
+
+  **Full Changelog**: https://github.com/$OWNER/$REPO/compare/$PREVIOUS_TAG...v$RESOLVED_VERSION
+
+# Version resolution
+version-resolver:
+  major:
+    labels:
+      - 'major'
+      - 'breaking'
+  minor:
+    labels:
+      - 'feature'
+      - 'enhancement'
+  patch:
+    labels:
+      - 'fix'
+      - 'bug'
+      - 'docs'
+      - 'documentation'
+      - 'test'
+      - 'chore'
+      - 'maintenance'
+      - 'dependencies'
+      - 'refactor'
+      - 'performance'
+      - 'security'
+  default: patch
+
+# Exclude certain labels from changelog
+exclude-labels:
+  - 'skip-changelog'
+  - 'skip-release'
+  - 'internal'
+  - 'wip'
+
+# Configuration for auto-labeler
+autolabeler:
+  - label: 'feature'
+    branch:
+      - '/feature/'
+      - '/feat/'
+  - label: 'fix'
+    branch:
+      - '/fix/'
+      - '/bug/'
+      - '/hotfix/'
+  - label: 'docs'
+    branch:
+      - '/doc/'
+      - '/docs/'
+  - label: 'test'
+    branch:
+      - '/test/'
+      - '/tests/'
+  - label: 'chore'
+    branch:
+      - '/chore/'
+      - '/maintenance/'
+
+# Draft releases for review
+draft: false
+
+# Prerelease handling
+prerelease: false
+
+# Include linked issues
+include-issues: true
+
+# Sort changes
+sort-by: 'labels'

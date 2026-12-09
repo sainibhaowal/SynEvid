@@ -11,6 +11,8 @@ export interface AutopsyExecutionResult {
   data: any;
   rawStdout: string;
   rawStderr: string;
+  /** Measured child-process wall time; absent only for injected test fixtures. */
+  latencyMs?: number;
 }
 
 /** The default kill switch, unchanged from the original 30 s contract. */
@@ -145,8 +147,11 @@ export async function runAutopsy(
     maxBufferBytes?: number;
     /** Pin this call to a stored snapshot (Tier 1.4); wins over AUTOPSY_SNAPSHOT. */
     snapshotId?: string;
+    /** Run explicitly independent of the shared daemon; never inferred as a fallback. */
+    offline?: boolean;
   } = {}
 ): Promise<AutopsyExecutionResult> {
+  const started = performance.now();
   const binary = resolveAutopsyBinary();
   const repoRoot = options.repoRoot || '.';
   const timeout = resolveTimeoutMs(options.timeoutMs);
@@ -159,7 +164,16 @@ export async function runAutopsy(
   const pinned = snapshot ? pinningFlags(subcommand, snapshot) : [];
 
   // Build command arguments with JSON output format
-  const fullArgs = [subcommand, '-r', repoRoot, '-f', 'json', ...pinned, ...args];
+  const fullArgs = [
+    ...(options.offline ? ['--offline'] : []),
+    subcommand,
+    '-r',
+    repoRoot,
+    '-f',
+    'json',
+    ...pinned,
+    ...args,
+  ];
 
   try {
     const { stdout, stderr } = await execFileAsync(binary, fullArgs, {
@@ -184,6 +198,7 @@ export async function runAutopsy(
       data,
       rawStdout: stdout,
       rawStderr: stderr,
+      latencyMs: performance.now() - started,
     };
   } catch (error: any) {
     const exitCode = typeof error.code === 'number' ? error.code : 1;
@@ -210,6 +225,7 @@ export async function runAutopsy(
       data,
       rawStdout: stdout,
       rawStderr: stderr,
+      latencyMs: performance.now() - started,
     };
   }
 }

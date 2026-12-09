@@ -2,7 +2,7 @@
   "name": "synevid-vscode",
   "displayName": "SynEvid (Code Autopsy) — Blast Radius, Invariants & Agent Forensics",
   "description": "Offline, deterministic software verification, inline blast-radius CodeLens & hover (synevid-lsp), and agentic task-completion forensic trajectory viewer.",
-  "version": "0.1.0",
+  "version": "0.6.0",
   "publisher": "sainibhaowal",
   "license": "Apache-2.0",
   "engines": {
@@ -23,63 +23,169 @@
     "onLanguage:javascriptreact",
     "onLanguage:python",
     "onLanguage:go",
-    "onLanguage:rust"
+    "onLanguage:rust",
+    "onLanguage:java",
+    "onLanguage:csharp"
   ],
   "main": "./extension.js",
   "scripts": {
-    "test": "node --test test/extension.test.js"
+    "compile": "tsc -p ./",
+    "test": "node --test test/extension.test.js",
+    "watch": "tsc -w -p ./",
+    "lint": "eslint src --ext ts",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@types/node": "^20.10.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.9.3",
+    "vscode-test": "^1.6.0"
   },
   "contributes": {
     "commands": [
       {
-        "command": "synevid.init",
-        "title": "SynEvid: Initialize Repository (autopsy init)"
+        "command": "synvid.connect",
+        "title": "SynEvid: Connect to Daemon",
+        "category": "SynEvid"
       },
       {
-        "command": "synevid.verify",
-        "title": "SynEvid: Verify Architectural Invariants & Contracts"
+        "command": "synvid.disconnect",
+        "title": "SynEvid: Disconnect from Daemon",
+        "category": "SynEvid"
       },
       {
-        "command": "synevid.impactAtCursor",
-        "title": "SynEvid: Compute Blast Radius for Symbol"
+        "command": "synvid.reconnect",
+        "title": "SynEvid: Reconnect to Daemon",
+        "category": "SynEvid"
       },
       {
-        "command": "synevid.showForensicReport",
-        "title": "SynEvid: Open Latest Task Forensic Trajectory Report"
+        "command": "synvid.reauth",
+        "title": "SynEvid: Re-authenticate",
+        "category": "SynEvid"
       },
       {
-        "command": "synevid.doctor",
-        "title": "SynEvid: Run Engine Diagnostics (autopsy doctor)"
+        "command": "synvid.baseline",
+        "title": "SynEvid: Create Baseline",
+        "category": "SynEvid"
       },
       {
-        "command": "synevid.refreshTrajectory",
-        "title": "SynEvid: Refresh Forensic Trajectory View"
+        "command": "synvid.rebaseline",
+        "title": "SynEvid: Re-create Baseline",
+        "category": "SynEvid"
+      },
+      {
+        "command": "synvid.impact",
+        "title": "SynEvid: Compute Blast Radius for Symbol at Cursor",
+        "category": "SynEvid"
+      },
+      {
+        "command": "synvid.impactFile",
+        "title": "SynEvid: Analyze File Impact",
+        "category": "SynEvid"
+      },
+      {
+        "command": "synvid.verify",
+        "title": "SynEvid: Verify Architectural Invariants & Contracts",
+        "category": "SynEvid"
+      },
+      {
+        "command": "synvid.verifyFile",
+        "title": "SynEvid: Verify Current File",
+        "category": "SynEvid"
+      },
+      {
+        "command": "synvid.startSession",
+        "title": "SynEvid: Start Forensic Session",
+        "category": "SynEvid"
+      },
+      {
+        "command": "synvid.endSession",
+        "title": "SynEvid: End Forensic Session",
+        "category": "SynEvid"
+      },
+      {
+        "command": "synvid.openConfig",
+        "title": "SynEvid: Open Configuration",
+        "category": "SynEvid"
+      },
+      {
+        "command": "synvid.reportIssue",
+        "title": "SynEvid: Report Issue",
+        "category": "SynEvid"
+      },
+      {
+        "command": "synvid.retry",
+        "title": "SynEvid: Retry Last Operation",
+        "category": "SynEvid"
+      },
+      {
+        "command": "synvid.openSymbol",
+        "title": "SynEvid: Open Symbol Location",
+        "category": "SynEvid"
+      },
+      {
+        "command": "synvid.openFinding",
+        "title": "SynEvid: Open Finding Location",
+        "category": "SynEvid"
+      },
+      {
+        "command": "synvid.showEvidence",
+        "title": "SynEvid: Show Full Evidence Panel",
+        "category": "SynEvid"
+      },
+      {
+        "command": "synvid.openEvidenceReceipt",
+        "title": "SynEvid: Open Evidence Receipt",
+        "category": "SynEvid"
+      },
+      {
+        "command": "synvid.doctor",
+        "title": "SynEvid: Run Engine Diagnostics",
+        "category": "SynEvid"
       }
     ],
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "synevid-forensics",
-          "title": "SynEvid Forensics",
+          "id": "synevid",
+          "title": "SynEvid",
           "icon": "$(shield)"
         }
       ]
     },
     "views": {
-      "synevid-forensics": [
+      "synevid": [
         {
-          "id": "synevidTrajectoryView",
-          "name": "Task Forensic Trajectory"
+          "id": "synvidImpact",
+          "name": "Blast Radius"
+        },
+        {
+          "id": "synvidVerify",
+          "name": "Verification"
+        },
+        {
+          "id": "synvidSession",
+          "name": "Session Timeline"
         }
       ]
     },
     "configuration": {
       "title": "SynEvid (Code Autopsy)",
       "properties": {
+        "synevid.daemonUrl": {
+          "type": "string",
+          "default": "http://127.0.0.1:3333",
+          "description": "URL of the SynEvid daemon (autopsy-daemon)."
+        },
+        "synevid.loopbackToken": {
+          "type": "string",
+          "default": "",
+          "description": "Loopback authentication token (auto-generated if empty)."
+        },
         "synevid.autopsyPath": {
           "type": "string",
           "default": "",
-          "description": "Optional explicit path to the `autopsy` binary (auto-detected from ~/.local/bin, ~/.cargo/bin, or PATH when blank)."
+          "description": "Optional explicit path to the `autopsy` binary (auto-detected when blank)."
         },
         "synevid.lspPath": {
           "type": "string",
@@ -90,8 +196,86 @@
           "type": "boolean",
           "default": true,
           "description": "Show inline Blast Radius & Verify CodeLens actions above declarations."
+        },
+        "synevid.enableHover": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show SynEvid hover information for symbols."
+        },
+        "synevid.enableDiagnostics": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show SynEvid findings in the Problems panel."
+        },
+        "synevid.offlineMode": {
+          "type": "boolean",
+          "default": false,
+          "description": "Run in offline mode without daemon connection."
         }
       }
-    }
+    },
+    "menus": {
+      "editor/context": [
+        {
+          "command": "synvid.impact",
+          "when": "editorFocus",
+          "group": "navigation@1"
+        },
+        {
+          "command": "synvid.verify",
+          "when": "editorFocus",
+          "group": "navigation@2"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "synvid.impactFile",
+          "when": "resourceExtname =~ '\\.(ts|js|py|rs|go|java|cs)$'",
+          "group": "navigation@1"
+        },
+        {
+          "command": "synvid.verifyFile",
+          "when": "resourceExtname =~ '\\.(ts|js|py|rs|go|java|cs)$'",
+          "group": "navigation@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "synvid.connect"
+        },
+        {
+          "command": "synvid.baseline"
+        },
+        {
+          "command": "synvid.impact"
+        },
+        {
+          "command": "synvid.verify"
+        },
+        {
+          "command": "synvid.startSession"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "synvid.impact",
+        "key": "ctrl+shift+i",
+        "mac": "cmd+shift+i",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "synvid.verify",
+        "key": "ctrl+shift+v",
+        "mac": "cmd+shift+v",
+        "when": "editorTextFocus"
+      },
+      {
+        "command": "synvid.baseline",
+        "key": "ctrl+shift+b",
+        "mac": "cmd+shift+b",
+        "when": "editorTextFocus"
+      }
+    ]
   }
 }

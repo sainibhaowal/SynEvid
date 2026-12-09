@@ -1,0 +1,16 @@
+{
+  "name": "ts_monorepo",
+  "description": "TypeScript monorepo (nx style) with core and ui packages",
+  "expected_symbols": 25,
+  "expected_edges": 18,
+  "expected_files": 4,
+  "languages": ["typescript", "tsx"],
+  "expected_verdict": "PASS",
+  "expected_coverage": "verified",
+  "invariants": [
+    "no_circular_dependencies",
+    "no_unused_exports",
+    "type_safety",
+    "no_unused_dependencies"
+  ]
+}

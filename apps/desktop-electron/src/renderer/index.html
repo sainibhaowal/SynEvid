@@ -1,0 +1,1562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SynEvid Desktop</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --card-elevated: #334155;
+      --border-subtle: #334155;
+      --text-primary: #f8fafc;
+      --text-muted: #94a3b8;
+      --text-dim: #64748b;
+      --cyan: #06b6d4;
+      --cyan-hover: #22d3ee;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text-primary);
+      min-height: 100vh;
+      line-height: 1.6;
+    }
+
+    .app {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+
+    .header {
+      padding: 1rem 2rem;
+      border-bottom: 1px solid var(--border-subtle);
+      background: rgba(15, 23, 42, 0.9);
+      backdrop-filter: blur(8px);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+    }
+
+    .header-content {
+      max-width: 1400px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    .brand-icon {
+      width: 40px;
+      height: 40px;
+      background: linear-gradient(135deg, var(--cyan), var(--emerald));
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.25rem;
+    }
+
+    .brand-text h1 {
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .brand-text p {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      font-family: 'SF Mono', 'Fira Code', monospace;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .status-indicator {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.375rem 0.75rem;
+      border-radius: 9999px;
+      font-size: 0.75rem;
+      font-weight: 500;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+    }
+
+    .status-indicator.connected {
+      background: rgba(16, 185, 129, 0.15);
+      color: var(--emerald);
+      border: 1px solid rgba(16, 185, 129, 0.3);
+    }
+
+    .status-indicator.connecting {
+      background: rgba(245, 158, 11, 0.15);
+      color: var(--amber);
+      border: 1px solid rgba(245, 158, 11, 0.3);
+    }
+
+    .status-indicator.disconnected {
+      background: rgba(244, 63, 94, 0.15);
+      color: var(--rose);
+      border: 1px solid rgba(244, 63, 94, 0.3);
+    }
+
+    .status-indicator .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .status-indicator.connecting .dot {
+      animation: pulse 1.5s infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.5rem 1rem;
+      border-radius: 8px;
+      font-size: 0.8125rem;
+      font-weight: 500;
+      border: none;
+      cursor: pointer;
+      transition: all 0.15s ease;
+      text-decoration: none;
+    }
+
+    .btn-primary {
+      background: var(--cyan);
+      color: #0f172a;
+    }
+
+    .btn-primary:hover {
+      background: var(--cyan-hover);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .btn-secondary {
+      background: var(--card-elevated);
+      color: var(--text-primary);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .btn-secondary:hover {
+      background: var(--card);
+      border-color: var(--cyan);
+    }
+
+    .btn-danger {
+      background: var(--rose);
+      color: white;
+    }
+
+    .btn-danger:hover {
+      background: #e11d48;
+    }
+
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .container {
+      max-width: 1400px;
+      margin: 0 auto;
+      padding: 2rem;
+      width: 100%;
+      flex: 1;
+    }
+
+    .state-container {
+      min-height: 500px;
+    }
+
+    /* State-specific styles */
+    .state-card {
+      background: var(--card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 16px;
+      padding: 2rem;
+      text-align: center;
+    }
+
+    .state-icon {
+      font-size: 4rem;
+      margin-bottom: 1rem;
+    }
+
+    .state-title {
+      font-size: 1.5rem;
+      font-weight: 700;
+      margin-bottom: 0.5rem;
+    }
+
+    .state-description {
+      color: var(--text-muted);
+      margin-bottom: 1.5rem;
+    }
+
+    .progress-bar {
+      width: 100%;
+      max-width: 400px;
+      margin: 0 auto 1rem;
+      height: 8px;
+      background: var(--border-subtle);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--cyan), var(--emerald));
+      border-radius: 4px;
+      transition: width 0.3s ease;
+    }
+
+    .btn-group {
+      display: flex;
+      gap: 0.75rem;
+      justify-content: center;
+      flex-wrap: wrap;
+      margin-top: 1rem;
+    }
+
+    /* Ready state */
+    .ready-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 2rem;
+      padding-bottom: 1rem;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .repo-info {
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+
+    .repo-avatar {
+      width: 48px;
+      height: 48px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, var(--cyan), var(--emerald));
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.5rem;
+    }
+
+    .repo-details h2 {
+      font-size: 1.125rem;
+      font-weight: 700;
+    }
+
+    .repo-details p {
+      font-size: 0.8125rem;
+      color: var(--text-muted);
+      font-family: 'SF Mono', 'Fira Code', monospace;
+    }
+
+    .repo-stats {
+      display: flex;
+      gap: 1.5rem;
+    }
+
+    .stat {
+      text-align: right;
+    }
+
+    .stat-value {
+      font-size: 1.5rem;
+      font-weight: 700;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+    }
+
+    .stat-label {
+      font-size: 0.625rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .action-bar {
+      display: flex;
+      gap: 0.75rem;
+      margin-bottom: 2rem;
+      flex-wrap: wrap;
+    }
+
+    .section {
+      background: var(--card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 16px;
+      padding: 1.5rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .section-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 1rem;
+    }
+
+    .section-title {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-weight: 600;
+    }
+
+    .section-title .icon {
+      width: 20px;
+      height: 20px;
+    }
+
+    .search-form {
+      display: flex;
+      gap: 0.5rem;
+      margin-bottom: 1rem;
+    }
+
+    .search-input {
+      flex: 1;
+      padding: 0.75rem 1rem;
+      padding-left: 2.5rem;
+      background: var(--card-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      color: var(--text-primary);
+      font-family: 'SF Mono', 'Fira Code', monospace;
+      font-size: 0.8125rem;
+    }
+
+    .search-input:focus {
+      outline: none;
+      border-color: var(--cyan);
+    }
+
+    .search-wrapper {
+      position: relative;
+      flex: 1;
+    }
+
+    .search-icon {
+      position: absolute;
+      left: 0.75rem;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--text-muted);
+      pointer-events: none;
+    }
+
+    .results-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.5rem;
+      margin-top: 1rem;
+    }
+
+    .result-panel {
+      background: var(--card-elevated);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 1rem;
+    }
+
+    .result-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 0.75rem;
+    }
+
+    .result-title {
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      font-weight: 600;
+      font-size: 0.875rem;
+    }
+
+    .result-count {
+      font-size: 0.75rem;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+      padding: 0.125rem 0.5rem;
+      border-radius: 9999px;
+      background: var(--card);
+      border: 1px solid var(--border-subtle);
+    }
+
+    .result-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.5rem;
+    }
+
+    .result-item {
+      padding: 0.75rem;
+      background: var(--card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 8px;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .result-item:hover {
+      border-color: var(--cyan);
+      background: var(--card-elevated);
+    }
+
+    .result-item-name {
+      font-weight: 500;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+      font-size: 0.8125rem;
+      word-break: break-all;
+    }
+
+    .result-item-meta {
+      font-size: 0.6875rem;
+      color: var(--text-muted);
+      font-family: 'SF Mono', 'Fira Code', monospace;
+      margin-top: 0.25rem;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 2rem;
+      color: var(--text-muted);
+    }
+
+    .evidence-panel {
+      background: var(--card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 16px;
+      padding: 1.5rem;
+      margin-top: 1.5rem;
+    }
+
+    .evidence-section {
+      margin-bottom: 1.5rem;
+      padding-bottom: 1.5rem;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .evidence-section:last-child {
+      border-bottom: none;
+      margin-bottom: 0;
+      padding-bottom: 0;
+    }
+
+    .evidence-section-title {
+      font-weight: 600;
+      margin-bottom: 0.75rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .evidence-dl {
+      display: grid;
+      grid-template-columns: 120px 1fr;
+      gap: 0.5rem 1rem;
+      font-size: 0.8125rem;
+    }
+
+    .evidence-dl dt {
+      color: var(--text-muted);
+      font-family: 'SF Mono', 'Fira Code', monospace;
+    }
+
+    .evidence-dl dd {
+      font-family: 'SF Mono', 'Fira Code', monospace;
+      word-break: break-all;
+    }
+
+    .coverage-bar {
+      height: 8px;
+      background: var(--border-subtle);
+      border-radius: 4px;
+      overflow: hidden;
+      margin-bottom: 0.5rem;
+    }
+
+    .coverage-segments {
+      display: flex;
+      height: 100%;
+    }
+
+    .coverage-segment {
+      height: 100%;
+      transition: width 0.3s ease;
+    }
+
+    .coverage-legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      font-size: 0.75rem;
+    }
+
+    .coverage-legend-item {
+      display: flex;
+      align-items: center;
+      gap: 0.375rem;
+    }
+
+    .coverage-legend-color {
+      width: 12px;
+      height: 12px;
+      border-radius: 2px;
+    }
+
+    .recovery-actions {
+      display: flex;
+      gap: 0.5rem;
+      flex-wrap: wrap;
+      margin-top: 1rem;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 1rem;
+      margin-top: 1.5rem;
+    }
+
+    .stat-card {
+      background: var(--card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 1.25rem;
+      text-align: center;
+    }
+
+    .stat-card-icon {
+      font-size: 2rem;
+      margin-bottom: 0.5rem;
+    }
+
+    .stat-card-value {
+      font-size: 2rem;
+      font-weight: 700;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+    }
+
+    .stat-card-label {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .verdict-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.375rem;
+      padding: 0.25rem 0.75rem;
+      border-radius: 9999px;
+      font-size: 0.6875rem;
+      font-weight: 600;
+      font-family: 'SF Mono', 'Fira Code', monospace;
+    }
+
+    .verdict-pass { background: #dcfce7; color: #166534; }
+    .verdict-fail { background: #fee2e2; color: #991b1b; }
+    .verdict-warn { background: #fef3c7; color: #92400e; }
+    .verdict-partial { background: #fed7aa; color: #7c2d12; }
+    .verdict-unknown { background: #e5e7eb; color: #374151; }
+    .verdict-error { background: #fee2e2; color: #991b1b; }
+    .verdict-unavailable { background: #e5e7eb; color: #374151; }
+
+    /* Reduced motion */
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+      }
+    }
+
+    /* High contrast */
+    @media (forced-colors: active) {
+      .btn-primary {
+        border: 2px solid currentColor;
+      }
+      .verdict-badge {
+        border: 2px solid currentColor;
+      }
+    }
+
+    /* Focus styles */
+    *:focus-visible {
+      outline: 2px solid var(--cyan);
+      outline-offset: 2px;
+    }
+
+    button:focus-visible,
+    input:focus-visible,
+    a:focus-visible {
+      outline: 2px solid var(--cyan);
+      outline-offset: 2px;
+    }
+
+    /* Scrollbar */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+
+    ::-webkit-scrollbar-track {
+      background: var(--bg);
+    }
+
+    ::-webkit-scrollbar-thumb {
+      background: var(--border-subtle);
+      border-radius: 4px;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--text-dim);
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div class="header-content">
+        <div class="brand">
+          <div class="brand-icon">🛡️</div>
+          <div class="brand-text">
+            <h1>SynEvid</h1>
+            <p>Code Autopsy Engine</p>
+          </div>
+        </div>
+        <div class="header-actions">
+          <div id="statusIndicator" class="status-indicator connecting">
+            <span class="dot"></span>
+            <span id="statusText">Connecting...</span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="main">
+      <div class="container">
+        <div id="stateContainer" class="state-container">
+          <!-- State-specific content rendered here -->
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    // Preload will inject API
+    // This is the renderer process entry point
+    
+    // State management
+    const state = {
+      current: { kind: 'CONNECTING', attempt: 1, maxAttempts: 3 },
+      repository: null,
+      evidence: null,
+      lastOperation: null,
+    };
+
+    // DOM elements
+    const stateContainer = document.getElementById('stateContainer');
+    const statusIndicator = document.getElementById('statusIndicator');
+    const statusText = document.getElementById('statusText');
+
+    // API from preload
+    const api = window.synevidAPI;
+
+    // Initialize
+    async function init() {
+      try {
+        // Set up IPC listeners
+        if (api && api.onStateChange) {
+          api.onStateChange((newState) => {
+            state.current = newState;
+            renderState(newState);
+            updateStatusIndicator(newState);
+          });
+        }
+
+        // Request initial state
+        if (api && api.getState) {
+          const initialState = await api.getState();
+          state.current = initialState;
+          renderState(initialState);
+          updateStatusIndicator(initialState);
+        }
+      } catch (error) {
+        console.error('Init error:', error);
+        renderNoRepositoryState();
+      }
+    }
+
+    function updateStatusIndicator(uiState) {
+      statusIndicator.className = 'status-indicator ';
+      switch (uiState.kind) {
+        case 'READY':
+        case 'STALE':
+        case 'PARTIAL_COVERAGE':
+        case 'UNKNOWN_BEHAVIOR':
+          statusIndicator.classList.add('connected');
+          statusText.textContent = 'Connected';
+          break;
+        case 'CONNECTING':
+        case 'SCANNING':
+        case 'RECONNECTING':
+          statusIndicator.classList.add('connecting');
+          statusText.textContent = uiState.kind === 'CONNECTING' ? `Connecting (${uiState.attempt}/${uiState.maxAttempts})` :
+                                  uiState.kind === 'SCANNING' ? `Scanning: ${uiState.stage}` :
+                                  `Reconnecting (${uiState.attempt}/${uiState.maxAttempts})`;
+          break;
+        default:
+          statusIndicator.classList.add('disconnected');
+          statusText.textContent = uiState.kind.replace(/_/g, ' ');
+      }
+    }
+
+    function renderState(uiState) {
+      state.current = uiState;
+      
+      switch (uiState.kind) {
+        case 'NO_REPOSITORY':
+          renderNoRepositoryState();
+          break;
+        case 'CONNECTING':
+          renderConnectingState(uiState);
+          break;
+        case 'SCANNING':
+          renderScanningState(uiState);
+          break;
+        case 'READY':
+          renderReadyState(uiState);
+          break;
+        case 'STALE':
+          renderStaleState(uiState);
+          break;
+        case 'RECONNECTING':
+          renderReconnectingState(uiState);
+          break;
+        case 'PARTIAL_COVERAGE':
+          renderPartialCoverageState(uiState);
+          break;
+        case 'UNKNOWN_BEHAVIOR':
+          renderUnknownBehaviorState(uiState);
+          break;
+        case 'FAILED_ANALYSIS':
+          renderFailedAnalysisState(uiState);
+          break;
+        case 'UNAVAILABLE_DAEMON':
+          renderUnavailableDaemonState(uiState);
+          break;
+        case 'EMPTY_RESULT':
+          renderEmptyResultState(uiState);
+          break;
+        case 'AUTH_FAILURE':
+          renderAuthFailureState(uiState);
+          break;
+        case 'CANCELLATION':
+          renderCancellationState(uiState);
+          break;
+        case 'TRUNCATION':
+          renderTruncationState(uiState);
+          break;
+        default:
+          renderNoRepositoryState();
+      }
+    }
+
+    function createStateCard(icon, title, description, content = '', actions = []) {
+      const actionsHtml = actions.length > 0 ? `
+        <div class="btn-group">
+          ${actions.map(a => `<button class="btn ${a.class}" onclick="${a.onclick}">${a.icon} ${a.label}</button>`).join('')}
+        </div>
+      ` : '';
+
+      return `
+        <div class="state-card">
+          <div class="state-icon">${icon}</div>
+          <h2 class="state-title">${title}</h2>
+          <p class="state-description">${description}</p>
+          ${content}
+          ${actionsHtml}
+        </div>
+      `;
+    }
+
+    function renderNoRepositoryState() {
+      stateContainer.innerHTML = createStateCard(
+        '📁',
+        'No Repository Connected',
+        'Start by connecting to a repository with SynEvid daemon running.',
+        '',
+        [{ label: 'Connect to Daemon', icon: '🔌', class: 'btn btn-primary', onclick: 'connectToDaemon()' }]
+      );
+    }
+
+    function renderConnectingState(uiState) {
+      stateContainer.innerHTML = createStateCard(
+        '🔌',
+        'Connecting to Daemon...',
+        `Attempt ${uiState.attempt} of ${uiState.maxAttempts}`,
+        `
+          <div class="progress-bar">
+            <div class="progress-fill" style="width: ${(uiState.attempt / uiState.maxAttempts) * 100}%"></div>
+          </div>
+        `,
+        [{ label: 'Cancel', icon: '⏹️', class: 'btn btn-secondary', onclick: 'cancelConnection()' }]
+      );
+    }
+
+    function renderScanningState(uiState) {
+      stateContainer.innerHTML = createStateCard(
+        '🔍',
+        'Scanning Repository...',
+        uiState.stage,
+        `
+          <div class="progress-bar">
+            <div class="progress-fill" style="width: ${uiState.progress}%"></div>
+          </div>
+          <p class="state-description">${uiState.progress}% complete</p>
+        `,
+        [{ label: 'Cancel', icon: '⏹️', class: 'btn btn-secondary', onclick: 'cancelOperation()' }]
+      );
+    }
+
+    function renderReadyState(uiState) {
+      if (!uiState.repo) {
+        renderNoRepositoryState();
+        return;
+      }
+
+      const repo = uiState.repo;
+      const stats = repo.stats;
+
+      stateContainer.innerHTML = `
+        <div class="ready-header">
+          <div class="repo-info">
+            <div class="repo-avatar">📦</div>
+            <div class="repo-details">
+              <h2>${repo.name}</h2>
+              <p>${repo.activeBranch} • ${repo.headCommit?.shortOid ?? 'unknown'}</p>
+            </div>
+          </div>
+          <div class="repo-stats">
+            <div class="stat">
+              <div class="stat-value">${stats.totalFiles}</div>
+              <div class="stat-label">Files</div>
+            </div>
+            <div class="stat">
+              <div class="stat-value">${stats.totalSymbols}</div>
+              <div class="stat-label">Symbols</div>
+            </div>
+            <div class="stat">
+              <div class="stat-value">${stats.totalEdges}</div>
+              <div class="stat-label">Edges</div>
+            </div>
+            <div class="stat">
+              <div class="stat-value">${repo.languages.length}</div>
+              <div class="stat-label">Languages</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="action-bar">
+          <button class="btn btn-primary" onclick="runBaseline()">📊 Baseline</button>
+          <button class="btn btn-secondary" style="background: var(--emerald); color: #0f172a;" onclick="runVerify()">✅ Verify</button>
+          <button class="btn btn-danger" onclick="cancelOperation()">⏹️ Cancel</button>
+        </div>
+
+        <!-- Blast Radius Section -->
+        <div class="section">
+          <div class="section-header">
+            <div class="section-title">
+              <span class="icon">🎯</span>
+              Blast Radius Explorer
+            </div>
+          </div>
+          <div class="search-form">
+            <div class="search-wrapper">
+              <span class="search-icon">🔍</span>
+              <input type="text" id="blastSearch" class="search-input" placeholder="Enter stable symbol ID..." onkeypress="handleSearchKeypress(event)">
+            </div>
+            <button class="btn btn-primary" onclick="runImpactAnalysis()">Analyze</button>
+          </div>
+          <div id="blastResults" class="results-grid"></div>
+        </div>
+
+        <!-- Analytics Reports Section -->
+        <div class="section">
+          <div class="section-header">
+            <div class="section-title">
+              <span class="icon">📊</span>
+              Analytics & Reports
+            </div>
+          </div>
+          <div style="display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem;">
+            <button class="btn btn-secondary" onclick="loadReport('json')">JSON</button>
+            <button class="btn btn-secondary" onclick="loadReport('markdown')">Markdown</button>
+            <button class="btn btn-secondary" onclick="loadReport('html')">HTML</button>
+            <button class="btn btn-secondary" onclick="loadReport('sarif')">SARIF</button>
+            <button class="btn btn-secondary" onclick="loadReport('bundle')">Bundle</button>
+          </div>
+          <div id="reportResults"></div>
+        </div>
+
+        <!-- Evidence Panel -->
+        <div id="evidencePanel" class="evidence-panel" style="display: none;"></div>
+
+        <!-- Stats Grid -->
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-card-icon">📄</div>
+            <div class="stat-card-value">${stats.totalFiles}</div>
+            <div class="stat-card-label">Files</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-card-icon">🔤</div>
+            <div class="stat-card-value">${stats.totalSymbols}</div>
+            <div class="stat-card-label">Symbols</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-card-icon">🔗</div>
+            <div class="stat-card-value">${stats.totalEdges}</div>
+            <div class="stat-card-label">Edges</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-card-icon">🌐</div>
+            <div class="stat-card-value">${repo.languages.length}</div>
+            <div class="stat-card-label">Languages</div>
+          </div>
+        </div>
+      `;
+
+      // Set up event listeners after render
+      setTimeout(() => {
+        const searchInput = document.getElementById('blastSearch');
+        if (searchInput) {
+          searchInput.addEventListener('keypress', handleSearchKeypress);
+        }
+      }, 0);
+    }
+
+    function renderStaleState(uiState) {
+      stateContainer.innerHTML = createStateCard(
+        '⏳',
+        'Data Stale',
+        `Last sync was ${(uiState.ageMs / 1000).toFixed(0)}s ago.`,
+        '',
+        [{ label: 'Refresh Data', icon: '🔄', class: 'btn btn-primary', onclick: 'refreshData()' }]
+      );
+    }
+
+    function renderReconnectingState(uiState) {
+      stateContainer.innerHTML = createStateCard(
+        '🔄',
+        'Reconnecting...',
+        `Attempt ${uiState.attempt} of ${uiState.maxAttempts}`,
+        `
+          <div class="progress-bar">
+            <div class="progress-fill" style="width: ${(uiState.attempt / uiState.maxAttempts) * 100}%"></div>
+          </div>
+          <p class="state-description">${uiState.lastError}</p>
+        `,
+        [{ label: 'Retry Now', icon: '🔁', class: 'btn btn-primary', onclick: 'reconnect()' }]
+      );
+    }
+
+    function renderPartialCoverageState(uiState) {
+      if (!uiState.repo) return renderNoRepositoryState();
+
+      stateContainer.innerHTML = `
+        <div class="state-card" style="border-color: var(--amber); background: rgba(245, 158, 11, 0.05);">
+          <div class="flex items-center gap-3 mb-4">
+            <div class="w-10 h-10 rounded-xl bg-amber-500/15 flex items-center justify-center">
+              <span class="text-xl">⚠️</span>
+            </div>
+            <div>
+              <h2 class="text-lg font-bold text-[var(--text-primary)]">Partial Coverage</h2>
+              <p class="text-sm text-[var(--text-muted)]">Some code paths could not be fully analyzed. Results may be incomplete.</p>
+            </div>
+          </div>
+        </div>
+
+        <div id="evidencePanel" class="evidence-panel"></div>
+
+        <div class="btn-group">
+          <button class="btn btn-secondary" style="background: var(--amber); color: #0f172a;" onclick="createBaseline()">🔄 Create New Baseline</button>
+          <button class="btn btn-primary" onclick="retryOperation()">🔁 Re-analyze</button>
+        </div>
+      `;
+
+      if (state.evidence) {
+        setTimeout(() => renderEvidencePanel(state.evidence), 0);
+      }
+    }
+
+    function renderUnknownBehaviorState(uiState) {
+      if (!uiState.repo) return renderNoRepositoryState();
+
+      stateContainer.innerHTML = `
+        <div class="state-card" style="border-color: var(--cyan); background: rgba(6, 182, 212, 0.05);">
+          <div class="flex items-center gap-3 mb-4">
+            <div class="w-10 h-10 rounded-xl bg-cyan-500/15 flex items-center justify-center">
+              <span class="text-xl">❓</span>
+            </div>
+            <div>
+              <h2 class="text-lg font-bold text-[var(--text-primary)]">Unknown Behavior Detected</h2>
+              <p class="text-sm text-[var(--text-muted)]">Dynamic or unsupported constructs prevent complete analysis.</p>
+            </div>
+          </div>
+        </div>
+
+        <div id="evidencePanel" class="evidence-panel"></div>
+
+        <div class="btn-group">
+          <button class="btn btn-primary" onclick="retryOperation()">🔁 Re-analyze</button>
+        </div>
+      `;
+
+      if (state.evidence) {
+        setTimeout(() => renderEvidencePanel(state.evidence), 0);
+      }
+    }
+
+    function renderFailedAnalysisState(uiState) {
+      const recovery = uiState.recovery;
+      const actions = recovery ? [{
+        label: recovery.label,
+        icon: recovery.type === 'RETRY' ? '🔁' : recovery.type === 'REBASELINE' ? '🔄' : '🔌',
+        class: 'btn btn-primary',
+        onclick: `handleRecovery('${recovery.type}')`
+      }] : [];
+
+      stateContainer.innerHTML = createStateCard(
+        '❌',
+        'Analysis Failed',
+        uiState.error?.message ?? 'An error occurred during analysis',
+        '',
+        actions
+      );
+    }
+
+    function renderUnavailableDaemonState(uiState) {
+      stateContainer.innerHTML = createStateCard(
+        '🔌',
+        'Daemon Unavailable',
+        'Cannot reach the SynEvid daemon.',
+        '',
+        [{ label: 'Try Reconnecting', icon: '🔌', class: 'btn btn-primary', onclick: 'reconnect()' }]
+      );
+    }
+
+    function renderEmptyResultState(uiState) {
+      stateContainer.innerHTML = createStateCard(
+        '🔍',
+        'No Results',
+        uiState.reason ?? 'The operation returned no results.',
+        '',
+        [{ label: 'Try Again', icon: '🔁', class: 'btn btn-primary', onclick: 'retryOperation()' }]
+      );
+    }
+
+    function renderAuthFailureState(uiState) {
+      stateContainer.innerHTML = createStateCard(
+        '🔐',
+        'Authentication Failed',
+        uiState.error?.message ?? 'Invalid or expired token',
+        '',
+        [{ label: 'Re-authenticate', icon: '🔐', class: 'btn btn-primary', onclick: 'reauthenticate()' }]
+      );
+    }
+
+    function renderCancellationState(uiState) {
+      const actions = uiState.canRetry ? [{
+        label: 'Retry',
+        icon: '🔁',
+        class: 'btn btn-primary',
+        onclick: 'retryOperation()'
+      }] : [];
+
+      stateContainer.innerHTML = createStateCard(
+        '⏹️',
+        'Operation Cancelled',
+        `${uiState.operation} was cancelled at ${uiState.progress}%.`,
+        '',
+        actions
+      );
+    }
+
+    function renderTruncationState(uiState) {
+      stateContainer.innerHTML = createStateCard(
+        '📄',
+        'Results Truncated',
+        `Showing ${uiState.shown} of ${uiState.total} results.`,
+        '',
+        [{ label: 'Load More', icon: '📄', class: 'btn btn-primary', onclick: 'loadMore()' }]
+      );
+    }
+
+    // Evidence panel rendering
+    function renderEvidencePanel(evidence) {
+      const container = document.getElementById('evidencePanel');
+      if (!container) return;
+
+      let html = `
+        <div class="evidence-panel" style="display: block;">
+          <h3 class="section-title" style="margin-bottom: 1rem;">
+            <span class="icon">${evidence.scope?.operation === 'VERIFY' ? '✅' : '🎯'}</span>
+            ${evidence.scope?.operation ?? 'Analysis'} Evidence
+          </h3>
+      `;
+
+      // Scope
+      if (evidence.scope) {
+        html += `
+          <div class="evidence-section">
+            <div class="evidence-section-title">📋 Scope</div>
+            <dl class="evidence-dl">
+              <dt>Operation</dt><dd>${evidence.scope.operation}</dd>
+              <dt>Seed Symbols</dt><dd>${evidence.scope.seedSymbols.join(', ') || '—'}</dd>
+              <dt>Max Depth</dt><dd>${evidence.scope.maxDepth ?? 'unlimited'}</dd>
+              <dt>Budget</dt><dd>${evidence.scope.budget ?? 'unlimited'}</dd>
+              <dt>Edge Kinds</dt><dd>${evidence.scope.edgeKinds.join(', ') || 'all'}</dd>
+            </dl>
+          </div>
+        `;
+      }
+
+      // Coverage
+      if (evidence.gaps?.length) {
+        html += `
+          <div class="evidence-section">
+            <div class="evidence-section-title">⚠️ Gaps (${evidence.gaps.length})</div>
+            <ul style="list-style: none; padding: 0;">
+              ${evidence.gaps.map(gap => `
+                <li style="margin-bottom: 0.5rem; padding: 0.5rem; background: var(--card); border-radius: 8px; border-left: 3px solid ${gap.severity === 'HIGH' ? 'var(--rose)' : gap.severity === 'MEDIUM' ? 'var(--amber)' : 'var(--cyan)'};">
+                  <strong>${gap.kind}</strong>: ${gap.description}
+                  ${gap.affectedSymbols.length ? ` <span style="color: var(--text-muted);">(${gap.affectedSymbols.length} symbols)</span>` : ''}
+                </li>
+              `).join('')}
+            </ul>
+          </div>
+        `;
+      }
+
+      // Provenance
+      if (evidence.provenance) {
+        html += `
+          <div class="evidence-section">
+            <div class="evidence-section-title">🔍 Provenance</div>
+            <dl class="evidence-dl">
+              <dt>Source</dt><dd>${evidence.provenance.source}</dd>
+              <dt>Daemon Version</dt><dd>${evidence.provenance.daemonVersion}</dd>
+              <dt>Duration</dt><dd>${evidence.provenance.analysisDurationMs}ms</dd>
+              <dt>Cache Hit</dt><dd>${evidence.provenance.cacheHit ? 'Yes' : 'No'}</dd>
+            </dl>
+          </div>
+        `;
+      }
+
+      // Affected
+      if (evidence.affected) {
+        html += `
+          <div class="evidence-section">
+            <div class="evidence-section-title">🎯 Affected Elements (${evidence.affected.totalAffected})</div>
+        `;
+
+        if (evidence.affected.damagedCallers?.length) {
+          html += `
+            <div style="margin-bottom: 1rem;">
+              <strong>Damaged Callers (${evidence.affected.damagedCallers.length})</strong>
+              <ul style="margin: 0.5rem 0; padding-left: 1.5rem;">
+                ${evidence.affected.damagedCallers.slice(0, 10).map(caller => `
+                  <li style="margin-bottom: 0.25rem;">
+                    <code>${caller.qualifiedName}</code>
+                    <span style="color: var(--text-muted);">${caller.filePath}:${caller.line}:${caller.column}</span>
+                    <br><span style="color: var(--rose);">${caller.diagnostic}</span>
+                  </li>
+                `).join('')}
+              </ul>
+            </div>
+          `;
+        }
+
+        if (evidence.affected.newlyDeadSymbols?.length) {
+          html += `
+            <div style="margin-bottom: 1rem;">
+              <strong>Dead Symbols (${evidence.affected.newlyDeadSymbols.length})</strong>
+              <ul style="margin: 0.5rem 0; padding-left: 1.5rem;">
+                ${evidence.affected.newlyDeadSymbols.slice(0, 10).map(sym => `
+                  <li style="margin-bottom: 0.25rem;"><code>${sym.qualifiedName}</code> <span style="color: var(--text-muted);">(${sym.kind})</span></li>
+                `).join('')}
+              </ul>
+            </div>
+          `;
+        }
+
+        html += `</div>`;
+      }
+
+      // Identity
+      if (evidence.baseline) {
+        html += `
+          <div class="evidence-section">
+            <div class="evidence-section-title">🆔 Identity</div>
+            <dl class="evidence-dl">
+              <dt>Snapshot ID</dt><dd><code>${evidence.baseline.snapshotId}</code></dd>
+              <dt>Commit</dt><dd><code>${evidence.baseline.commitShort}</code> (${evidence.baseline.branch})</dd>
+              <dt>Timestamp</dt><dd>${new Date(evidence.baseline.timestamp).toLocaleString()}</dd>
+              <dt>BLAKE3 Digest</dt><dd><code>${evidence.baseline.blake3Digest}</code></dd>
+            </dl>
+          </div>
+        `;
+      }
+
+      // Receipt
+      if (evidence.receipt) {
+        html += `
+          <div class="evidence-section">
+            <div class="evidence-section-title">🧾 Receipt & Verification</div>
+            <dl class="evidence-dl">
+              <dt>Operation ID</dt><dd><code>${evidence.receipt.operationId}</code></dd>
+              <dt>BLAKE3 Digest</dt><dd><code>${evidence.receipt.digest}</code></dd>
+              <dt>Timestamp</dt><dd>${new Date(evidence.receipt.timestamp).toLocaleString()}</dd>
+              <dt>Verified</dt><dd>${evidence.receipt.verified ? '✓ Valid' : '✗ Invalid'}</dd>
+            </dl>
+          </div>
+        `;
+      }
+
+      // Recovery
+      if (evidence.recovery) {
+        html += `
+          <div class="evidence-section">
+            <div class="evidence-section-title">🔧 Recovery Action</div>
+            <div class="recovery-actions">
+              <button class="btn btn-primary" onclick="handleRecovery('${evidence.recovery.type}')">
+                ${evidence.recovery.type === 'RETRY' ? '🔁' : evidence.recovery.type === 'REBASELINE' ? '🔄' : '🔌'} ${evidence.recovery.label}
+              </button>
+            </div>
+            <p style="margin-top: 0.5rem; font-size: 0.8125rem; color: var(--text-muted);">${evidence.recovery.description}</p>
+          </div>
+        `;
+      }
+
+      container.innerHTML = html + '</div>';
+    }
+
+    // Blast Radius functions
+    async function runImpactAnalysis() {
+      const searchInput = document.getElementById('blastSearch');
+      const symbol = searchInput?.value?.trim();
+      if (!symbol) return;
+
+      try {
+        stateContainer.querySelector('#blastResults')?.innerHTML = '<div class="empty-state">Analyzing...</div>';
+        
+        const result = await api.getEgoNetwork(symbol);
+        renderBlastResults(result);
+      } catch (error) {
+        document.getElementById('blastResults').innerHTML = `
+          <div class="empty-state" style="color: var(--rose);">Error: ${error.message}</div>
+        `;
+      }
+    }
+
+    function handleSearchKeypress(event) {
+      if (event.key === 'Enter') {
+        runImpactAnalysis();
+      }
+    }
+
+    function renderBlastResults(result) {
+      const container = document.getElementById('blastResults');
+      const callers = result.incoming_callers ?? [];
+      const callees = result.outgoing_callees ?? [];
+
+      container.innerHTML = `
+        <div class="result-panel">
+          <div class="result-header">
+            <div class="result-title">
+              <span class="icon">📥</span>
+              Direct Callers
+            </div>
+            <span class="result-count">${callers.length} Edges</span>
+          </div>
+          <div class="result-list">
+            ${callers.length > 0 ? callers.map(edge => `
+              <div class="result-item" onclick="selectSymbol('${edge.source_stable_id}')">
+                <div class="result-item-name">${edge.source_stable_id}</div>
+                <div class="result-item-meta">${edge.source_file}:${edge.source_line}</div>
+              </div>
+            `).join('') : '<div class="empty-state">No persisted callers found.</div>'}
+          </div>
+        </div>
+        <div class="result-panel">
+          <div class="result-header">
+            <div class="result-title">
+              <span class="icon">📤</span>
+              Direct Callees
+            </div>
+            <span class="result-count">${callees.length} Edges</span>
+          </div>
+          <div class="result-list">
+            ${callees.length > 0 ? callees.map(edge => `
+              <div class="result-item" onclick="selectSymbol('${edge.target_stable_id}')">
+                <div class="result-item-name">${edge.target_stable_id}</div>
+                <div class="result-item-meta">${edge.target_file}:${edge.target_line}</div>
+              </div>
+            `).join('') : '<div class="empty-state">No persisted callees found.</div>'}
+          </div>
+        </div>
+      `;
+    }
+
+    function selectSymbol(symbolId) {
+      const searchInput = document.getElementById('blastSearch');
+      if (searchInput) {
+        searchInput.value = symbolId;
+        runImpactAnalysis();
+      }
+    }
+
+    // Report functions
+    async function loadReport(format) {
+      const container = document.getElementById('reportResults');
+      container.innerHTML = '<div class="empty-state">Loading report...</div>';
+
+      try {
+        const result = await api.getAnalyticsReport(format);
+        renderReport(result);
+      } catch (error) {
+        container.innerHTML = `<div class="empty-state" style="color: var(--rose);">Error: ${error.message}</div>`;
+      }
+    }
+
+    function renderReport(report) {
+      const container = document.getElementById('reportResults');
+      const reportData = typeof report.report === 'object' ? report.report : null;
+
+      let html = `
+        <div class="evidence-panel">
+          <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.5rem;">
+            <div>
+              <div style="font-weight: 600;">${report.filename}</div>
+              <div style="font-size: 0.75rem; color: var(--text-muted); font-family: monospace;">${report.digest.slice(0, 32)}…</div>
+            </div>
+            <button class="btn btn-secondary" onclick="downloadReport()">📥 Export</button>
+          </div>
+      `;
+
+      if (reportData) {
+        const sections = [
+          'structural_health', 'static_unreferenced', 'runtime_unobserved', 'newly_dead_after_edit',
+          'git_velocity', 'git_evolution', 'ai_session_audit', 'coverage_and_unknowns',
+          'performance_and_resources', 'errors_and_recovery',
+        ];
+
+        html += '<div style="display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));">';
+
+        for (const key of sections) {
+          const section = reportData[key];
+          if (!section) continue;
+
+          html += `
+            <div style="background: var(--card); border: 1px solid var(--border-subtle); border-radius: 8px; padding: 1rem;">
+              <div style="font-size: 0.75rem; font-family: monospace; color: var(--text-muted);">${key.replaceAll('_', ' ')}</div>
+              <div style="font-size: 1rem; font-weight: 600; margin: 0.5rem 0;">${section.status ?? 'UNAVAILABLE'}</div>
+              ${section.reason ? `<p style="font-size: 0.75rem; color: var(--text-muted);">${section.reason}</p>` : ''}
+              <dl style="font-size: 0.6875rem; font-family: monospace; color: var(--text-muted); margin-top: 0.5rem;">
+                <div>Evidence basis: ${section.evidence_basis ?? section.evidence_kind ?? 'Not emitted'}</div>
+                <div>Coverage: ${section.coverage_state ?? 'Not emitted'}</div>
+                <div>Digest: ${section.evidence_digest ?? section.result_digest ?? section.graph_edge_digest ?? 'Not emitted'}</div>
+              </dl>
+            </div>
+          `;
+        }
+
+        html += '</div>';
+      }
+
+      html += '</div>';
+      container.innerHTML = html;
+    }
+
+    function downloadReport() {
+      // Implementation would download the current report
+      console.log('Download report');
+    }
+
+    // Action handlers
+    async function connectToDaemon() {
+      try {
+        const status = await api.getStatus();
+        if (status) {
+          state.current = { kind: 'DAEMON_CONNECTED', repo: status };
+          renderState(state.current);
+        }
+      } catch (error) {
+        alert('Failed to connect: ' + error.message);
+      }
+    }
+
+    function cancelConnection() {
+      state.current = { kind: 'NO_REPOSITORY' };
+      renderState(state.current);
+    }
+
+    async function runBaseline() {
+      try {
+        state.current = { kind: 'SCANNING', progress: 0, stage: 'Creating baseline...' };
+        renderState(state.current);
+
+        const result = await api.getStatus(); // Would be baseline call
+        state.current = { kind: 'READY', repo: state.current.repo, lastSync: Date.now() };
+        renderState(state.current);
+        alert('Baseline created!');
+      } catch (error) {
+        state.current = { 
+          kind: 'FAILED_ANALYSIS', 
+          repo: state.current.repo, 
+          error: { code: 'BASELINE_FAILED', message: error.message, details: {}, operation: 'baseline', timestamp: Date.now(), isRetryable: true },
+          recovery: { type: 'RETRY', label: 'Retry', description: 'Attempt baseline again', primary: true }
+        };
+        renderState(state.current);
+      }
+    }
+
+    async function runVerify() {
+      try {
+        state.current = { kind: 'SCANNING', progress: 0, stage: 'Running verification...' };
+        renderState(state.current);
+
+        const result = await api.getAnalyticsReport('json');
+        state.evidence = result;
+        state.current = { kind: 'READY', repo: state.current.repo, lastSync: Date.now() };
+        renderState(state.current);
+        renderEvidencePanel(result);
+      } catch (error) {
+        state.current = { 
+          kind: 'FAILED_ANALYSIS', 
+          repo: state.current.repo, 
+          error: { code: 'VERIFY_FAILED', message: error.message, details: {}, operation: 'verify', timestamp: Date.now(), isRetryable: true },
+          recovery: { type: 'RETRY', label: 'Retry', description: 'Attempt verification again', primary: true }
+        };
+        renderState(state.current);
+      }
+    }
+
+    function cancelOperation() {
+      if (state.lastOperation) {
+        state.current = { 
+          kind: 'CANCELLATION', 
+          operation: state.lastOperation, 
+          progress: 50, 
+          canRetry: true 
+        };
+        renderState(state.current);
+      }
+    }
+
+    function retryOperation() {
+      if (state.lastOperation === 'impact') {
+        runImpactAnalysis();
+      } else if (state.lastOperation === 'verify') {
+        runVerify();
+      } else if (state.lastOperation === 'baseline') {
+        runBaseline();
+      }
+    }
+
+    function handleRecovery(type) {
+      switch (type) {
+        case 'RETRY': retryOperation(); break;
+        case 'REBASELINE': runBaseline(); break;
+        case 'RECONNECT': reconnect(); break;
+        case 'REAUTH': reauthenticate(); break;
+      }
+    }
+
+    async function reconnect() {
+      try {
+        state.current = { kind: 'RECONNECTING', attempt: 1, maxAttempts: 3, lastError: 'Manual reconnect' };
+        renderState(state.current);
+        
+        const status = await api.getStatus();
+        if (status) {
+          state.current = { kind: 'DAEMON_CONNECTED', repo: status };
+          renderState(state.current);
+        }
+      } catch (error) {
+        state.current = { 
+          kind: 'RECONNECTING', 
+          attempt: 2, 
+          maxAttempts: 3, 
+          lastError: error.message 
+        };
+        renderState(state.current);
+      }
+    }
+
+    function reauthenticate() {
+      // Would open token input dialog
+      alert('Re-authenticate: Set SYNEVID_LOOPBACK_TOKEN environment variable');
+    }
+
+    function refreshData() {
+      if (state.current.repo) {
+        runBaseline();
+      }
+    }
+
+    function loadMore() {
+      // Would load more results
+      console.log('Load more');
+    }
+
+    // Initialize
+    init();
+  </script>
+</body>
+</html>

@@ -14,22 +14,33 @@
     "start": "node scripts/dev.js",
     "start:electron": "node scripts/start.js",
     "test": "node --test test/*.test.js",
+    "test:smoke": "node --test test/smoke.test.js",
+    "test:e2e": "node --test test/desktop.test.js",
+    "test:packaged": "node --test test/package-runtime.test.js",
+    "test:manifest": "node --test test/runtime-manifest.test.js",
+    "test:stress": "node --test test/stress.test.js",
+    "test:soap": "node --test test/soap.test.js",
+    "test:security": "node --test test/security.test.js",
+    "test:watch": "node --test --watch test/*.test.js",
     "build:runtime": "node scripts/build-runtime.js",
-    "dist": "npm run dist:dir",
-    "dist:dir": "npm run build:runtime && electron-builder --dir",
     "dist:win": "npm run build:runtime && electron-builder --win nsis portable msi",
     "dist:mac": "npm run build:runtime && electron-builder --mac dmg zip",
     "dist:linux": "npm run build:runtime && electron-builder --linux AppImage deb rpm",
-    "verify:artifacts": "node scripts/verify-artifacts.js",
-    "smoke:packaged": "node scripts/smoke-packaged.js"
+    "lint": "eslint src --ext .js,.ts,.tsx",
+    "typecheck": "tsc --noEmit",
+    "smoke:packaged": "node scripts/smoke-packaged.js",
+    "smoke:installers": "node scripts/smoke-installers.js",
+    "verify:artifacts": "node scripts/verify-artifacts.js"
   },
   "engines": {
-    "node": ">=20.9.0",
+    "node": ">=22.12.0",
     "npm": ">=10.0.0"
   },
   "devDependencies": {
-    "electron": "^33.4.11",
-    "electron-builder": "^26.18.0"
+    "electron": "^45.4.1",
+    "electron-builder": "^26.18.0",
+    "eslint": "^8.50.0",
+    "typescript": "^5.9.3"
   },
   "license": "Apache-2.0",
   "build": {
@@ -47,7 +58,11 @@
       "!src/.autopsy{,/**/*}"
     ],
     "win": {
-      "target": ["nsis", "portable", "msi"]
+      "target": [
+        "nsis",
+        "portable",
+        "msi"
+      ]
     },
     "nsis": {
       "artifactName": "SynEvid-${version}-${os}-${arch}-setup.${ext}",
@@ -65,14 +80,38 @@
       "artifactName": "SynEvid-${version}-${os}-${arch}.${ext}"
     },
     "mac": {
-      "target": ["dmg", "zip"],
+      "target": [
+        "dmg",
+        "zip"
+      ],
       "category": "public.app-category.developer-tools"
     },
     "linux": {
-      "target": ["AppImage", "deb", "rpm"],
+      "target": [
+        "AppImage",
+        "deb",
+        "rpm"
+      ],
       "category": "Development",
       "executableName": "synevid",
-      "syncDesktopName": true
+      "syncDesktopName": true,
+      "depends": [
+        "libnotify4",
+        "libsecret-1-0",
+        "libnss3",
+        "libatk1.0-0",
+        "libatk-bridge2.0-0",
+        "libcups2",
+        "libdrm2",
+        "libxkbcommon0",
+        "libxcomposite1",
+        "libxdamage1",
+        "libxfixes3",
+        "libxrandr2",
+        "libgbm1",
+        "libasound2"
+      ],
+      "maintainer": "SynEvid Team <rav.singh039@gmail.com>"
     },
     "extraResources": [
       {
@@ -90,6 +129,14 @@
       {
         "from": "build/runtime/mcp-server",
         "to": "mcp-server"
+      },
+      {
+        "from": "build/runtime/schemas",
+        "to": "schemas"
+      },
+      {
+        "from": "build/runtime/runtime-manifest.json",
+        "to": "runtime-manifest.json"
       }
     ],
     "npmRebuild": false

@@ -1,0 +1,11 @@
+{
+  "name": "session_basic",
+  "description": "Session test: Simple edit session",
+  "expected_symbols": 3,
+  "expected_edges": 2,
+  "expected_files": 1,
+  "languages": ["rust"],
+  "expected_verdict": "PASS",
+  "expected_coverage": "verified",
+  "invariants": []
+}

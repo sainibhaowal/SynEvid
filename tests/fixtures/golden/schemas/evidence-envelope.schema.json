@@ -1,0 +1,95 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://synevid.dev/schemas/evidence-envelope.json",
+  "title": "Evidence Envelope",
+  "type": "object",
+  "required": [
+    "operation_id",
+    "repository_id",
+    "canonical_path",
+    "snapshot_id",
+    "session_id",
+    "workflow_id",
+    "event_seq",
+    "verdict",
+    "coverage_state",
+    "warnings",
+    "latency_ms",
+    "blake3_digest",
+    "evidence_receipt"
+  ],
+  "properties": {
+    "operation_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "repository_id": {
+      "type": ["string", "null"]
+    },
+    "canonical_path": {
+      "type": ["string", "null"]
+    },
+    "snapshot_id": {
+      "type": ["string", "null"]
+    },
+    "session_id": {
+      "type": ["string", "null"]
+    },
+    "workflow_id": {
+      "type": ["string", "null"]
+    },
+    "event_seq": {
+      "type": ["integer", "null"],
+      "minimum": 0
+    },
+    "verdict": {
+      "type": "string",
+      "enum": ["PASS", "FAIL", "WARN", "PARTIAL", "UNKNOWN", "ERROR", "UNAVAILABLE"]
+    },
+    "coverage_state": {
+      "type": "string",
+      "enum": ["verified", "partial", "unknown", "unavailable", "error"]
+    },
+    "warnings": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "latency_ms": {
+      "type": ["integer", "null"],
+      "minimum": 0
+    },
+    "blake3_digest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "evidence_receipt": {
+      "$ref": "#/$defs/evidenceReceipt"
+    }
+  },
+  "$defs": {
+    "evidenceReceipt": {
+      "type": "object",
+      "required": [
+        "algorithm",
+        "digest",
+        "source",
+        "test_reference",
+        "timestamp",
+        "engine_version",
+        "adapter_versions"
+      ],
+      "properties": {
+        "algorithm": { "type": "string", "const": "blake3" },
+        "digest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "source": { "type": "string" },
+        "test_reference": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "engine_version": { "type": "string" },
+        "adapter_versions": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "impact_delete_function",
+  "description": "Impact test: Deleted function",
+  "expected_symbols": 5,
+  "expected_edges": 4,
+  "expected_files": 1,
+  "languages": ["rust"],
+  "expected_verdict": "PASS",
+  "expected_coverage": "verified",
+  "invariants": []
+}

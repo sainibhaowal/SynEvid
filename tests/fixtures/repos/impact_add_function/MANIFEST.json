@@ -1,0 +1,11 @@
+{
+  "name": "impact_add_function",
+  "description": "Impact test: Added new function",
+  "expected_symbols": 8,
+  "expected_edges": 6,
+  "expected_files": 1,
+  "languages": ["rust"],
+  "expected_verdict": "PASS",
+  "expected_coverage": "verified",
+  "invariants": []
+}

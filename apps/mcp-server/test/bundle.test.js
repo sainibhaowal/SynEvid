@@ -22,24 +22,26 @@ test('the shipped bundle (dist/index.bundle.js) serves the full tool surface', a
   t.after(() => client.close());
 
   const listed = await client.request('tools/list');
-  assert.equal(listed.tools.length, 21, 'every tool must ship in the release bundle');
+  assert.equal(listed.tools.length, 22, 'every tool must ship in the release bundle');
 
   // Exercise real tool calls through the bundle: the point of the packaged
   // artifact is that an installed agent host reaches the engine end-to-end.
   const find = await callTool(client, 'autopsy_find', {
     pattern: 'UserService.createUser',
     repo_root: REPO_API_ROOT,
+    offline: true,
   });
   assert.equal(find.isError, false, find.text);
-  assert.equal(find.envelope.command, 'find');
-  assert.equal(find.envelope.exit_code, 0);
+  assert.equal(find.envelope.command_id, 'find');
+  assert.equal(find.envelope.verdict, 'UNKNOWN', 'missing explicit CLI coverage must not become PASS');
+  assert.equal(find.envelope.coverage_state, 'unknown');
   assert.equal(
-    find.envelope.report.symbols[0].stable_id,
+    find.envelope.payload.symbols[0].stable_id,
     'src/services/userService.ts#method:UserService.createUser',
   );
 
   // And the digest-bearing path must survive bundling untouched.
-  const verify = await callTool(client, 'autopsy_verify', { repo_root: REPO_API_ROOT });
-  assert.equal(verify.envelope.exit_code, 0);
-  assert.ok(verify.envelope.report.result_digest, 'digest-bearing answers must survive bundling');
+  const verify = await callTool(client, 'autopsy_verify', { repo_root: REPO_API_ROOT, offline: true });
+  assert.equal(verify.envelope.verdict, 'PASS');
+  assert.ok(verify.envelope.payload.result_digest, 'digest-bearing answers must survive bundling');
 });

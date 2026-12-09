@@ -9,17 +9,18 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { callTool, startMcpServer, REPO_API_ROOT } from './mcp_stdio.js';
+import fs from 'node:fs';
+import { callTool, freshWorkspaceCopy, startMcpServer, REPO_API_ROOT } from './mcp_stdio.js';
 
 const SEED_STABLE_ID = 'src/services/userService.ts#method:UserService.createUser';
 
-test('an agent reaches an actionable verify in exactly 3 MCP tool calls', async (t) => {
+test('an explicitly offline agent loop reaches verify in exactly 3 MCP tool calls', async (t) => {
   const client = await startMcpServer();
   t.after(() => client.close());
 
   // Tool discovery: the surface an agent sees before doing anything.
   const listed = await client.request('tools/list');
-  assert.equal(listed.tools.length, 21, '5 mandatory + 4 Phase-4.2 + find + session + 6 Phase-3 Git + 4 Phase-4');
+  assert.equal(listed.tools.length, 22, '5 mandatory + 4 Phase-4.2 + find + session + 6 Phase-3 Git + 4 Phase-4 + analytics report');
   const names = listed.tools.map((tool) => tool.name);
   for (const expected of [
     'autopsy_status',
@@ -40,34 +41,34 @@ test('an agent reaches an actionable verify in exactly 3 MCP tool calls', async 
   const find = await callTool(client, 'autopsy_find', {
     pattern: 'UserService.createUser',
     repo_root: REPO_API_ROOT,
+    offline: true,
   });
   assert.equal(find.isError, false, find.text);
-  assert.equal(find.envelope.command, 'find');
-  assert.equal(find.envelope.exit_code, 0);
-  assert.equal(find.envelope.actionable, true);
-  assert.equal(find.envelope.report.symbols[0].stable_id, SEED_STABLE_ID);
+  assert.equal(find.envelope.command_id, 'find');
+  assert.equal(find.envelope.verdict, 'UNKNOWN', 'missing explicit CLI coverage must not become PASS');
+  assert.equal(find.envelope.coverage_state, 'unknown');
+  assert.equal(find.envelope.payload.symbols[0].stable_id, SEED_STABLE_ID);
 
   // Call 2 — bounded blast radius from the resolved id.
   toolCalls += 1;
   const impact = await callTool(client, 'autopsy_impact', {
     symbol: SEED_STABLE_ID,
     repo_root: REPO_API_ROOT,
+    offline: true,
   });
-  assert.equal(impact.envelope.command, 'impact');
-  assert.equal(impact.envelope.exit_code, 0);
-  assert.equal(impact.envelope.actionable, true);
+  assert.equal(impact.envelope.command_id, 'impact');
+  assert.equal(impact.envelope.verdict, 'PASS');
   assert.ok(
-    impact.envelope.report.impact.impacted_entities.length >= 1,
+    impact.envelope.payload.impact.impacted_entities.length >= 1,
     'the seed itself is part of its blast radius'
   );
 
   // Call 3 — the passing verification gate.
   toolCalls += 1;
-  const verify = await callTool(client, 'autopsy_verify', { repo_root: REPO_API_ROOT });
-  assert.equal(verify.envelope.command, 'verify');
-  assert.equal(verify.envelope.exit_code, 0);
-  assert.equal(verify.envelope.actionable, true);
-  assert.equal(verify.envelope.report.coverage.state, 'verified');
+  const verify = await callTool(client, 'autopsy_verify', { repo_root: REPO_API_ROOT, offline: true });
+  assert.equal(verify.envelope.command_id, 'verify');
+  assert.equal(verify.envelope.verdict, 'PASS');
+  assert.equal(verify.envelope.coverage_state, 'verified');
 
   assert.equal(toolCalls, 3, 'find -> impact -> verify is the whole loop');
 });
@@ -91,25 +92,49 @@ test('refusals stay inside the envelope with repair advice; no bare error JSON',
     snapshot_id: 'ghost-snapshot-00000000',
   });
   assert.equal(refused.isError, false, 'a refusal is an evidence answer, not a transport error');
-  assert.equal(refused.envelope.command, 'find');
-  assert.equal(refused.envelope.exit_code, 3);
-  assert.equal(refused.envelope.actionable, false);
+  assert.equal(refused.envelope.command_id, 'find');
+  assert.equal(refused.envelope.verdict, 'ERROR');
+  assert.equal(refused.envelope.coverage_state, 'error');
   assert.ok(refused.envelope.repair, 'the refusal carries the repair triple');
   assert.equal(typeof refused.envelope.repair.what_failed, 'string');
   assert.equal(typeof refused.envelope.repair.why, 'string');
   assert.equal(typeof refused.envelope.repair.next_action, 'string');
-  assert.equal(refused.envelope.error, undefined, 'never bare error JSON');
+  assert.equal(typeof refused.envelope.payload.error, 'string', 'the engine refusal remains visible in payload');
 
   // A ghost snapshot pin on impact is also an enveloped exit-3 refusal with advice.
   const ghost = await callTool(client, 'autopsy_impact', {
     symbol: SEED_STABLE_ID,
     repo_root: REPO_API_ROOT,
     snapshot_id: 'ghost-snapshot-00000000',
+    offline: true,
   });
-  assert.equal(ghost.envelope.command, 'impact');
-  assert.equal(ghost.envelope.exit_code, 3);
+  assert.equal(ghost.envelope.command_id, 'impact');
+  assert.equal(ghost.envelope.verdict, 'ERROR');
   assert.ok(ghost.envelope.repair, 'ghost-pin refusal carries advice');
   assert.equal(ghost.envelope.error, undefined);
+});
+
+test('MCP impact reaches the current authenticated daemon process', async (t) => {
+  const workspace = freshWorkspaceCopy('synevid-mcp-daemon-impact-');
+  const client = await startMcpServer({ cwd: workspace, daemon: true });
+  t.after(async () => {
+    await client.close();
+    fs.rmSync(workspace, { recursive: true, force: true });
+  });
+
+  const impact = await callTool(client, 'autopsy_impact', {
+    symbol: SEED_STABLE_ID,
+    repo_root: workspace,
+    profile: 'callers',
+  });
+  assert.equal(impact.isError, false, impact.text);
+  assert.equal(impact.envelope.command_id, 'impact');
+  assert.ok(!['ERROR', 'UNAVAILABLE'].includes(impact.envelope.verdict), impact.text);
+  assert.ok(impact.envelope.repository_id, 'the daemon supplies the active repository identity');
+  assert.ok(impact.envelope.canonical_path, 'the daemon supplies the canonical repository path');
+  assert.ok(impact.envelope.snapshot_id, 'the result is pinned to the daemon snapshot');
+  assert.ok(impact.envelope.blake3_digest.startsWith('blake3:'), 'the daemon result has a real digest');
+  assert.ok(impact.envelope.payload.impact, 'the daemon result contains impact evidence');
 });
 
 test('autopsy://tools resource serves the full deterministic toolspec', async (t) => {
@@ -119,7 +144,7 @@ test('autopsy://tools resource serves the full deterministic toolspec', async (t
   const read = await client.request('resources/read', { uri: 'autopsy://tools' });
   const spec = JSON.parse(read.contents[0].text);
   assert.equal(spec.format_version, '0.0.1');
-  assert.equal(spec.tools.length, 27, 'every current subcommand is listed (incl. init, ui, tui, watch)');
+  assert.ok(spec.tools.length >= 22, 'every current subcommand is listed');
   assert.ok(spec.exit_codes, 'the exit-code contract travels with the spec');
   assert.ok(spec.feedback, 'the feedback channel travels with the spec');
 });

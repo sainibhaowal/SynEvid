@@ -14,6 +14,7 @@ from benchmarks.engine.gate_evaluator import (
     GateEvaluator,
     write_reproduction_report,
 )
+from benchmarks.engine.integrity import require_evaluable_benchmark
 from benchmarks.engine.metrics import (
     AggregateMetrics,
     TaskResult,
@@ -58,6 +59,9 @@ class BenchmarkRunner:
         category_filter: str | None = None,
         held_out_only: bool = False,
     ) -> BenchmarkRunResult:
+        # Enforce the integrity boundary here as well as in the CLI so callers
+        # cannot bypass it by invoking BenchmarkRunner directly.
+        require_evaluable_benchmark(self.tasks_dir)
         tasks = load_all_tasks(self.tasks_dir)
 
         if category_filter:

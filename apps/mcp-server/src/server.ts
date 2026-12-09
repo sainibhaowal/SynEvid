@@ -1,8 +1,9 @@
 import { McpServer, ResourceTemplate } from '@modelcontextprotocol/server';
 import { z } from 'zod';
+import fs from 'node:fs';
 import path from 'node:path';
-import { runAutopsy } from './cli.js';
-import { asText, evidenceEnvelope, refusedEnvelope } from './evidence.js';
+import { runAutopsy, type AutopsyExecutionResult } from './cli.js';
+import { asText, evidenceEnvelope, refusedEnvelope, unavailableEnvelope } from './evidence.js';
 
 /**
  * Resolves a caller-supplied file argument against the tool's repo root (Tier 2.3).
@@ -27,14 +28,50 @@ export function resolveAgainstRepoRoot(input: string, repoRoot: string): string 
 
 type DaemonResult = Record<string, any>;
 
+const MCP_CLIENT_ID = process.env.SYNEVID_CLIENT_ID?.trim() || 'mcp:default';
+let mcpLeaseId = process.env.SYNEVID_LEASE_ID?.trim() || '';
+
+export function resolveDaemonEndpoint(route: string): string {
+  const baseValue = process.env.SYNEVID_DAEMON_URL?.trim() || 'http://127.0.0.1:3333';
+  const base = new URL(baseValue);
+  if (base.protocol !== 'http:' ||
+      !['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname.toLowerCase()) ||
+      base.username || base.password || base.pathname !== '/' || base.search || base.hash) {
+    throw new Error('ERR-DAEMON-URL-400: daemon URL must be a plain HTTP loopback origin');
+  }
+  if (!route.startsWith('/') || route.startsWith('//')) {
+    throw new Error('ERR-DAEMON-URL-400: daemon route must be an absolute local path');
+  }
+  return new URL(route, base).toString();
+}
+
+export function daemonHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const tokenFile = process.env.SYNEVID_MCP_TOKEN_FILE?.trim();
+  let token = process.env.SYNEVID_LOOPBACK_TOKEN?.trim();
+  if (!token && tokenFile) {
+    try {
+      token = fs.readFileSync(tokenFile, 'utf8').trim();
+    } catch {
+      // Leave the request unauthenticated; the daemon's 401 remains the
+      // authoritative result and cannot be converted into a local success.
+    }
+  }
+  if (token) headers.Authorization = `Bearer ${token}`;
+  headers['X-Synevid-Client-Id'] = MCP_CLIENT_ID;
+  headers['X-Synevid-Client-Type'] = 'mcp';
+  if (mcpLeaseId) headers['X-Synevid-Lease-Id'] = mcpLeaseId;
+  return headers;
+}
+
 async function postDaemonJson(
   route: string,
   body: Record<string, unknown>,
   timeoutMs = 1500
 ): Promise<DaemonResult> {
-  const response = await fetch(`http://127.0.0.1:3333${route}`, {
+  const response = await fetch(resolveDaemonEndpoint(route), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: daemonHeaders(),
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(timeoutMs),
   });
@@ -46,9 +83,63 @@ async function postDaemonJson(
     throw new Error(`daemon returned invalid JSON for ${route}`);
   }
   if (!response.ok || data.status === 'ERROR' || data.error) {
-    throw new Error(String(data.error || `daemon rejected ${route}`));
+    throw new Error(
+      `${String(data.error_code || `ERR-DAEMON-${response.status}`)}: ${String(data.error || `daemon rejected ${route}`)}`
+    );
   }
   return data;
+}
+
+async function getDaemonJson(route: string, timeoutMs = 1500): Promise<DaemonResult> {
+  const response = await fetch(resolveDaemonEndpoint(route), {
+    method: 'GET',
+    headers: daemonHeaders(),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const text = await response.text();
+  let data: DaemonResult;
+  try {
+    data = JSON.parse(text) as DaemonResult;
+  } catch {
+    throw new Error(`daemon returned invalid JSON for ${route}`);
+  }
+  if (!response.ok || data.status === 'ERROR' || data.error) {
+    throw new Error(
+      `${String(data.error_code || `ERR-DAEMON-${response.status}`)}: ${String(data.error || `daemon rejected ${route}`)}`
+    );
+  }
+  return data;
+}
+
+async function ensureDaemonRuntime(sessionId?: string): Promise<DaemonResult> {
+  if (mcpLeaseId) {
+    try {
+      const state = await getDaemonJson('/api/v1/runtime/status', 1500);
+      const leases = Array.isArray(state.connected_clients) ? state.connected_clients : [];
+      if (leases.some((lease: unknown) => {
+        if (typeof lease !== 'object' || lease === null) return false;
+        const record = lease as Record<string, unknown>;
+        return record.client_id === MCP_CLIENT_ID && record.lease_id === mcpLeaseId;
+      })) {
+        return { lease_id: mcpLeaseId };
+      }
+    } catch {
+      // The daemon may have restarted. Reconnect below and never continue with
+      // a lease that is only present in this MCP process's memory.
+    }
+    mcpLeaseId = '';
+  }
+  const result = await postDaemonJson('/api/v1/runtime/connect', {
+    client_id: MCP_CLIENT_ID,
+    client_type: 'mcp',
+    session_id: sessionId,
+  });
+  const lease = typeof result.lease_id === 'string' ? result.lease_id : '';
+  if (!lease) {
+    throw new Error('ERR-RUNTIME-500: daemon did not return a runtime lease');
+  }
+  mcpLeaseId = lease;
+  return result;
 }
 
 async function publishMcpActivity(
@@ -56,6 +147,7 @@ async function publishMcpActivity(
   payload: Record<string, unknown>
 ): Promise<{ live_published: boolean; live_seq?: number; live_error?: string }> {
   try {
+    await ensureDaemonRuntime(typeof payload.session_id === 'string' ? payload.session_id : undefined);
     const result = await postDaemonJson(
       '/api/v1/live/broadcast',
       {
@@ -125,6 +217,7 @@ async function persistMcpAnalysisEvent(options: {
   evidence: Record<string, unknown>;
 }): Promise<{ trajectory_persisted: boolean; event_seq?: number; trajectory_error?: string }> {
   try {
+    await ensureDaemonRuntime(options.sessionId);
     const result = await postDaemonJson('/api/v1/forensics/event', {
       repo_root: options.repoRoot,
       session_id: options.sessionId,
@@ -147,16 +240,18 @@ async function persistMcpAnalysisEvent(options: {
 
 function daemonFailureEnvelope(command: string, error: unknown, nextAction: string) {
   const message = error instanceof Error ? error.message : String(error);
+  return unavailableEnvelope(command, message, nextAction);
+}
+
+function daemonExecutionResult(data: DaemonResult): AutopsyExecutionResult {
+  const verdict = String(data.verdict || data.status || 'UNKNOWN').toUpperCase();
+  const exitCode = verdict === 'PASS' ? 0 : verdict === 'WARN' || verdict === 'PARTIAL' ? 4 : 2;
   return {
-    command,
-    exit_code: 1,
-    actionable: false,
-    repair: {
-      what_failed: 'daemon_unavailable',
-      why: message,
-      next_action: nextAction,
-    },
-    report: { error: message },
+    success: exitCode === 0,
+    exitCode,
+    data,
+    rawStdout: JSON.stringify(data),
+    rawStderr: '',
   };
 }
 
@@ -168,13 +263,39 @@ function daemonFailureEnvelope(command: string, error: unknown, nextAction: stri
  * (`find` for symbol resolution, `map` as a graph resource, `session` for repair-loop
  * receipts). Every one of them is read-only: they run the `autopsy` CLI with the flags
  * the caller supplied and return what the engine said — always inside one envelope,
- * with the exit code that says whether the answer is actionable.
+ * with the same verdict, coverage, provenance, and payload fields.
  */
 export function createAutopsyMcpServer(): McpServer {
   const server = new McpServer({
     name: 'code-autopsy',
     version: '0.6.0',
   });
+
+  // Read the daemon-owned persisted analytics evidence for the single active
+  // repository. MCP does not run a parallel analytics implementation.
+  server.registerTool(
+    'autopsy_analytics_report',
+    {
+      description: 'Fetch the authenticated daemon analytics report and its shared report identity for the active repository. Supports compact mode for token-efficient summaries and evidence drill-down.',
+      inputSchema: z.object({
+        format: z.enum(['json', 'markdown', 'html', 'sarif', 'bundle']).default('json'),
+        compact: z.boolean().default(false).describe('Return compact summary only (token-efficient for MCP context windows)'),
+        evidence: z.boolean().default(false).describe('Include full evidence basis, coverage, reason, and residual unknowns per finding'),
+        state: z.enum(['verified', 'candidate', 'partial', 'unknown', 'error', 'unavailable']).optional().describe('Filter findings by finding state'),
+        severity: z.enum(['error', 'warning', 'info']).optional().describe('Filter findings by severity'),
+      }),
+    },
+    async ({ format, compact, evidence, state, severity }) => {
+      await ensureDaemonRuntime();
+      let url = `/api/v1/analytics/report?format=${encodeURIComponent(format)}`;
+      if (compact) url += '&compact=true';
+      if (evidence) url += '&evidence=true';
+      if (state) url += `&state=${encodeURIComponent(state)}`;
+      if (severity) url += `&severity=${encodeURIComponent(severity)}`;
+      const result = await getDaemonJson(url, 30_000);
+      return { content: [{ type: 'text', text: JSON.stringify(result, null, 2) }] };
+    }
+  );
 
   // 1. autopsy_status: repo/root -> index state, capabilities, snapshot ID
   server.registerTool(
@@ -268,6 +389,10 @@ export function createAutopsyMcpServer(): McpServer {
           .string()
           .optional()
           .describe('Optional forensic session that receives the persisted impact event'),
+        offline: z
+          .boolean()
+          .optional()
+          .describe('Explicitly bypass the daemon and run an independent offline CLI analysis'),
         detail: z
           .enum(['summary', 'full'])
           .optional()
@@ -309,7 +434,39 @@ export function createAutopsyMcpServer(): McpServer {
         summary: `AI impact analysis started for ${args.symbol}`,
       });
 
-      const result = await runAutopsy('impact', cliArgs, { repoRoot, snapshotId: args.snapshot_id });
+      let result: AutopsyExecutionResult;
+      if (args.offline) {
+        result = await runAutopsy('impact', cliArgs, {
+          repoRoot,
+          snapshotId: args.snapshot_id,
+          offline: true,
+        });
+      } else {
+        try {
+          await ensureDaemonRuntime(args.session_id);
+          const query = new URLSearchParams({ seed: args.symbol });
+          if (args.direction) query.set('direction', args.direction);
+          if (args.profile) query.set('profile', args.profile);
+          if (args.max_depth) query.set('max_depth', String(args.max_depth));
+          if (args.budget) query.set('budget', String(args.budget));
+          result = daemonExecutionResult(await getDaemonJson(`/api/impact?${query.toString()}`, 30_000));
+        } catch (error) {
+          return {
+            content: [
+              {
+                type: 'text',
+                text: asText(
+                  daemonFailureEnvelope(
+                    'impact',
+                    error,
+                    'start the authenticated SynEvid daemon or pass offline=true for an explicitly independent CLI run'
+                  )
+                ),
+              },
+            ],
+          };
+        }
+      }
 
       // Persist the complete evidence needed for a deterministic canvas replay.
       // Summary mode remains compact for the agent response; the trajectory stores
@@ -324,11 +481,14 @@ export function createAutopsyMcpServer(): McpServer {
           return cliArgs[index - 1] !== '--detail';
         });
         fullArgs.push('--detail', 'full');
-        const fullResult = await runAutopsy('impact', fullArgs, {
-          repoRoot,
-          snapshotId: args.snapshot_id,
-        });
-        if (fullResult.success && fullResult.data?.impact) replayReport = fullResult.data;
+        if (args.offline) {
+          const fullResult = await runAutopsy('impact', fullArgs, {
+            repoRoot,
+            snapshotId: args.snapshot_id,
+            offline: true,
+          });
+          if (fullResult.success && fullResult.data?.impact) replayReport = fullResult.data;
+        }
       }
       const trajectory = await persistMcpAnalysisEvent({
         repoRoot,
@@ -444,6 +604,10 @@ export function createAutopsyMcpServer(): McpServer {
           .string()
           .optional()
           .describe('Optional forensic session that receives the persisted verification event'),
+        offline: z
+          .boolean()
+          .optional()
+          .describe('Explicitly bypass the daemon and run an independent offline CLI analysis'),
       }),
     },
     async (args) => {
@@ -468,7 +632,34 @@ export function createAutopsyMcpServer(): McpServer {
         summary: 'AI verification started',
       });
 
-      const result = await runAutopsy('verify', cliArgs, { repoRoot, snapshotId: base });
+      let result: AutopsyExecutionResult;
+      if (args.offline) {
+        result = await runAutopsy('verify', cliArgs, {
+          repoRoot,
+          snapshotId: base,
+          offline: true,
+        });
+      } else {
+        try {
+          await ensureDaemonRuntime(args.session_id);
+          result = daemonExecutionResult(await getDaemonJson('/api/verify', 30_000));
+        } catch (error) {
+          return {
+            content: [
+              {
+                type: 'text',
+                text: asText(
+                  daemonFailureEnvelope(
+                    'verify',
+                    error,
+                    'start the authenticated SynEvid daemon or pass offline=true for an explicitly independent CLI run'
+                  )
+                ),
+              },
+            ],
+          };
+        }
+      }
       const trajectory = await persistMcpAnalysisEvent({
         repoRoot,
         sessionId: args.session_id,
@@ -597,6 +788,10 @@ export function createAutopsyMcpServer(): McpServer {
               'same evidence (the AUTOPSY_SNAPSHOT environment variable pins a whole ' +
               'session; an explicit argument always wins over the pin)'
           ),
+        offline: z
+          .boolean()
+          .optional()
+          .describe('Explicitly bypass the daemon and run an independent offline CLI analysis'),
       }),
     },
     async (args) => {
@@ -607,7 +802,11 @@ export function createAutopsyMcpServer(): McpServer {
       if (args.limit) cliArgs.push('--limit', String(args.limit));
       if (args.offset) cliArgs.push('--offset', String(args.offset));
 
-      const result = await runAutopsy('find', cliArgs, { repoRoot, snapshotId: args.snapshot_id });
+      const result = await runAutopsy('find', cliArgs, {
+        repoRoot,
+        snapshotId: args.snapshot_id,
+        offline: args.offline,
+      });
 
       return {
         content: [{ type: 'text', text: asText(evidenceEnvelope('find', result)) }],
@@ -999,6 +1198,10 @@ export function createAutopsyMcpServer(): McpServer {
           .string()
           .optional()
           .describe('Optional verbatim note: what changed and why (record only)'),
+        offline: z
+          .boolean()
+          .optional()
+          .describe('Explicitly bypass the daemon and store an independent offline CLI session'),
       }),
     },
     async (args) => {
@@ -1047,7 +1250,7 @@ export function createAutopsyMcpServer(): McpServer {
         cliArgs.push('--session-id', args.session_id);
       }
 
-      const result = await runAutopsy('session', cliArgs, { repoRoot });
+      const result = await runAutopsy('session', cliArgs, { repoRoot, offline: args.offline });
       // A failing close is a verdict, not a broken engine: if the process emitted
       // no repair advice, the envelope carries none and stays exactly the receipt.
       return {
@@ -1422,9 +1625,9 @@ export function createAutopsyMcpServer(): McpServer {
 
       // Attempt to query daemon AI working cache
       try {
-        const resp = await fetch('http://127.0.0.1:3333/api/v1/ai/cache/query', {
+        const resp = await fetch(resolveDaemonEndpoint('/api/v1/ai/cache/query'), {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: daemonHeaders(),
           body: JSON.stringify({
             session_id: args.session_id,
             symbol: args.symbol,
@@ -1706,7 +1909,9 @@ export function createAutopsyMcpServer(): McpServer {
       mimeType: 'application/json',
     },
     async (uri) => {
-      const result = await runAutopsy('tools', []);
+      // Tool discovery is static CLI metadata, not repository analysis; run it in
+      // explicitly declared offline mode rather than attempting an unsupported daemon route.
+      const result = await runAutopsy('tools', [], { offline: true });
       return {
         contents: [
           {

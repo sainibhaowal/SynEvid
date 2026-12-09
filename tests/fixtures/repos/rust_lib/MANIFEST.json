@@ -1,0 +1,15 @@
+{
+  "name": "rust_lib",
+  "description": "Real Rust crate - subset of serde-like functionality",
+  "expected_symbols": 15,
+  "expected_edges": 12,
+  "expected_files": 1,
+  "languages": ["rust"],
+  "expected_verdict": "PASS",
+  "expected_coverage": "verified",
+  "invariants": [
+    "no_unused_symbols",
+    "no_dead_code",
+    "type_safety"
+  ]
+}

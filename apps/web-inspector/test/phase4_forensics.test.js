@@ -98,11 +98,15 @@ test('FR-P4-008: MCP/daemon contract refuses fabricated fallback evidence', () =
   const apiPath = path.join(REPO_ROOT, 'apps/web/src/lib/api.ts');
   const timelinePath = path.join(REPO_ROOT, 'apps/web/src/components/ForensicTrajectorySection.tsx');
   const mcp = fs.readFileSync(mcpPath, 'utf8');
+  const mcpEvidence = fs.readFileSync(path.join(REPO_ROOT, 'apps/mcp-server/src/evidence.ts'), 'utf8');
   const api = fs.readFileSync(apiPath, 'utf8');
   const timeline = fs.readFileSync(timelinePath, 'utf8');
   const page = fs.readFileSync(path.join(REPO_ROOT, 'apps/web/src/app/page.tsx'), 'utf8');
   assert.ok(mcp.includes("postDaemonJson('/api/v1/simulate/edit'"), 'MCP must call the daemon simulator');
-  assert.ok(mcp.includes("daemon_unavailable"), 'MCP must expose daemon failures');
+  assert.ok(mcp.includes('unavailableEnvelope'), 'MCP must route daemon failures through the shared failure envelope');
+  assert.ok(mcp.includes('return unavailableEnvelope(command, message, nextAction)'), 'MCP must return the failure envelope');
+  assert.ok(mcpEvidence.includes("what_failed: 'daemon_unavailable'"), 'the shared envelope must identify daemon failure');
+  assert.ok(mcpEvidence.includes("verdict: 'UNAVAILABLE'"), 'daemon failure must never be a success verdict');
   assert.ok(!mcp.includes("verdict: 'PASS'"), 'MCP must not fabricate a simulator PASS');
   assert.ok(!mcp.includes("estimated_token_savings: '82%'"), 'MCP must not fabricate cache savings');
   assert.ok(!timeline.includes(": '91.5'"), 'UI must not fabricate a token reduction before real events exist');

@@ -7,9 +7,11 @@
 // assert the wire protocol rather than calling tool handlers in-process.
 
 import { spawn } from 'node:child_process';
+import net from 'node:net';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -26,10 +28,20 @@ function pinnedBinary() {
   const isWin = process.platform === 'win32';
   const exe = isWin ? 'autopsy.exe' : 'autopsy';
   for (const cand of [
-    path.join(WORKSPACE_ROOT, 'target', 'release', exe),
     path.join(WORKSPACE_ROOT, 'target', 'debug', exe),
-    path.join(WORKSPACE_ROOT, 'target', 'release', 'autopsy'),
-    path.join(WORKSPACE_ROOT, 'target', 'debug', 'autopsy'),
+    path.join(WORKSPACE_ROOT, 'target', 'release', exe),
+  ]) {
+    if (fs.existsSync(cand)) return cand;
+  }
+  return null;
+}
+
+function pinnedDaemonBinary() {
+  const isWin = process.platform === 'win32';
+  const exe = isWin ? 'synevid-ui.exe' : 'synevid-ui';
+  for (const cand of [
+    path.join(WORKSPACE_ROOT, 'target', 'debug', exe),
+    path.join(WORKSPACE_ROOT, 'target', 'release', exe),
   ]) {
     if (fs.existsSync(cand)) return cand;
   }
@@ -56,10 +68,91 @@ export function freshWorkspaceCopy(prefix) {
  * `entry` overrides the server file to spawn — used by the release-artifact
  * test to run `dist/index.bundle.js`, the exact file users install.
  */
-export async function startMcpServer({ entry = SERVER_ENTRY, cwd = REPO_API_ROOT } = {}) {
+async function reserveLoopbackPort() {
+  return new Promise((resolve, reject) => {
+    const socket = net.createServer();
+    socket.once('error', reject);
+    socket.listen(0, '127.0.0.1', () => {
+      const address = socket.address();
+      if (!address || typeof address === 'string') {
+        socket.close();
+        reject(new Error('Could not allocate a local test port'));
+        return;
+      }
+      socket.close((error) => error ? reject(error) : resolve(address.port));
+    });
+  });
+}
+
+async function startTestDaemon(cwd) {
+  // Use pinnedDaemonBinary to find the synevid-ui binary in either debug or release
+  const binary = pinnedDaemonBinary();
+  if (!binary) {
+    throw new Error(`Current-source daemon binary (synevid-ui) missing in target/debug/ or target/release/; build with cargo build -p synevid-ui`);
+  }
+  const port = await reserveLoopbackPort();
+  const token = randomUUID();
+  const child = spawn(binary, ['--host', '127.0.0.1', '--port', String(port), '--repo-root', cwd], {
+    cwd: WORKSPACE_ROOT,
+    env: { ...process.env, SYNEVID_LOOPBACK_TOKEN: token },
+    stdio: ['ignore', 'pipe', 'pipe'],
+    windowsHide: true,
+  });
+  let logs = '';
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
+  child.stdout.on('data', (chunk) => { logs += chunk; });
+  child.stderr.on('data', (chunk) => { logs += chunk; });
+
+  const deadline = Date.now() + 20_000;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) {
+      throw new Error(`Test daemon exited with ${child.exitCode}: ${logs}`);
+    }
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}/api/v1/health`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(500),
+      });
+      if (response.ok) {
+        return { child, port, token, logs: () => logs };
+      }
+    } catch {
+      // Startup is asynchronous; retry only until the bounded readiness deadline.
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  child.kill();
+  throw new Error(`Timed out waiting for test daemon health: ${logs}`);
+}
+
+function stopProcess(child) {
+  if (!child || child.exitCode !== null) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      if (child.exitCode === null) child.kill('SIGKILL');
+      resolve();
+    }, 3_000);
+    child.once('exit', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    child.kill();
+  });
+}
+
+export async function startMcpServer({ entry = SERVER_ENTRY, cwd = REPO_API_ROOT, daemon = false } = {}) {
   const binary = pinnedBinary();
   const env = { ...process.env, RUST_BACKTRACE: '0' };
   if (binary) env.AUTOPSY_BIN = binary;
+  let testDaemon;
+  if (daemon) {
+    testDaemon = await startTestDaemon(cwd);
+    env.SYNEVID_DAEMON_HOST = '127.0.0.1';
+    env.SYNEVID_DAEMON_PORT = String(testDaemon.port);
+    env.SYNEVID_DAEMON_URL = `http://127.0.0.1:${testDaemon.port}`;
+    env.SYNEVID_LOOPBACK_TOKEN = testDaemon.token;
+  }
 
   const child = spawn(process.execPath, [entry], {
     cwd,
@@ -143,18 +236,11 @@ export async function startMcpServer({ entry = SERVER_ENTRY, cwd = REPO_API_ROOT
       return stderr;
     },
     async close() {
-      if (exited) return;
-      child.stdin.end();
-      await new Promise((resolve) => {
-        const timer = setTimeout(() => {
-          child.kill('SIGKILL');
-          resolve();
-        }, 3000);
-        child.once('exit', () => {
-          clearTimeout(timer);
-          resolve();
-        });
-      });
+      if (!exited) {
+        child.stdin.end();
+        await stopProcess(child);
+      }
+      if (testDaemon) await stopProcess(testDaemon.child);
     },
   };
 }
