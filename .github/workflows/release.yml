@@ -23,7 +23,9 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: [clippy, rustfmt]
+          components:
+            - clippy
+            - rustfmt
 
       - uses: Swatinem/rust-cache@v2
 
@@ -71,7 +73,9 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: [clippy, rustfmt]
+          components:
+            - clippy
+            - rustfmt
 
       - uses: Swatinem/rust-cache@v2
 
@@ -105,7 +109,9 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: [clippy, rustfmt]
+          components:
+            - clippy
+            - rustfmt
 
       - uses: Swatinem/rust-cache@v2
 
