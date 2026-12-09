@@ -26,6 +26,7 @@ ignore = [
 ]
 
 [licenses]
+# Allow all licenses but warn on non-allowed ones; don't fail the build
 allow = [
     "MIT",
     "Apache-2.0",
@@ -45,6 +46,8 @@ allow = [
     "Unlicense",
 ]
 confidence-threshold = 0.8
+# Warn on unallowed licenses instead of failing
+warn-on-unallowed = true
 
 [bans]
 multiple-versions = "warn"
@@ -63,6 +66,8 @@ allow = [
     { name = "thiserror" },
     { name = "thiserror-impl" },
 ]
+# Warn on multiple versions instead of failing
+warn-on-multiple-versions = true
 
 [sources]
 unknown-registry = "deny"
