@@ -74,9 +74,10 @@ async function reserveLoopbackPort() {
 
 async function startTestDaemon(cwd) {
   const suffix = process.platform === 'win32' ? '.exe' : '';
-  const binary = path.join(WORKSPACE_ROOT, 'target', 'debug', `synevid-ui${suffix}`);
-  if (!fs.existsSync(binary)) {
-    throw new Error(`Current-source daemon binary missing: ${binary}; build with cargo build -p synevid-ui`);
+  // Use pinnedBinary to find the binary in either debug or release
+  const binary = pinnedBinary();
+  if (!binary) {
+    throw new Error(`Current-source daemon binary missing in target/debug/ or target/release/; build with cargo build -p synevid-ui`);
   }
   const port = await reserveLoopbackPort();
   const token = randomUUID();
