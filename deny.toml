@@ -46,12 +46,8 @@ allow = [
     "Unlicense",
 ]
 confidence-threshold = 0.8
-
-[licenses.lint]
 # Warn on crates without license info (test crates, local crates)
 unlicensed = "warn"
-# Warn on crates with licenses not in allow list
-not-allowed = "warn"
 
 [bans]
 multiple-versions = "warn"
