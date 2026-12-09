@@ -1,10 +1,10 @@
 {
-  "version": "0.6.0",
+  "version": "0.7.0",
   "release-type": "node",
   "packages": {
     ".": {
       "release-type": "node",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "package-name": "synevid",
       "changelog-path": "CHANGELOG.md",
       "version-file": "Cargo.toml",

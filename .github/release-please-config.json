@@ -23,7 +23,7 @@
   "draft": false,
   "include-component-in-tag": false,
   "include-v-in-tag": true,
-  "release-type": "node",
+  "versioning": "conventional-commits",
   "extra-files": [
     "Cargo.toml",
     "package.json"
@@ -32,10 +32,6 @@
     "Cargo.toml": "toml",
     "package.json": "json"
   },
-  "versioning": "conventional-commits",
-  "extra-files": [
-    "Cargo.toml"
-  ],
   "version-file": "Cargo.toml",
   "version-file-packages": {
     "Cargo.toml": "toml"

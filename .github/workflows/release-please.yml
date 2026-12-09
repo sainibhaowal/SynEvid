@@ -2,8 +2,7 @@ name: Release Please
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -18,8 +17,7 @@ jobs:
       releases_created: ${{ steps.release_please.outputs.releases_created }}
       tag_name: ${{ steps.release_please.outputs.tag_name }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -45,13 +43,12 @@ jobs:
           echo "Changelog updated"
 
   release:
-    name: Create Release
+    name: Create GitHub Release
     needs: release-please
     if: ${{ needs.release-please.outputs.releases_created == 'true' }}
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -65,6 +62,6 @@ jobs:
           draft: false
           prerelease: false
           files: |
-            # Will be populated by desktop-build job
+            # Populated by release.yml after desktop builds complete
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -11,21 +11,18 @@ permissions:
   contents: read
 
 jobs:
-  rust-fmt:
-    name: Rust Format Check
+  rust-format:
+    name: Format Check
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          submodules: recursive
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
-      - name: Cache cargo
-        uses: actions/cache@v4
+      - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/bin
@@ -33,26 +30,21 @@ jobs:
             ~/.cargo/registry/cache
             target
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-      - name: Fix cargo fmt
-        run: cargo fmt --all
-      - name: Check cargo fmt
+      - name: Check format
         run: cargo fmt --all -- --check
 
   rust-clippy:
-    name: Rust Clippy Check
+    name: Clippy Check
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          submodules: recursive
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
-      - name: Cache cargo
-        uses: actions/cache@v4
+      - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/bin
@@ -60,68 +52,23 @@ jobs:
             ~/.cargo/registry/cache
             target
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-      - name: Run cargo clippy
+      - name: Run clippy
         run: cargo clippy --workspace --tests -- -D warnings
 
-  rust-test-ubuntu:
-    name: Rust Tests (ubuntu-latest)
-    runs-on: ubuntu-latest
-    timeout-minutes: 180
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          submodules: recursive
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-      - name: Cache cargo
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/bin
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-      - name: Run cargo test
-        run: cargo test --workspace --all-targets -- --nocapture
-      - name: Run cargo test --doc
-        run: cargo test --workspace --doc
-      - name: Build autopsy CLI binary
-        run: cargo build --release -p autopsy-cli
-      - name: Build synevid-ui daemon binary
-        run: cargo build --release -p synevid-ui
-      - name: Upload autopsy CLI binary
-        uses: actions/upload-artifact@v4
-        with:
-          name: autopsy-Linux
-          path: target/release/autopsy*
-          retention-days: 1
-      - name: Upload synevid-ui daemon binary
-        uses: actions/upload-artifact@v4
-        with:
-          name: synevid-ui-Linux
-          path: target/release/synevid-ui*
-          retention-days: 1
-
-  rust-test-other:
-    name: Rust Tests (${{ matrix.os }})
+  rust-test:
+    name: Tests (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        os: [windows-latest, macos-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
       fail-fast: false
     timeout-minutes: 180
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          submodules: recursive
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-      - name: Cache cargo
-        uses: actions/cache@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/bin
@@ -129,32 +76,29 @@ jobs:
             ~/.cargo/registry/cache
             target
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-      - name: Run cargo test
+      - name: Run tests
         run: cargo test --workspace --all-targets -- --nocapture
-      - name: Run cargo test --doc
+      - name: Run doc tests
         run: cargo test --workspace --doc
 
-  node:
+  node-test:
     name: Node.js Tests
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    needs: rust-test-ubuntu
+    needs: rust-test
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          submodules: recursive
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: 'npm'
-      - name: Download autopsy CLI binary
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: autopsy-Linux
           path: target/release
-      - name: Download synevid-ui daemon binary
-        uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
           name: synevid-ui-Linux
           path: target/release
@@ -162,21 +106,15 @@ jobs:
         run: chmod +x target/release/autopsy* target/release/synevid-ui*
       - name: Generate lockfiles if missing
         run: |
-          if [ ! -f package-lock.json ]; then
-            npm install --package-lock-only --prefer-offline --no-audit
-          fi
+          if [ ! -f package-lock.json ]; then npm install --package-lock-only --prefer-offline --no-audit; fi
           for dir in apps/mcp-server apps/desktop-electron apps/web apps/web-inspector; do
-            if [ -d "$dir" ] && [ ! -f "$dir/package-lock.json" ]; then
-              (cd "$dir" && npm install --package-lock-only --prefer-offline --no-audit)
-            fi
+            if [ -d "$dir" ] && [ ! -f "$dir/package-lock.json" ]; then (cd "$dir" && npm install --package-lock-only --prefer-offline --no-audit); fi
           done
       - run: npm ci --prefer-offline --no-audit
       - name: Install sub-project dependencies
         run: |
           for dir in apps/mcp-server apps/desktop-electron apps/web apps/web-inspector; do
-            if [ -d "$dir" ] && [ -f "$dir/package.json" ]; then
-              (cd "$dir" && npm ci --prefer-offline --no-audit)
-            fi
+            if [ -d "$dir" ] && [ -f "$dir/package.json" ]; then (cd "$dir" && npm ci --prefer-offline --no-audit); fi
           done
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium
@@ -186,7 +124,7 @@ jobs:
         run: cd apps/desktop-electron && npm run test:packaged
       - name: Web Inspector Tests
         run: cd apps/web-inspector && npm test
-      - name: Web Cockpit Tests (skipped in CI - e2e only)
+      - name: Web Cockpit Tests
         run: echo "Skipping Web Cockpit e2e tests in CI; run locally with 'npm test' in apps/web"
 
   verify-arch:
@@ -204,7 +142,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          submodules: recursive
       - uses: dtolnay/rust-toolchain@stable
       - run: bash scripts/verify-determinism.sh
 
@@ -216,7 +153,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          submodules: recursive
       - name: Validate PR entry format
         run: |
           if [[ -f "CHANGELOG/ENTRIES/PR-${{ github.event.pull_request.number }}.md" ]]; then
