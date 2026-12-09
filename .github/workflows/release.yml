@@ -79,7 +79,7 @@ jobs:
         run: |
           cargo build --release -p autopsy-cli
           cargo install cargo-wix --locked
-          cargo wix --target x86_64-pc-windows-msvc
+          cargo wix -p autopsy-cli --target x86_64-pc-windows-msvc
           mkdir -p target/release/portable
           cp target/release/autopsy.exe target/release/portable/
           Compress-Archive -Path target/release/portable/* -DestinationPath target/release/synevid-${{ github.event.inputs.tag }}-windows-portable.zip
