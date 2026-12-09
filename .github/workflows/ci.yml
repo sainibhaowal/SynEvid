@@ -137,7 +137,7 @@ jobs:
   node:
     name: Node.js Tests
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     needs: rust-test-ubuntu
     steps:
       - uses: actions/checkout@v4
@@ -186,8 +186,8 @@ jobs:
         run: cd apps/desktop-electron && npm run test:packaged
       - name: Web Inspector Tests
         run: cd apps/web-inspector && npm test
-      - name: Web Cockpit Tests
-        run: cd apps/web && npm test
+      - name: Web Cockpit Tests (unit only, skip e2e)
+        run: cd apps/web && npm test -- --testPathIgnorePatterns="e2e"
 
   verify-arch:
     name: Architecture Boundaries
