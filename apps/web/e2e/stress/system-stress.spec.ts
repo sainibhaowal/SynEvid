@@ -72,8 +72,8 @@ test.describe('System Stress Tests', () => {
     
     await page.waitForTimeout(1000);
     
-    const cpuSamples = await page.evaluate(() => (window as any).cpuSamples);
-    const avgFrameTime = cpuSamples.reduce((a: number, b: number) => a + b, 0) / cpuSamples.length;
+    const samples = await page.evaluate(() => (window as any).cpuSamples);
+    const avgFrameTime = samples.reduce((a: number, b: number) => a + b, 0) / samples.length;
     
     // Average frame time under 16.67ms = 60fps
     expect(avgFrameTime).toBeLessThan(16.67);
