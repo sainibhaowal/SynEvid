@@ -36,6 +36,18 @@ function pinnedBinary() {
   return null;
 }
 
+function pinnedDaemonBinary() {
+  const isWin = process.platform === 'win32';
+  const exe = isWin ? 'synevid-ui.exe' : 'synevid-ui';
+  for (const cand of [
+    path.join(WORKSPACE_ROOT, 'target', 'debug', exe),
+    path.join(WORKSPACE_ROOT, 'target', 'release', exe),
+  ]) {
+    if (fs.existsSync(cand)) return cand;
+  }
+  return null;
+}
+
 /** A throwaway copy of the corpus fixture, so receipts never touch committed ground truth. */
 export function freshWorkspaceCopy(prefix) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -73,11 +85,10 @@ async function reserveLoopbackPort() {
 }
 
 async function startTestDaemon(cwd) {
-  const suffix = process.platform === 'win32' ? '.exe' : '';
-  // Use pinnedBinary to find the binary in either debug or release
-  const binary = pinnedBinary();
+  // Use pinnedDaemonBinary to find the synevid-ui binary in either debug or release
+  const binary = pinnedDaemonBinary();
   if (!binary) {
-    throw new Error(`Current-source daemon binary missing in target/debug/ or target/release/; build with cargo build -p synevid-ui`);
+    throw new Error(`Current-source daemon binary (synevid-ui) missing in target/debug/ or target/release/; build with cargo build -p synevid-ui`);
   }
   const port = await reserveLoopbackPort();
   const token = randomUUID();
