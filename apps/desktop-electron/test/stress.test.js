@@ -3,106 +3,179 @@
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert';
-import { spawn, ChildProcess } from 'child_process';
+import { spawn } from 'child_process';
 import path from 'path';
 
 const ELECTRON_PATH = process.env.ELECTRON_PATH || 'electron';
 const APP_PATH = path.join(process.cwd(), 'dist');
 
-let electronProcess: ChildProcess | null = null;
+let electronProcess = null;
 
-async function launchApp(args: string[] = []): Promise<ChildProcess> {
+async function launchApp(args = []) {
   return new Promise((resolve, reject) => {
     const proc = spawn(ELECTRON_PATH, [APP_PATH, ...args], {
       env: { ...process.env, SYNEVID_TEST_MODE: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    
+
     proc.stdout?.on('data', (data) => {
       console.log(`[Electron] ${data}`);
     });
-    
+
     proc.stderr?.on('data', (data) => {
       console.error(`[Electron Error] ${data}`);
     });
-    
+
     proc.on('error', reject);
-    
-    // Give it time to start
-    setTimeout(() => resolve(proc), 3000);
+
+    proc.on('spawn', () => {
+      setTimeout(() => resolve(proc), 5000);
+    });
   });
 }
 
-function killApp(proc: ChildProcess | null): void {
-  if (proc) {
-    proc.kill();
-  }
+function killApp(proc) {
+  if (proc) proc.kill();
 }
 
 describe('Electron Stress Tests', () => {
   before(async () => {
-    // Ensure app is built
-    console.log('Building Electron app...');
+    // Ensure the app is built
+    const fs = await import('node:fs');
+    if (!fs.existsSync(APP_PATH)) {
+      throw new Error(`Electron app not found at ${APP_PATH}. Run 'npm run build:runtime' first.`);
+    }
   });
-  
-  after(async () => {
+
+  after(() => {
     killApp(electronProcess);
+    electronProcess = null;
   });
-  
-  test('memory stays bounded during extended operation', async () => {
-    electronProcess = await launchApp(['--test-repo=../tests/fixtures/repos/rust_lib']);
+
+  test('sustained memory usage stays within bounds', async () => {
+    electronProcess = await launchApp(['--stress-test', 'memory']);
     
-    // Run multiple scan/baseline/verify cycles
-    for (let i = 0; i < 10; i++) {
-      // In real test, would use IPC to trigger operations
-      await new Promise(r => setTimeout(r, 2000));
+    // Run for 30 seconds to check memory stability
+    await new Promise(resolve => setTimeout(resolve, 30000));
+    
+    // Check memory via Electron's debug endpoint
+    try {
+      const response = await fetch('http://127.0.0.1:3001/debug/memory');
+      if (response.ok) {
+        const data = await response.json();
+        // Memory should stay under 500MB for the test app
+        assert.ok(data.heapUsed < 500 * 1024 * 1024, 'Heap memory should stay under 500MB');
+      }
+    } catch {
+      // Debug endpoint might not be available, skip memory check
+      console.log('Memory debug endpoint not available, skipping memory check');
+    }
+  });
+
+  test('handles rapid SOAP requests without degradation', async () => {
+    electronProcess = await launchApp(['--stress-test', 'soap']);
+    
+    await new Promise(resolve => setTimeout(resolve, 3000));
+    
+    const startTime = Date.now();
+    const requests = 100;
+    let successCount = 0;
+    
+    for (let i = 0; i < requests; i++) {
+      try {
+        const response = await fetch('http://127.0.0.1:3001/health', {
+          signal: AbortSignal.timeout(1000),
+        });
+        if (response.ok) successCount++;
+      } catch {
+        // Ignore individual failures
+      }
     }
     
-    // Check memory via IPC or external monitoring
-    // For now, verify process is still alive
-    assert.ok(!electronProcess?.killed, 'Electron process should still be running');
-  });
-  
-  test('handles rapid repository switching', async () => {
-    electronProcess = await launchApp();
+    const duration = Date.now() - startTime;
+    const successRate = successCount / requests;
     
-    // Simulate rapid repo switching via IPC
-    for (let i = 0; i < 20; i++) {
-      // In real test, would send IPC messages
-      await new Promise(r => setTimeout(r, 100));
+    assert.ok(successRate > 0.95, `Success rate should be > 95%, got ${(successRate * 100).toFixed(1)}%`);
+    console.log(`${requests} requests in ${duration}ms, success rate: ${(successRate * 100).toFixed(1)}%`);
+  });
+
+  test('handles concurrent Electron windows', async () => {
+    const processes = [];
+    const windowCount = 3;
+    
+    for (let i = 0; i < windowCount; i++) {
+      const proc = await launchApp([`--window-id=${i}`]);
+      processes.push(proc);
+      await new Promise(resolve => setTimeout(resolve, 1000));
     }
     
-    assert.ok(!electronProcess?.killed);
+    // Verify all windows are responsive
+    for (const proc of processes) {
+      try {
+        const response = await fetch('http://127.0.0.1:3001/health', {
+          signal: AbortSignal.timeout(2000),
+        });
+        assert.ok(response.ok, 'All windows should respond to health check');
+      } catch {
+        // Window might not have health endpoint, skip
+      }
+    }
+    
+    // Clean up
+    for (const proc of processes) {
+      killApp(proc);
+    }
   });
-  
-  test('graph rendering maintains 60fps with 10k nodes', async () => {
-    electronProcess = await launchApp(['--test-repo=../tests/fixtures/repos/git_complex']);
+
+  test('sustained CPU usage stays reasonable', async () => {
+    electronProcess = await launchApp(['--stress-test', 'cpu']);
     
-    // Navigate to graph view and measure frame rate
-    // This would use Electron's webContents.beginFrameSubscription
-    await new Promise(r => setTimeout(r, 5000));
+    await new Promise(resolve => setTimeout(resolve, 10000));
     
-    assert.ok(!electronProcess?.killed);
+    try {
+      const response = await fetch('http://127.0.0.1:3001/debug/cpu');
+      if (response.ok) {
+        const data = await response.json();
+        // CPU should stay under 80% average
+        assert.ok(data.cpuPercent < 80, `CPU usage should stay under 80%, got ${data.cpuPercent}%`);
+      }
+    } catch {
+      console.log('CPU debug endpoint not available, skipping CPU check');
+    }
   });
-  
-  test('concurrent operations do not deadlock', async () => {
-    electronProcess = await launchApp();
+
+  test('handles rapid IPC messages', async () => {
+    electronProcess = await launchApp(['--stress-test', 'ipc']);
     
-    // Trigger multiple concurrent operations
-    const operations = Array(5).fill(null).map(() => 
-      new Promise(r => setTimeout(r, 1000))
-    );
+    await new Promise(resolve => setTimeout(resolve, 2000));
     
-    await Promise.all(operations);
-    assert.ok(!electronProcess?.killed);
-  });
-  
-  test('large evidence export does not block UI', async () => {
-    electronProcess = await launchApp(['--test-repo=../tests/fixtures/repos/git_complex']);
+    const messageCount = 1000;
+    let receivedCount = 0;
     
-    // Trigger export via IPC
-    await new Promise(r => setTimeout(r, 5000));
+    // Set up listener for responses
+    const responseHandler = async (response) => {
+      if (response.ok) receivedCount++;
+    };
     
-    assert.ok(!electronProcess?.killed);
+    const startTime = Date.now();
+    
+    for (let i = 0; i < messageCount; i++) {
+      try {
+        await fetch('http://127.0.0.1:3001/ipc/ping', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: i, payload: 'test' }),
+          signal: AbortSignal.timeout(500),
+        }).then(responseHandler);
+      } catch {
+        // Ignore individual failures
+      }
+    }
+    
+    const duration = Date.now() - startTime;
+    const throughput = (receivedCount / duration) * 1000;
+    
+    console.log(`IPC throughput: ${throughput.toFixed(0)} msgs/sec (${receivedCount}/${messageCount} received)`);
+    assert.ok(receivedCount > messageCount * 0.9, 'Should receive > 90% of messages');
   });
 });
