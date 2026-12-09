@@ -59,6 +59,8 @@ allow = [
     "Unlicense",
 ]
 confidence-threshold = 0.8
+
+[licenses.lint]
 default = "warn"
 
 [sources]
