@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   build-linux:
-    name: Build Linux (AppImage, DEB, RPM)
+    name: Build Linux
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -22,46 +22,25 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy,rustfmt
-
       - uses: Swatinem/rust-cache@v2
 
-      - name: Install system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            patchelf \
-            libssl-dev \
-            libdbus-1-dev \
-            libgtk-3-dev
+      - name: Build Linux binary
+        run: cargo build --release -p autopsy-cli
 
-      - name: Build Linux artifacts
+      - name: Create Linux archive
         run: |
-          cargo build --release -p autopsy-cli
-          cargo install cargo-appimage --locked
-          cargo appimage --target x86_64-unknown-linux-gnu
-          cargo install cargo-deb --locked
-          cargo deb --target x86_64-unknown-linux-gnu
-          cargo install cargo-rpm --locked
-          cargo rpm --target x86_64-unknown-linux-gnu
+          mkdir -p dist
+          tar -czf dist/synevid-${{ github.event.inputs.tag }}-linux-x86_64.tar.gz -C target/release autopsy
 
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@v4
         with:
           name: linux-artifacts
-          path: |
-            target/release/autopsy*
-            target/debian/*.deb
-            target/rpmbuild/RPMS/*/*.rpm
-            target/*.AppImage
+          path: dist/synevid-${{ github.event.inputs.tag }}-linux-x86_64.tar.gz
           retention-days: 30
 
   build-windows:
-    name: Build Windows (NSIS, Portable, MSI)
+    name: Build Windows
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -70,32 +49,25 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy,rustfmt
-
       - uses: Swatinem/rust-cache@v2
 
-      - name: Build Windows artifacts
+      - name: Build Windows binary
+        run: cargo build --release -p autopsy-cli
+
+      - name: Create Windows archive
         run: |
-          cargo build --release -p autopsy-cli
-          cargo install cargo-wix --locked
-          cargo wix -p autopsy-cli --target x86_64-pc-windows-msvc
-          mkdir -p target/release/portable
-          cp target/release/autopsy.exe target/release/portable/
-          Compress-Archive -Path target/release/portable/* -DestinationPath target/release/synevid-${{ github.event.inputs.tag }}-windows-portable.zip
+          mkdir dist
+          Compress-Archive -Path target/release/autopsy.exe -DestinationPath dist/synevid-${{ github.event.inputs.tag }}-windows-x86_64.zip
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
           name: windows-artifacts
-          path: |
-            target/release/autopsy.exe
-            target/wix/*.msi
-            target/release/*.zip
+          path: dist/synevid-${{ github.event.inputs.tag }}-windows-x86_64.zip
           retention-days: 30
 
   build-macos:
-    name: Build macOS (DMG, ZIP)
+    name: Build macOS
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -104,48 +76,26 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy,rustfmt
-
       - uses: Swatinem/rust-cache@v2
 
-      - name: Install create-dmg
-        run: brew install create-dmg
+      - name: Build macOS binary
+        run: cargo build --release -p autopsy-cli
 
-      - name: Build macOS artifacts
+      - name: Create macOS archive
         run: |
-          cargo build --release -p autopsy-cli
-          mkdir -p target/release/dmg
-          cp target/release/autopsy target/release/dmg/
-          create-dmg \
-            --volname "SynEvid" \
-            --window-pos 200 120 \
-            --window-size 800 400 \
-            --icon-size 100 \
-            --icon "autopsy" 200 190 \
-            --hide-extension "autopsy" \
-            --app-drop-link 600 185 \
-            target/release/synevid-${{ github.event.inputs.tag }}-macos.dmg \
-            target/release/dmg/
-          cd target/release
-          zip -r synevid-${{ github.event.inputs.tag }}-macos.zip autopsy
+          mkdir dist
+          tar -czf dist/synevid-${{ github.event.inputs.tag }}-macos-x86_64.tar.gz -C target/release autopsy
 
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@v4
         with:
           name: macos-artifacts
-          path: |
-            target/release/autopsy
-            target/release/*.dmg
-            target/release/*.zip
+          path: dist/synevid-${{ github.event.inputs.tag }}-macos-x86_64.tar.gz
           retention-days: 30
 
   publish-release:
     name: Publish to GitHub Release
-    needs:
-      - build-linux
-      - build-windows
-      - build-macos
+    needs: [build-linux, build-windows, build-macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -177,14 +127,9 @@ jobs:
           draft: false
           prerelease: false
           files: |
-            artifacts/linux/*.AppImage
-            artifacts/linux/*.deb
-            artifacts/linux/*.rpm
-            artifacts/windows/*.exe
-            artifacts/windows/*.msi
+            artifacts/linux/*.tar.gz
             artifacts/windows/*.zip
-            artifacts/macos/*.dmg
-            artifacts/macos/*.zip
+            artifacts/macos/*.tar.gz
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
