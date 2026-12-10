@@ -75,7 +75,7 @@ jobs:
             target
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
       - name: Install cargo-deny
-        run: cargo install cargo-deny --locked --version ^0.17
+        run: cargo install cargo-deny --locked --version ^0.16
       - name: Run cargo deny
         run: cargo deny check advisories bans sources
 
