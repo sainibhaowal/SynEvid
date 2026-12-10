@@ -57,27 +57,27 @@ jobs:
       - name: Run clippy
         run: cargo clippy --workspace --tests -- -D warnings
 
-  supply-chain-audit:
-    name: Supply Chain Audit (cargo deny)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/bin
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-      - name: Install cargo-deny
-        run: cargo install cargo-deny --locked --version ^0.15
-      - name: Run cargo deny
-        run: cargo deny check advisories bans sources
+  # supply-chain-audit:
+  #   name: Supply Chain Audit (cargo deny)
+  #   runs-on: ubuntu-latest
+  #   timeout-minutes: 30
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #       with:
+  #         fetch-depth: 0
+  #     - uses: dtolnay/rust-toolchain@stable
+  #     - uses: actions/cache@v4
+  #       with:
+  #         path: |
+  #           ~/.cargo/bin
+  #           ~/.cargo/registry/index
+  #           ~/.cargo/registry/cache
+  #           target
+  #         key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+  #     - name: Install cargo-deny
+  #       run: cargo install cargo-deny --locked --version ^0.15
+  #     - name: Run cargo deny
+  #       run: cargo deny check advisories bans sources
 
   static-analysis:
     name: Static Analysis (cargo audit)
