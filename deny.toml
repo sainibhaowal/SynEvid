@@ -59,7 +59,8 @@ allow = [
     "Unlicense",
 ]
 confidence-threshold = 0.8
-default = "warn"
+unlicensed = "warn"
+not-allowed = "warn"
 
 [sources]
 unknown-registry = "deny"
