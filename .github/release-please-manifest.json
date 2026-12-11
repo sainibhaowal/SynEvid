@@ -1,20 +1,8 @@
 {
   "version": "0.7.0",
-  "release-type": "cargo",
   "packages": {
     ".": {
-      "release-type": "cargo",
-      "version": "0.7.0",
-      "package-name": "synevid",
-      "changelog-path": "CHANGELOG.md",
-      "version-file": "Cargo.toml",
-      "extra-files": [
-        "Cargo.toml"
-      ]
+      "version": "0.7.0"
     }
-  },
-  "plugins": [
-    "@release-please/plugin-changelog",
-    "@release-please/plugin-github"
-  ]
+  }
 }
