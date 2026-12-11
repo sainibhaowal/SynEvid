@@ -1,3 +1,10 @@
+## [0.8.9](https://github.com/sainibhaowal/SynEvid/compare/v0.8.8...v0.8.9) (2026-12-11)
+
+
+### Bug Fixes
+
+* use release-please-action v4.18.0 ([fd60a79](https://github.com/sainibhaowal/SynEvid/commit/fd60a7919dde49177ac6427ee28dce141ea6a0fd))
+
 ## [0.8.8](https://github.com/sainibhaowal/SynEvid/compare/v0.8.7...v0.8.8) (2026-12-11)
 
 
