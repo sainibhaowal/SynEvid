@@ -1,3 +1,10 @@
+## [0.8.5](https://github.com/sainibhaowal/SynEvid/compare/v0.8.4...v0.8.5) (2026-12-11)
+
+
+### Bug Fixes
+
+* use package name in release-please manifest ([177b197](https://github.com/sainibhaowal/SynEvid/commit/177b197fc80f9405106e059f70cf9eb423451216))
+
 ## [0.8.4](https://github.com/sainibhaowal/SynEvid/compare/v0.8.3...v0.8.4) (2026-12-11)
 
 
