@@ -1,5 +1,5 @@
 {
-  "release-type": "cargo",
+  "release-type": "cargo-workspace",
   "package-name": "synevid",
   "monorepo-tags": false,
   "pull-request-title-pattern": "chore${scope}: release ${version}",
