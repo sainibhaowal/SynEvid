@@ -1,9 +1,9 @@
 {
   "version": "0.7.0",
-  "release-type": "cargo-workspace",
+  "release-type": "cargo",
   "packages": {
     ".": {
-      "release-type": "cargo-workspace",
+      "release-type": "cargo",
       "version": "0.7.0",
       "package-name": "synevid",
       "changelog-path": "CHANGELOG.md",
