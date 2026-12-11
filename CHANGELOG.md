@@ -1,3 +1,10 @@
+## [0.8.7](https://github.com/sainibhaowal/SynEvid/compare/v0.8.6...v0.8.7) (2026-12-11)
+
+
+### Bug Fixes
+
+* add release-type input for v3 action ([bec46f9](https://github.com/sainibhaowal/SynEvid/commit/bec46f916203e54c27084e40ae7b6d4b7ee8ba33))
+
 ## [0.8.6](https://github.com/sainibhaowal/SynEvid/compare/v0.8.5...v0.8.6) (2026-12-11)
 
 
