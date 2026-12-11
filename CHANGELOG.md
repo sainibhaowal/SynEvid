@@ -1,3 +1,10 @@
+## [0.8.13](https://github.com/sainibhaowal/SynEvid/compare/v0.8.12...v0.8.13) (2026-12-11)
+
+
+### Bug Fixes
+
+* use simple version in release-please manifest ([232cc2c](https://github.com/sainibhaowal/SynEvid/commit/232cc2c42badea540b6f0bf6382fed70a781d197))
+
 ## [0.8.12](https://github.com/sainibhaowal/SynEvid/compare/v0.8.11...v0.8.12) (2026-12-11)
 
 
