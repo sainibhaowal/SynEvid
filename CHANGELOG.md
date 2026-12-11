@@ -1,3 +1,10 @@
+## [0.8.4](https://github.com/sainibhaowal/SynEvid/compare/v0.8.3...v0.8.4) (2026-12-11)
+
+
+### Bug Fixes
+
+* simplify release-please manifest format ([1c30ec5](https://github.com/sainibhaowal/SynEvid/commit/1c30ec50db6061f9aa5a19fcad2f9ec398a9fc90))
+
 ## [0.8.3](https://github.com/sainibhaowal/SynEvid/compare/v0.8.2...v0.8.3) (2026-12-11)
 
 
