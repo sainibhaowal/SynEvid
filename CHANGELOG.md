@@ -1,3 +1,10 @@
+## [0.8.10](https://github.com/sainibhaowal/SynEvid/compare/v0.8.9...v0.8.10) (2026-12-11)
+
+
+### Bug Fixes
+
+* simplify manifest to only packages format ([0294098](https://github.com/sainibhaowal/SynEvid/commit/02940987a577b0063b9e2f3d563a9f342b756e0a))
+
 ## [0.8.9](https://github.com/sainibhaowal/SynEvid/compare/v0.8.8...v0.8.9) (2026-12-11)
 
 
