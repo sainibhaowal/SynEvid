@@ -1,3 +1,10 @@
+## [0.8.12](https://github.com/sainibhaowal/SynEvid/compare/v0.8.11...v0.8.12) (2026-12-11)
+
+
+### Bug Fixes
+
+* add release-please manifest at root ([085b428](https://github.com/sainibhaowal/SynEvid/commit/085b428ed2471fa5fafe37a0d3e4c7751ae2f9a7))
+
 ## [0.8.11](https://github.com/sainibhaowal/SynEvid/compare/v0.8.10...v0.8.11) (2026-12-11)
 
 
