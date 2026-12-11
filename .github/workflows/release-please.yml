@@ -42,6 +42,55 @@ jobs:
           # Release Please updates CHANGELOG.md automatically
           echo "Changelog updated"
 
+      - name: Create version-specific changelog + lightweight index
+        if: ${{ steps.release_please.outputs.releases_created == 'true' }}
+        run: |
+          TAG="${{ steps.release_please.outputs.tag_name }}"   # e.g., v0.7.0
+          VER="${TAG#v}"                                      # 0.7.0
+          DATE=$(date +%Y-%m-%d)
+          
+          # 1. Extract FULL section from CHANGELOG.md (what Release Please wrote)
+          awk -v target="## $VER" '
+            $0 ~ "^" target { capture=1 }
+            capture { lines[NR]=$0 }
+            capture && /^## [0-9]+\.[0-9]+\.[0-9]+/ && $0 !~ "^" target { exit }
+            END { for (i in lines) print lines[i] }
+          ' CHANGELOG.md > "CHANGELOG/CHANGELOG-${TAG}.md"
+          
+          mkdir -p CHANGELOG
+          
+          # 2. Extract SUMMARY METRICS for lightweight index
+          FEAT_COUNT=$(grep -c "^- feat" "CHANGELOG/CHANGELOG-${TAG}.md" || echo 0)
+          FIX_COUNT=$(grep -c "^- fix" "CHANGELOG/CHANGELOG-${TAG}.md" || echo 0)
+          PERF_COUNT=$(grep -c "^- perf" "CHANGELOG/CHANGELOG-${TAG}.md" || echo 0)
+          DOC_COUNT=$(grep -c "^- docs" "CHANGELOG/CHANGELOG-${TAG}.md" || echo 0)
+          TOTAL_COMMITS=$((FEAT_COUNT + FIX_COUNT + PERF_COUNT + DOC_COUNT))
+          
+          # 3. Build lightweight index line for CHANGELOG.md
+          INDEX_LINE="| ${VER} | ${DATE} | ${TOTAL_COMMITS} | ${FEAT_COUNT} | ${FIX_COUNT} | ${PERF_COUNT} | 0 |"
+          
+          # 4. Rebuild CHANGELOG.md as lightweight index table
+          # Keep header + existing index lines (skip old full sections)
+          {
+            echo "# Changelog"
+            echo ""
+            echo "| Version | Date       | Commits | Features | Fixes | Perf | Docs |"
+            echo "|---------|------------|---------|----------|-------|------|------|"
+            echo "${INDEX_LINE}"
+            # Keep previous index lines only (lines starting with | and version pattern)
+            awk '/^\| [0-9]+\.[0-9]+\.[0-9]+ / { print }' CHANGELOG.md
+          } > CHANGELOG.md.new
+          
+          mv CHANGELOG.md.new CHANGELOG.md
+          
+          # 4. Commit both files
+          mkdir -p CHANGELOG
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add CHANGELOG.md "CHANGELOG/CHANGELOG-${TAG}.md"
+          git commit -m "chore: add ${TAG} changelog + update index"
+          git push
+
   release:
     name: Create GitHub Release
     needs: release-please
