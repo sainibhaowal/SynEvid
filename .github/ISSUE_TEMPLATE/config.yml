@@ -2,4 +2,16 @@ blank_issues_enabled: false
 contact_links:
   - name: Security Vulnerability Reporting
     url: https://github.com/sainibhaowal/SynEvid/security/advisories/new
-    about: Please report security vulnerabilities or invariant bypasses privately through GitHub Advisories or rav.singh039@gmail.com.
+    about: Report security vulnerabilities or invariant bypasses privately through GitHub Advisories or rav.singh039@gmail.com.
+  - name: Contributing Guide
+    url: https://github.com/sainibhaowal/SynEvid/blob/main/CONTRIBUTING.md
+    about: Guidelines for contributing to SynEvid — code style, testing, invariants.
+  - name: Discussions & Questions
+    url: https://github.com/sainibhaowal/SynEvid/discussions
+    about: Ask questions, propose ideas, get help from the community.
+  - name: Documentation
+    url: https://github.com/sainibhaowal/SynEvid/tree/main/docs
+    about: Architecture, requirements (FR/NFR), ADRs, API reference, and guides.
+  - name: Report Invariant Violation
+    url: https://github.com/sainibhaowal/SynEvid/issues/new?template=invariant_violation.md
+    about: Report determinism flaws, boundary leaks, or false-pass coverage issues.

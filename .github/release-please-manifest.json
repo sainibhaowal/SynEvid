@@ -1,9 +1,9 @@
 {
   "version": "0.7.0",
-  "release-type": "node",
+  "release-type": "cargo",
   "packages": {
     ".": {
-      "release-type": "node",
+      "release-type": "cargo",
       "version": "0.7.0",
       "package-name": "synevid",
       "changelog-path": "CHANGELOG.md",
