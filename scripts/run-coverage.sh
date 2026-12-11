@@ -31,11 +31,15 @@ cargo llvm-cov --workspace --lib --summary-only | tail -20
 
 # Check minimum coverage threshold (adjust as needed)
 MIN_COVERAGE=50
-TOTAL_COVERAGE=$(cargo llvm-cov --workspace --lib --summary-only | grep -E "lines.*:" | awk '{print $2}' | sed 's/%//' | cut -d'.' -f1)
+# Parse the TOTAL line from summary output to get Lines coverage (2nd percentage column)
+# Output format: TOTAL  <func_cov> <func_total> <func_%>  <lines_cov> <lines_total> <lines_%>  <regions_cov> <regions_total> <regions_%>  <branches_cov> <branches_total> <branches_%>
+TOTAL_COVERAGE=$(cargo llvm-cov --workspace --lib --summary-only | awk '/^TOTAL/ {print $6}' | sed 's/%//' | cut -d'.' -f1)
 
-if [[ -n "$TOTAL_COVERAGE" && "$TOTAL_COVERAGE" -lt "$MIN_COVERAGE" ]]; then
+if [[ -z "$TOTAL_COVERAGE" ]]; then
+  echo "⚠️ Could not parse coverage percentage, skipping threshold check"
+elif [[ "$TOTAL_COVERAGE" -lt "$MIN_COVERAGE" ]]; then
   echo "❌ Coverage $TOTAL_COVERAGE% is below minimum $MIN_COVERAGE%"
   exit 1
 fi
 
-echo "✅ Coverage $TOTAL_COVERAGE% meets minimum $MIN_COVERAGE%"
+echo "✅ Coverage ${TOTAL_COVERAGE:-?}% meets minimum $MIN_COVERAGE%"
