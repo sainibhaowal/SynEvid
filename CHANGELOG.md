@@ -1,3 +1,10 @@
+## [0.8.2](https://github.com/sainibhaowal/SynEvid/compare/v0.8.1...v0.8.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* use cargo release type with packages config for workspace ([bd96782](https://github.com/sainibhaowal/SynEvid/commit/bd96782d2ee4cec5de66a1cae137bb20ea55530e))
+
 ## [0.8.1](https://github.com/sainibhaowal/SynEvid/compare/v0.8.0...v0.8.1) (2026-12-11)
 
 
