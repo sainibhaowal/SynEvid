@@ -1,3 +1,10 @@
+## [0.8.6](https://github.com/sainibhaowal/SynEvid/compare/v0.8.5...v0.8.6) (2026-12-11)
+
+
+### Bug Fixes
+
+* pin release-please-action to v3 to avoid v4 bug ([8c31b52](https://github.com/sainibhaowal/SynEvid/commit/8c31b52691641b661ed564a6b9cc04643567b22d))
+
 ## [0.8.5](https://github.com/sainibhaowal/SynEvid/compare/v0.8.4...v0.8.5) (2026-12-11)
 
 
