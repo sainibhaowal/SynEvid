@@ -176,11 +176,43 @@ jobs:
       - name: Run doc tests
         run: cargo test --workspace --doc
 
+  build-release:
+    name: Build Release Binaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+      - name: Build release binaries
+        run: cargo build --release -p autopsy-cli -p synevid-ui
+      - name: Upload autopsy binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: autopsy-Linux
+          path: target/release/autopsy
+          retention-days: 1
+      - name: Upload synevid-ui binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: synevid-ui-Linux
+          path: target/release/synevid-ui
+          retention-days: 1
+
   node-test:
     name: Node.js Tests
     runs-on: ubuntu-latest
     timeout-minutes: 90
-    needs: rust-test
+    needs: build-release
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
