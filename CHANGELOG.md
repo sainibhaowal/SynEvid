@@ -1,3 +1,10 @@
+## [0.8.1](https://github.com/sainibhaowal/SynEvid/compare/v0.8.0...v0.8.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* use cargo-workspace release type for Release Please ([8ddfd8c](https://github.com/sainibhaowal/SynEvid/commit/8ddfd8c587ac92710a3e8c6b9f99a4bcc1f9dd54))
+
 # [0.8.0](https://github.com/sainibhaowal/SynEvid/compare/v0.7.0...v0.8.0) (2026-12-11)
 
 
