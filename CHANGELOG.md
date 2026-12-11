@@ -1,3 +1,10 @@
+## [0.8.11](https://github.com/sainibhaowal/SynEvid/compare/v0.8.10...v0.8.11) (2026-12-11)
+
+
+### Bug Fixes
+
+* remove manifest-file to avoid v4 bug ([32fdad2](https://github.com/sainibhaowal/SynEvid/commit/32fdad23e80b921b4240e1b7b686c1908e7d8330))
+
 ## [0.8.10](https://github.com/sainibhaowal/SynEvid/compare/v0.8.9...v0.8.10) (2026-12-11)
 
 
