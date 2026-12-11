@@ -29,8 +29,8 @@ serde = { version = "1.0", features = ["derive"] }
 # serde_with removed - using plain u64 for durations
 parking_lot = "0.12"
 figment = { version = "0.10", features = ["toml", "env"] }
-rusqlite = { version = "0.41", features = ["bundled"] }
-thiserror = "1.0"
+rusqlite = { version = "0.43", features = ["bundled"] }
+thiserror = "2.0"
 autopsy-cli = { path = "../autopsy-cli" }
 autopsy-domain = { path = "../autopsy-domain" }
 autopsy-diff = { path = "../autopsy-diff" }
