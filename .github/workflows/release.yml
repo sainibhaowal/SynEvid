@@ -1,0 +1,240 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to build for (e.g., v0.7.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  id-token: write  # Required for cosign keyless signing
+  attestations: write  # Required for provenance
+
+jobs:
+  build-linux:
+    name: Build Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build Linux binary
+        run: cargo build --release -p autopsy-cli
+
+      - name: Create Linux archive
+        run: |
+          mkdir -p dist
+          tar -czf dist/synevid-${{ github.event.inputs.tag }}-linux-x86_64.tar.gz -C target/release autopsy
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-artifacts
+          path: dist/synevid-${{ github.event.inputs.tag }}-linux-x86_64.tar.gz
+          retention-days: 30
+
+  build-windows:
+    name: Build Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build Windows binary
+        run: cargo build --release -p autopsy-cli
+
+      - name: Create Windows archive
+        run: |
+          mkdir dist
+          Compress-Archive -Path target/release/autopsy.exe -DestinationPath dist/synevid-${{ github.event.inputs.tag }}-windows-x86_64.zip
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-artifacts
+          path: dist/synevid-${{ github.event.inputs.tag }}-windows-x86_64.zip
+          retention-days: 30
+
+  build-macos:
+    name: Build macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build macOS binary
+        run: cargo build --release -p autopsy-cli
+
+      - name: Create macOS archive
+        run: |
+          mkdir dist
+          tar -czf dist/synevid-${{ github.event.inputs.tag }}-macos-x86_64.tar.gz -C target/release autopsy
+
+      - name: Upload macOS artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-artifacts
+          path: dist/synevid-${{ github.event.inputs.tag }}-macos-x86_64.tar.gz
+          retention-days: 30
+
+  publish-release:
+    name: Publish to GitHub Release
+    needs: [build-linux, build-windows, build-macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-artifacts
+          path: artifacts/linux
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-artifacts
+          path: artifacts/windows
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-artifacts
+          path: artifacts/macos
+
+      - name: Create dist directory
+        run: |
+          mkdir -p dist
+          cp artifacts/linux/* dist/ 2>/dev/null || true
+          cp artifacts/windows/* dist/ 2>/dev/null || true
+          cp artifacts/macos/* dist/ 2>/dev/null || true
+          ls -la dist/
+
+      - name: Generate SBOM
+        run: |
+          chmod +x scripts/generate-sbom.sh
+          bash scripts/generate-sbom.sh ${{ github.event.inputs.tag }} dist
+
+      - name: Generate Checksums
+        run: |
+          chmod +x scripts/generate-checksums.sh
+          bash scripts/generate-checksums.sh dist
+
+      - name: Sign Artifacts with cosign (keyless)
+        run: |
+          chmod +x scripts/sign-artifacts.sh
+          bash scripts/sign-artifacts.sh dist
+
+      - name: Generate SLSA Provenance
+        run: |
+          chmod +x scripts/generate-provenance.sh
+          bash scripts/generate-provenance.sh ${{ github.event.inputs.tag }} dist
+
+      - name: Upload all release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-${{ github.event.inputs.tag }}
+          path: dist/*
+          retention-days: 90
+
+      - name: Publish to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag }}
+          body_path: CHANGELOG.md
+          generate_release_notes: false
+          draft: false
+          prerelease: false
+          files: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*.sig
+            dist/SHA256SUMS.txt
+            dist/SHA512SUMS.txt
+            dist/*.sbom.json
+            dist/*.spdx.json
+            dist/provenance-*.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Generate and upload SBOM attestation
+        uses: actions/attest-build-provenance@v1
+        with:
+          subject-path: dist/*
+
+      - name: Update CHANGELOG.md with release entry
+        run: |
+          TAG="${{ github.event.inputs.tag }}"
+          DATE=$(date -u +"%Y-%m-%d")
+
+          if [ -f "CHANGELOG.md" ]; then
+            content=$(cat CHANGELOG.md)
+          else
+            content="# Changelog\n\nAll notable changes to this project will be documented in this file."
+          fi
+
+          if echo "$content" | grep -q "^## Unreleased"; then
+            new_content=$(echo "$content" | awk -v tag="$TAG" -v date="$DATE" '
+              /^## Unreleased/ { print; print ""; print "- **" tag "** (" date "): Release published"; print ""; print "[Full changelog](CHANGELOG/versions/" tag ".md)"; print ""; next }
+              { print }
+            ')
+          else
+            new_content=$(echo "$content" | awk -v tag="$TAG" -v date="$DATE" '
+              NR==1 { print; print ""; print "## Unreleased"; print ""; print "- **" tag "** (" date "): Release published"; print ""; print "[Full changelog](CHANGELOG/versions/" tag ".md)"; print ""; next }
+              { print }
+            ')
+          fi
+
+          echo "$new_content" > CHANGELOG.md
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add CHANGELOG.md
+          git commit -m "chore: add $TAG to changelog [skip ci]" || true
+          git push origin HEAD:main || true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  rollback:
+    name: Rollback Release (on failure)
+    if: failure()
+    needs: [build-linux, build-windows, build-macos, publish-release]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Rollback Release
+        run: |
+          TAG="${{ github.event.inputs.tag }}"
+          echo "Rolling back release: $TAG"
+          gh release delete "$TAG" --yes --cleanup-tag || true
+          git tag -d "$TAG" || true
+          git push origin --delete "$TAG" || true
+          git checkout HEAD~1 -- CHANGELOG.md || true
+          echo "Rollback complete for $TAG"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

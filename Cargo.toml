@@ -96,3 +96,5 @@ portpicker = "0.1"
 proptest = "1.4"
 jsonschema = "0.16"
 bincode = "1.3"
+# Force h2 >=0.4.16 to avoid RUSTSEC-2026-0258 (unbounded empty DATA frames in h2 0.3.x)
+h2 = "0.4"

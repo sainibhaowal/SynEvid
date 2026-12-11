@@ -1,5 +1,5 @@
 {
-  "release-type": "node",
+  "release-type": "cargo",
   "package-name": "synevid",
   "monorepo-tags": false,
   "pull-request-title-pattern": "chore${scope}: release ${version}",
@@ -23,19 +23,13 @@
   "draft": false,
   "include-component-in-tag": false,
   "include-v-in-tag": true,
-  "release-type": "node",
-  "extra-files": [
-    "Cargo.toml",
-    "package.json"
-  ],
-  "extra-files-packages": {
-    "Cargo.toml": "toml",
-    "package.json": "json"
-  },
   "versioning": "conventional-commits",
   "extra-files": [
     "Cargo.toml"
   ],
+  "extra-files-packages": {
+    "Cargo.toml": "toml"
+  },
   "version-file": "Cargo.toml",
   "version-file-packages": {
     "Cargo.toml": "toml"
