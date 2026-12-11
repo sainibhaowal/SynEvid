@@ -1,3 +1,10 @@
+## [0.8.3](https://github.com/sainibhaowal/SynEvid/compare/v0.8.2...v0.8.3) (2026-12-11)
+
+
+### Bug Fixes
+
+* align Cargo.toml version with manifest; simplify release-please config ([86014fe](https://github.com/sainibhaowal/SynEvid/commit/86014fe8d166a0b768bafaff099696b41f8f6947))
+
 ## [0.8.2](https://github.com/sainibhaowal/SynEvid/compare/v0.8.1...v0.8.2) (2026-12-11)
 
 
