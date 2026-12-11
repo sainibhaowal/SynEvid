@@ -1,3 +1,10 @@
+## [0.8.8](https://github.com/sainibhaowal/SynEvid/compare/v0.8.7...v0.8.8) (2026-12-11)
+
+
+### Bug Fixes
+
+* pin release-please-action to v4.0.0 ([b9a906a](https://github.com/sainibhaowal/SynEvid/commit/b9a906aaf4d2c667804080bed1c8f95860c13f19))
+
 ## [0.8.7](https://github.com/sainibhaowal/SynEvid/compare/v0.8.6...v0.8.7) (2026-12-11)
 
 
