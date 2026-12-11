@@ -30,6 +30,7 @@ jobs:
           config-file: .github/release-please-config.json
           manifest-file: .github/release-please-manifest.json
           token: ${{ secrets.GITHUB_TOKEN }}
+          release-type: cargo
 
       - name: Update Cargo.toml version
         if: ${{ steps.release_please.outputs.releases_created == 'true' }}
