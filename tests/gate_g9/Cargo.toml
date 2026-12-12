@@ -4,7 +4,11 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
-[dev-dependencies]
+[lib]
+name = "gate_g9"
+path = "src/lib.rs"
+
+[dependencies]
 anyhow = { workspace = true }
 tempfile = { workspace = true }
 portpicker = { workspace = true }
@@ -15,4 +19,6 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 blake3 = { workspace = true }
 autopsy-envelope = { workspace = true }
+
+[dev-dependencies]
 pretty_assertions = "1.0"
