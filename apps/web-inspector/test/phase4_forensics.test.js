@@ -34,10 +34,7 @@ test('FR-P4-002: Sub-50ms In-Flight Edit Simulation & Cryptographic BLAKE3 Recei
   assert.ok(content.includes('damaged_callers'), 'Must compute damaged callers');
   assert.ok(content.includes('/api/v1/simulate/edit'), 'Daemon must expose the canonical simulator route');
 });
-
-// TODO: Implement phase4_ai_cache_efficiency.rs benchmark test
-// Skipped: benchmark file tests/tests/phase4_ai_cache_efficiency.rs does not exist yet
-
+ 
 test('FR-P4-004: Expanded MCP Tool Surface (21 Tools including 4 Phase 4 Tools)', () => {
   const mcpServerPath = path.join(REPO_ROOT, 'apps/mcp-server/src/server.ts');
   assert.ok(fs.existsSync(mcpServerPath), 'mcp-server server.ts must exist');
