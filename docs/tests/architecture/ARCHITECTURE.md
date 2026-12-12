@@ -307,7 +307,7 @@ pub fn verify_receipt(envelope: &EvidenceEnvelope) -> Result<()> {
 
 ### 100-Run Verification
 ```bash
-./scripts/verify-determinism.sh
+./scripts/verify/verify-determinism.sh
 # Runs:
 # 1. autopsy-repo: test_compute_snapshot_id_golden_100_runs
 # 2. autopsy-tests: test_e2e_snapshot_id_100_runs_determinism
@@ -320,7 +320,7 @@ pub fn verify_receipt(envelope: &EvidenceEnvelope) -> Result<()> {
 
 ### Zero LLM in Core
 - No `openai`, `anthropic`, `llm` dependencies in `crates/*`
-- Verified by `scripts/verify-arch-boundaries.sh`
+- Verified by `scripts/verify/verify-arch-boundaries.sh`
 
 ### Zero Network I/O
 - No `reqwest`, `hyper`, `tokio-net` in core crates

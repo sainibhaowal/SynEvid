@@ -28,7 +28,7 @@
 <!-- What tests were added or executed to verify this change? -->
 
 - [ ] **`make check` passed locally:** (cargo fmt, clippy, unit/integration tests, doc tests)
-- [ ] **100-run golden determinism verified:** (`./scripts/verify-determinism.sh`)
-- [ ] **Architectural boundaries verified:** (`./scripts/verify-arch-boundaries.sh`)
+- [ ] **100-run golden determinism verified:** (`./scripts/verify/verify-determinism.sh`)
+- [ ] **Architectural boundaries verified:** (`./scripts/verify/verify-arch-boundaries.sh`)
 - [ ] **Negative test cases included:** (invalid inputs, malformed configs, edge cases)
 - [ ] **Traceability & Documentation updated:** ([`docs/requirements/TRACEABILITY.md`](docs/requirements/TRACEABILITY.md), [`CHANGELOG.md`](CHANGELOG.md))

@@ -51,7 +51,7 @@ $$\text{Baseline } A \longrightarrow \text{Impact Assessment} \longrightarrow \t
 
 - **Before public-contract or architecture-sensitive edits:** Assess impact and downstream dependents.
 - **After code edits:** Execute verification suite (`cargo test`, `make check`).
-- **On FAIL finding:** Follow the exact failure paths emitted in [`Evidence`](file:///home/ravi/Projects/SynEvid/crates/autopsy-domain/src/lib.rs#L200) to locate the root cause, repair it, and re-verify until green.
+- **On FAIL finding:** Follow the exact failure paths emitted in [`Evidence`](crates/autopsy-domain/src/lib.rs#L200) to locate the root cause, repair it, and re-verify until green.
 - **Do not block on unsupported semantics:** Unless the strict CI policy explicitly demands full verification.
 
 ---
@@ -76,8 +76,8 @@ Violations of these prohibitions fail architecture review immediately:
 Every coding session or agent task must follow this exact loop:
 
 ### Step 1: Inspect Requirements & Traceability
-- Check affected requirements in [`docs/requirements/TRACEABILITY.md`](file:///home/ravi/Projects/SynEvid/docs/requirements/TRACEABILITY.md).
-- Review relevant Architecture Decision Records in [`docs/adr/`](file:///home/ravi/Projects/SynEvid/docs/adr/).
+- Check affected requirements in [`docs/requirements/TRACEABILITY.md`](docs/requirements/TRACEABILITY.md).
+- Review relevant Architecture Decision Records in [`docs/adr/`](docs/adr/).
 - Inspect existing patterns and test fixtures before writing code.
 
 ### Step 2: Implement Smallest Coherent Changes
@@ -88,7 +88,7 @@ Every coding session or agent task must follow this exact loop:
 ### Step 3: Implement Real Tests (100% Verification Coverage)
 - **Zero Untested Changes:** Every feature, fix, or module MUST have accompanying tests.
 - **Unit Tests:** Place in `#[cfg(test)] mod tests` within the crate.
-- **End-to-End Tests:** Place in [`tests/tests/`](file:///home/ravi/Projects/SynEvid/tests/tests/) using [`autopsy-tests::TestSandbox`](file:///home/ravi/Projects/SynEvid/tests/src/lib.rs).
+- **End-to-End Tests:** Place in the appropriate suite crate under `tests/` (`tests/integration`, `tests/chaos`, `tests/stress`, `tests/soap`, `tests/security`, `tests/cli-e2e`, `tests/schema_validation`, `tests/unit`).
 - **Test Categories Required:**
   - Real read/scan tests on realistic multi-file repository hierarchies.
   - Language adapter conformance test suite (`autopsy_adapter_api::conformance::verify_adapter_conformance`).
@@ -136,14 +136,14 @@ All hooks must pass with exit code 0. Never use `--no-verify`.
 
 ### Step 5: Production-Grade Evidence Documentation
 Before any commit:
-- Create or update an evidence document in [`docs/evidence/`](file:///home/ravi/Projects/SynEvid/docs/evidence/) detailing:
+- Create or update an evidence document in [`docs/evidence/`](docs/evidence/) detailing:
   - What was changed and why.
   - How the solution works technically.
   - Exact command execution output and test telemetry.
-- Evidence dossiers are numbered `01`–`40` (one record per phase, pillar, agent tier, or lifecycle closure). The canonical verification checklist is [`33-verification-procedures.md`](file:///home/ravi/Projects/SynEvid/docs/evidence/33-verification-procedures.md); the agent-experience, install-lifecycle, and P0 release/plugin/forensic-trajectory records are [`35-tier1-agent-experience.md`](file:///home/ravi/Projects/SynEvid/docs/evidence/35-tier1-agent-experience.md), [`36-tier2-agent-quality.md`](file:///home/ravi/Projects/SynEvid/docs/evidence/36-tier2-agent-quality.md), [`37-tier3-polish.md`](file:///home/ravi/Projects/SynEvid/docs/evidence/37-tier3-polish.md), [`38-agent-gate-closure.md`](file:///home/ravi/Projects/SynEvid/docs/evidence/38-agent-gate-closure.md), [`39-install-update-lifecycle.md`](file:///home/ravi/Projects/SynEvid/docs/evidence/39-install-update-lifecycle.md), and [`40-p0-release-plugin-and-forensic-trajectory.md`](file:///home/ravi/Projects/SynEvid/docs/evidence/40-p0-release-plugin-and-forensic-trajectory.md).
-- Update [`docs/requirements/TRACEABILITY.md`](file:///home/ravi/Projects/SynEvid/docs/requirements/TRACEABILITY.md) when functional requirements are addressed.
-- Update [`CHANGELOG.md`](file:///home/ravi/Projects/SynEvid/CHANGELOG.md).
-- Keep [`MANIFEST.txt`](file:///home/ravi/Projects/SynEvid/MANIFEST.txt) synchronized with `git ls-files`.
+- Evidence dossiers live under `docs/evidence/` organized by pillar (`core/`, `agents/`, `security/`, `git/`, `benchmarks/`, `verification/`, `release/`, `ui/`) with numbered records; the canonical index is [`docs/evidence/README.md`](docs/evidence/README.md). The canonical verification checklist is [`033-verification-procedures.md`](docs/evidence/verification/033-verification-procedures.md); the agent-experience records are [`035-tier1-agent-experience.md`](docs/evidence/agents/035-tier1-agent-experience.md), [`036-tier2-agent-quality.md`](docs/evidence/agents/036-tier2-agent-quality.md), [`037-tier3-polish.md`](docs/evidence/agents/037-tier3-polish.md), [`038-agent-gate-closure.md`](docs/evidence/agents/038-agent-gate-closure.md); the install-lifecycle and P0 release/plugin/forensic-trajectory records are [`039-install-update-lifecycle.md`](docs/evidence/release/039-install-update-lifecycle.md) and [`040-p0-release-plugin-and-forensic-trajectory.md`](docs/evidence/release/040-p0-release-plugin-and-forensic-trajectory.md).
+- Update [`docs/requirements/TRACEABILITY.md`](docs/requirements/TRACEABILITY.md) when functional requirements are addressed.
+- Update [`CHANGELOG.md`](CHANGELOG.md).
+- Keep [`MANIFEST.txt`](MANIFEST.txt) synchronized with `git ls-files`.
 
 ---
 

@@ -242,7 +242,7 @@ vim.lsp.start({
 - [`agents/recipes/pinned-evidence.md`](../../agents/recipes/pinned-evidence.md) — pin one immutable snapshot for a whole session.
 - [`agents/recipes/pr-gate.md`](../../agents/recipes/pr-gate.md) — wire the PR forensic gate into CI.
 - [`agents/recipes/multi-repo.md`](../../agents/recipes/multi-repo.md) — workspace registration and cross-repo queries.
-- [`agents/skills/synevid-forensics.md`](../../agents/skills/synevid-forensics.md) — the host-agnostic skill file installed by `scripts/setup-agent-hosts.py`.
+- [`agents/skills/synevid-forensics.md`](../../agents/skills/synevid-forensics.md) — the host-agnostic skill file installed by `scripts/install/setup-agent-hosts.py`.
 - [`agents/hooks/autopsy-session.sh`](../../agents/hooks/autopsy-session.sh) — opt-in pre-commit session-receipt hook; [`agents/hooks/safe-edit.sh`](../../agents/hooks/safe-edit.sh) — advisory fail-open pre-edit blast-radius prompt; [`agents/hooks/autopsy-task-complete.sh`](../../agents/hooks/autopsy-task-complete.sh) — end-of-task forensic trajectory hook that persists `.autopsy/runs/latest.{json,md}` on every agent task completion.
 - [`apps/vscode-extension/`](../../apps/vscode-extension/) — VS Code / Cursor / Windsurf IDE plugin with inline Blast Radius CodeLens, Hover, Status Bar, and Task Forensic Trajectory sidebar.
 - [`action.yml`](../../action.yml) — Composite GitHub Action for zero-boilerplate PR verification.

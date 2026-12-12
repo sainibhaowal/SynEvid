@@ -8,4 +8,4 @@ Explore the official documentation in [`docs/`](docs/README.md):
 - [**Security Architecture & Threat Model**](docs/security/THREAT_MODEL.md)
 - [**Requirements Traceability Matrix**](docs/requirements/TRACEABILITY.md)
 - [**Architectural Decision Records (ADRs)**](docs/adr/)
-- [**Production Evidence Dossiers (01–38)**](docs/evidence/)
+- [**Production Evidence Dossiers**](docs/evidence/)

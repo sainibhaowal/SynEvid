@@ -38,16 +38,16 @@ This skill encodes the mandatory standards, non-negotiable boundaries, and verif
 ## 2. Language Adapter Implementation & Conformance Standards (Phase 2)
 
 Each language adapter (TypeScript/JavaScript, Python, Go, Rust) must satisfy the following invariants:
-1. **Trait Conformance:** Must implement [`LanguageAdapter`](file:///home/ravi/Projects/SynEvid/crates/autopsy-adapter-api/src/lib.rs) and pass the reusable test suite [`verify_adapter_conformance`](file:///home/ravi/Projects/SynEvid/crates/autopsy-adapter-api/src/conformance.rs).
+1. **Trait Conformance:** Must implement [`LanguageAdapter`](crates/autopsy-adapter-api/src/lib.rs) and pass the reusable test suite [`verify_adapter_conformance`](crates/autopsy-adapter-api/src/conformance.rs).
 2. **Grammar & Tree-Sitter Bootstrap:** Use tree-sitter 0.24+ with official language grammar parsers (e.g. `tree-sitter-typescript` for `.ts` and `.tsx`).
 3. **Resilient Symbol Identifiers (FR-005, ADR-0009):** `SymbolId` must be derived from canonical namespace hierarchy, file path, and symbol kind—**never from transient line numbers**. Line shifts and comment additions must produce identical `SymbolId`s.
 4. **Identity / Shape Split (ADR-0009, FR-007/FR-009/FR-010):** Identities MUST NOT embed signature hashes or any shape material. Shape lives in `Symbol.normalized_signature` and `Contract.inputs/output`, compared explicitly by diff/compat engines. A signature edit must surface as `SignatureModified` + breaking contract delta, never delete+create. Overload collisions receive deterministic `:overload:N` suffixes ordered by signature bytes. All identity construction goes through `autopsy-symbols`.
 5. **Call-Edge Honesty Tiers (FR-008):** `Calls` targets resolve in tiers — same-file binding, `this.`-method, `new` class, import-resolved (exactly one same-named symbol in the resolved target module via the global index), typed receivers (declared field/parameter/local class types). Ambiguous or untyped callees keep name-level `symbol::{name}` targets with `Partial` coverage and explicit provenance. Never invent cross-file bindings.
-6. **Canonical Path & Specifier Resolution:** Use [`TypeScriptCompilerBridge`](file:///home/ravi/Projects/SynEvid/crates/autopsy-adapter-typescript/src/lib.rs) for canonicalizing relative imports (`./foo`, `../bar`, `.ts`/`.tsx`/index resolution) and package specifiers.
+6. **Canonical Path & Specifier Resolution:** Use [`TypeScriptCompilerBridge`](crates/autopsy-adapter-typescript/src/lib.rs) for canonicalizing relative imports (`./foo`, `../bar`, `.ts`/`.tsx`/index resolution) and package specifiers.
 7. **Honest Semantic Coverage (FR-014, FR-030):**
-   - Unresolved dynamic constructs (`eval`, dynamic `import(...)`) MUST emit [`CoverageState::Unknown`](file:///home/ravi/Projects/SynEvid/crates/autopsy-domain/src/lib.rs).
-   - Metaprogramming constructs (`Reflect.*`, `Proxy`, generated files) MUST emit [`CoverageState::Partial`](file:///home/ravi/Projects/SynEvid/crates/autopsy-domain/src/lib.rs).
-   - Fully resolved AST entities emit [`CoverageState::Verified`](file:///home/ravi/Projects/SynEvid/crates/autopsy-domain/src/lib.rs).
+   - Unresolved dynamic constructs (`eval`, dynamic `import(...)`) MUST emit [`CoverageState::Unknown`](crates/autopsy-domain/src/lib.rs).
+   - Metaprogramming constructs (`Reflect.*`, `Proxy`, generated files) MUST emit [`CoverageState::Partial`](crates/autopsy-domain/src/lib.rs).
+   - Fully resolved AST entities emit [`CoverageState::Verified`](crates/autopsy-domain/src/lib.rs).
    - **Hard invariant:** Never convert `Unknown` or `Partial` into `Verified` or `Pass`.
 
 ---
@@ -113,8 +113,8 @@ make check
 ## 5. Architecture, Traceability & Evidence Records
 
 When implementing features:
-1. Identify affected requirements in [`docs/requirements/TRACEABILITY.md`](file:///home/ravi/Projects/SynEvid/docs/requirements/TRACEABILITY.md).
-2. Follow established Architecture Decision Records in [`docs/adr/`](file:///home/ravi/Projects/SynEvid/docs/adr/).
-3. Add end-to-end integration tests in [`tests/tests/`](file:///home/ravi/Projects/SynEvid/tests/tests/) using `autopsy-tests::TestSandbox`.
-4. Document all changes and verification evidence in [`docs/evidence/`](file:///home/ravi/Projects/SynEvid/docs/evidence/) — dossiers are numbered `01`–`40` (one per phase, pillar, agent tier, or lifecycle closure). Start with the verification checklist [`33-verification-procedures.md`](file:///home/ravi/Projects/SynEvid/docs/evidence/33-verification-procedures.md); the agent-experience, install-lifecycle, and P0 release/plugin/forensic-trajectory records are [`35-tier1-agent-experience.md`](file:///home/ravi/Projects/SynEvid/docs/evidence/35-tier1-agent-experience.md), [`36-tier2-agent-quality.md`](file:///home/ravi/Projects/SynEvid/docs/evidence/36-tier2-agent-quality.md), [`37-tier3-polish.md`](file:///home/ravi/Projects/SynEvid/docs/evidence/37-tier3-polish.md), [`38-agent-gate-closure.md`](file:///home/ravi/Projects/SynEvid/docs/evidence/38-agent-gate-closure.md), [`39-install-update-lifecycle.md`](file:///home/ravi/Projects/SynEvid/docs/evidence/39-install-update-lifecycle.md), and [`40-p0-release-plugin-and-forensic-trajectory.md`](file:///home/ravi/Projects/SynEvid/docs/evidence/40-p0-release-plugin-and-forensic-trajectory.md).
-5. Update [`CHANGELOG.md`](file:///home/ravi/Projects/SynEvid/CHANGELOG.md) and [`MANIFEST.txt`](file:///home/ravi/Projects/SynEvid/MANIFEST.txt).
+1. Identify affected requirements in [`docs/requirements/TRACEABILITY.md`](docs/requirements/TRACEABILITY.md).
+2. Follow established Architecture Decision Records in [`docs/adr/`](docs/adr/).
+3. Add end-to-end integration tests in [`tests/tests/`](tests/tests/) using `autopsy-tests::TestSandbox`.
+4. Document all changes and verification evidence in [`docs/evidence/`](docs/evidence/) — dossiers are numbered `01`–`40` (one per phase, pillar, agent tier, or lifecycle closure). Start with the verification checklist [`33-verification-procedures.md`](docs/evidence/33-verification-procedures.md); the agent-experience, install-lifecycle, and P0 release/plugin/forensic-trajectory records are [`35-tier1-agent-experience.md`](docs/evidence/35-tier1-agent-experience.md), [`36-tier2-agent-quality.md`](docs/evidence/36-tier2-agent-quality.md), [`37-tier3-polish.md`](docs/evidence/37-tier3-polish.md), [`38-agent-gate-closure.md`](docs/evidence/38-agent-gate-closure.md), [`39-install-update-lifecycle.md`](docs/evidence/39-install-update-lifecycle.md), and [`40-p0-release-plugin-and-forensic-trajectory.md`](docs/evidence/40-p0-release-plugin-and-forensic-trajectory.md).
+5. Update [`CHANGELOG.md`](CHANGELOG.md) and [`MANIFEST.txt`](MANIFEST.txt).

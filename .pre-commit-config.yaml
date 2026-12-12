@@ -76,7 +76,7 @@ repos:
     hooks:
       - id: npm-typecheck-web
         name: npm typecheck (web)
-        entry: npm run typecheck
+        entry: npm --prefix apps/web run typecheck
         language: system
         files: ^apps/web/.*\.ts$
         pass_filenames: false
@@ -84,7 +84,7 @@ repos:
 
       - id: npm-lint-web
         name: npm lint (web)
-        entry: npm run lint
+        entry: npm --prefix apps/web run lint
         language: system
         files: ^apps/web/.*\.ts$
         pass_filenames: false
@@ -92,7 +92,7 @@ repos:
 
       - id: npm-typecheck-mcp
         name: npm typecheck (mcp)
-        entry: npm run typecheck
+        entry: npm --prefix apps/mcp-server run typecheck
         language: system
         files: ^apps/mcp-server/.*\.ts$
         pass_filenames: false
@@ -100,7 +100,7 @@ repos:
 
       - id: npm-lint-mcp
         name: npm lint (mcp)
-        entry: npm run lint
+        entry: npm --prefix apps/mcp-server run lint
         language: system
         files: ^apps/mcp-server/.*\.ts$
         pass_filenames: false
@@ -108,7 +108,7 @@ repos:
 
       - id: npm-typecheck-vscode
         name: npm typecheck (vscode)
-        entry: npm run typecheck
+        entry: npx tsc --noEmit -p apps/vscode-extension
         language: system
         files: ^apps/vscode-extension/.*\.ts$
         pass_filenames: false
@@ -116,7 +116,7 @@ repos:
 
       - id: npm-lint-vscode
         name: npm lint (vscode)
-        entry: npm run lint
+        entry: npm --prefix apps/vscode-extension run lint
         language: system
         files: ^apps/vscode-extension/.*\.ts$
         pass_filenames: false

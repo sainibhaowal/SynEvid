@@ -212,7 +212,7 @@ SYNEVID_TEST_REPO=../../tests/fixtures/repos/minimal npm run test:smoke
 cargo test -p schema_validation --lib -- --nocapture
 
 # Python validation
-python3 scripts/validate-schemas.py
+python3 scripts/verify/validate-schemas.py
 
 # Manual schema check
 python3 -m json.tool tests/fixtures/golden/schemas/evidence-envelope.schema.json > /dev/null && echo "OK"
@@ -235,7 +235,7 @@ genhtml lcov.info -o coverage-report
 # Windows: start coverage-report/index.html
 
 # Check thresholds
-python3 scripts/check-coverage.py lcov.info 95 90
+python3 scripts/coverage/check-coverage.py lcov.info 95 90
 ```
 
 ---
@@ -244,7 +244,7 @@ python3 scripts/check-coverage.py lcov.info 95 90
 
 ```bash
 # 100-run snapshot determinism
-./scripts/verify-determinism.sh
+./scripts/verify/verify-determinism.sh
 
 # Or manually
 cargo test -p autopsy-repo -- test_compute_snapshot_id_golden_100_runs -- --nocapture
@@ -257,7 +257,7 @@ SYNEVID_FULL_HISTORY_DETERMINISM=1 cargo test -p autopsy-cli --test step44_cli_e
 ## Architecture Boundary Verification
 
 ```bash
-./scripts/verify-arch-boundaries.sh
+./scripts/verify/verify-arch-boundaries.sh
 ```
 
 Checks:
@@ -271,7 +271,7 @@ Checks:
 ## Schema Validation
 
 ```bash
-python3 scripts/validate-schemas.py
+python3 scripts/verify/validate-schemas.py
 python3 -c 'import tomllib, yaml, json; tomllib.load(open("autopsy.toml","rb")); yaml.safe_load(open(".autopsy/invariants.yml")); json.load(open(".autopsy/baseline.json")); print("All engine configuration files validated.")'
 ```
 
@@ -280,7 +280,7 @@ python3 -c 'import tomllib, yaml, json; tomllib.load(open("autopsy.toml","rb"));
 ## Cross-Platform Verification
 
 ```bash
-./scripts/verify-cross-platform.sh
+./scripts/verify/verify-cross-platform.sh
 ```
 
 Verifies:

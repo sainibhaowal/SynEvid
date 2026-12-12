@@ -20,7 +20,7 @@ Depending on your role and interest, follow the designated reading path below:
 docs/architecture/OVERVIEW.md  docs/requirements/TRACEABILITY.md  docs/security/THREAT_MODEL.md  docs/evidence/01..40
         |                       |               |                       |
         v                       v               v                       v
-   ADR-0001..0009         schemas/*.json   scripts/verify-arch-*.sh  docs/benchmark/PROTOCOL.md
+   ADR-0001..0009         schemas/*.json   scripts/verify/verify-arch-*.sh  docs/benchmark/PROTOCOL.md
 ```
 
 ### Path A: System Architecture & Design
@@ -43,7 +43,7 @@ docs/architecture/OVERVIEW.md  docs/requirements/TRACEABILITY.md  docs/security/
 
 ### Path C: Security, Sandboxing & Invariants
 1. [**Threat Model & Sandbox Defense**](security/THREAT_MODEL.md): Analysis of hostile repositories, path traversal containment, and untrusted AST attacks.
-2. [**Hardware & Architectural Boundaries**](../scripts/verify-arch-boundaries.sh): Script enforcing zero LLM, zero network sockets, and zero subprocess execution.
+2. [**Hardware & Architectural Boundaries**](../scripts/verify/verify-arch-boundaries.sh): Script enforcing zero LLM, zero network sockets, and zero subprocess execution.
 
 ### Path D: Empirical Benchmarks & Production Evidence
 1. [**Benchmark Protocol**](benchmark/PROTOCOL.md): Pre-registered evaluation methodology across 50 refactoring tasks and 5 TypeScript target repositories.
@@ -89,13 +89,13 @@ cargo --version
 ### Step 2: Run Automated Architectural Invariant Verification
 Verifies that no core crate contains LLM dependencies, network sockets, or subprocess calls:
 ```bash
-./scripts/verify-arch-boundaries.sh
+./scripts/verify/verify-arch-boundaries.sh
 ```
 
 ### Step 3: Run 100-Run BLAKE3 Determinism Test
 Verifies that 100 consecutive full snapshot calculations produce byte-identical BLAKE3 hashes:
 ```bash
-./scripts/verify-determinism.sh
+./scripts/verify/verify-determinism.sh
 ```
 
 ### Step 4: Run the Complete Test Suite (924 workspace tests)

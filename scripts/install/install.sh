@@ -178,7 +178,7 @@ install_extras_from_dir() {
       break
     fi
   done
-  for cand in "$src/setup-agent-hosts.py" "$src/scripts/setup-agent-hosts.py"; do
+  for cand in "$src/setup-agent-hosts.py" "$src/scripts/setup-agent-hosts.py" "$src/scripts/install/setup-agent-hosts.py"; do
     if [ -f "$cand" ]; then
       cp "$cand" "$SHARE_DIR/setup-agent-hosts.py"
       chmod +x "$SHARE_DIR/setup-agent-hosts.py" 2>/dev/null || true
@@ -537,7 +537,7 @@ main() {
 
   case "$target" in
     windows-*)
-      log "PATH: on Windows use scripts/install.ps1 for automatic User PATH, or add \"$BIN_DIR\" to PATH"
+      log "PATH: on Windows use scripts/install/install.ps1 for automatic User PATH, or add \"$BIN_DIR\" to PATH"
       ;;
     *)
       if [ "${SYNEVID_NO_PATH:-0}" = "1" ]; then

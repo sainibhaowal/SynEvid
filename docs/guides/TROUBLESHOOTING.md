@@ -254,9 +254,6 @@ curl -v http://127.0.0.1:3333/api/v1/health
 # Check IPv6
 curl -v http://[::1]:3333/api/v1/health
 
-# Check Docker
-docker ps | grep autopsy
-docker logs <container_id>
 ```
 
 ### WebSocket Issues

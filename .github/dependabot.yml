@@ -94,6 +94,20 @@ updates:
     commit-message:
       prefix: "chore(web-inspector)"
 
+  - package-ecosystem: "npm"
+    directory: "apps/vscode-extension"
+    schedule:
+      interval: "weekly"
+      day: "tuesday"
+      time: "04:00"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "npm"
+      - "vscode-extension"
+    commit-message:
+      prefix: "chore(vscode)"
+
   # GitHub Actions
   - package-ecosystem: "github-actions"
     directory: "/"

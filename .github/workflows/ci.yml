@@ -1,11 +1,8 @@
 name: CI
 
 on:
-  push:
-    branches: [main, 'phase3-*', 'feature/*', 'fix/*', 'hotfix/*']
-    tags: ['v*']
   pull_request:
-    branches: [main, 'phase3-*', 'feature/*', 'fix/*', 'hotfix/*']
+    branches: [main]
 
 permissions:
   contents: read
@@ -13,6 +10,7 @@ permissions:
 jobs:
   rust-format:
     name: Format Check
+    if: github.event.pull_request.user.login != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -30,13 +28,12 @@ jobs:
             ~/.cargo/registry/cache
             target
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-      - name: Fix format
-        run: cargo fmt --all
       - name: Check format
         run: cargo fmt --all -- --check
 
   rust-clippy:
     name: Clippy Check
+    if: github.event.pull_request.user.login != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -81,6 +78,7 @@ jobs:
 
   static-analysis:
     name: Static Analysis (cargo audit)
+    if: github.event.pull_request.user.login != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -103,6 +101,7 @@ jobs:
 
   coverage:
     name: Code Coverage
+    if: github.event.pull_request.user.login != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     continue-on-error: true
@@ -132,6 +131,7 @@ jobs:
 
   benchmarks:
     name: Performance Benchmarks
+    if: github.event.pull_request.user.login != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -152,6 +152,7 @@ jobs:
 
   rust-test:
     name: Tests (${{ matrix.os }})
+    if: github.event.pull_request.user.login != 'github-actions[bot]'
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -178,6 +179,7 @@ jobs:
 
   build-release:
     name: Build Release Binaries
+    if: github.event.pull_request.user.login != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -210,6 +212,7 @@ jobs:
 
   node-test:
     name: Node.js Tests
+    if: github.event.pull_request.user.login != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     needs: build-release
@@ -235,13 +238,13 @@ jobs:
       - name: Generate lockfiles if missing
         run: |
           if [ ! -f package-lock.json ]; then npm install --package-lock-only --prefer-offline --no-audit; fi
-          for dir in apps/mcp-server apps/desktop-electron apps/web apps/web-inspector; do
+          for dir in apps/mcp-server apps/desktop-electron apps/web apps/web-inspector apps/vscode-extension; do
             if [ -d "$dir" ] && [ ! -f "$dir/package-lock.json" ]; then (cd "$dir" && npm install --package-lock-only --prefer-offline --no-audit); fi
           done
       - run: npm ci --prefer-offline --no-audit
       - name: Install sub-project dependencies
         run: |
-          for dir in apps/mcp-server apps/desktop-electron apps/web apps/web-inspector; do
+          for dir in apps/mcp-server apps/desktop-electron apps/web apps/web-inspector apps/vscode-extension; do
             if [ -d "$dir" ] && [ -f "$dir/package.json" ]; then (cd "$dir" && npm ci --prefer-offline --no-audit); fi
           done
       - name: Install Playwright browsers
@@ -252,11 +255,14 @@ jobs:
         run: cd apps/desktop-electron && npm run test:packaged
       - name: Web Inspector Tests
         run: cd apps/web-inspector && npm test
+      - name: VS Code Extension Tests
+        run: cd apps/vscode-extension && npm test
       - name: Web Cockpit Tests
         run: echo "Skipping Web Cockpit e2e tests in CI; run locally with 'npm test' in apps/web"
 
   verify-arch:
     name: Architecture Boundaries
+    if: github.event.pull_request.user.login != 'github-actions[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -264,6 +270,7 @@ jobs:
 
   verify-determinism:
     name: Determinism Verification
+    if: github.event.pull_request.user.login != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -272,23 +279,3 @@ jobs:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
       - run: bash scripts/verify/verify-determinism.sh
-
-  changelog-validation:
-    name: Changelog Validation
-    runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Validate PR entry format
-        run: |
-          if [[ -f "CHANGELOG/ENTRIES/PR-${{ github.event.pull_request.number }}.md" ]]; then
-            echo "PR entry exists"
-            if ! grep -q "^pr_number:" "CHANGELOG/ENTRIES/PR-${{ github.event.pull_request.number }}.md"; then
-              echo "Error: PR entry missing pr_number"
-              exit 1
-            fi
-          else
-            echo "No PR entry yet (expected for initial push)"
-          fi

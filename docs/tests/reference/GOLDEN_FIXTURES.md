@@ -125,7 +125,7 @@ JSON Schema definitions for envelope and receipt validation.
 cargo test -p schema_validation --lib -- --nocapture
 
 # Or manually
-python3 scripts/validate-schemas.py
+python3 scripts/verify/validate-schemas.py
 ```
 
 ### Evidence Envelope Schema Requirements
@@ -204,7 +204,7 @@ cargo test -p schema_validation --lib -- --nocapture
 cargo test -p schema_validation --lib test_evidence_envelope_schema -- --nocapture
 
 # Python validation script
-python3 scripts/validate-schemas.py
+python3 scripts/verify/validate-schemas.py
 ```
 
 ---

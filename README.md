@@ -70,8 +70,8 @@ flowchart TD
         WEB["apps/web-inspector<br/>(Forensic Graph Visualizer)"]
         LSP["apps/synevid-lsp<br/>(IDE Impact Hovers, Tier 3.2)"]
         VSC["apps/vscode-extension<br/>(VS Code / Cursor / Windsurf Plugin)"]
-        ACT["action.yml<br/>(Composite GitHub Action Plugin)"]
-        PRG["GitHub Actions PR Gate<br/>(autopsy-pr-gate.yml)"]
+        ACT["action.yml<br/>(Composite GitHub Action)"]
+        PRG["ci.yml<br/>(PR Verification Gate)"]
     end
 
     subgraph Tier2["2. Diagnostics, Telemetry & Storage Tier"]
@@ -281,13 +281,16 @@ autopsy session report --format json                     # task-completion foren
 
 ## 5. Monorepo Crate Substrate
 
-The Synevid engine is organized into 28 modular Rust crates with strict compiler-enforced boundary isolation:
+The Synevid engine is organized into 33 modular Rust crates with strict compiler-enforced boundary isolation:
 
 ```
 SynEvid/
 ├── crates/
 │   ├── [Integration & CLI]
-│   │   └── autopsy-cli/                # Deterministic CLI binary entrypoint & dispatch
+│   │   ├── autopsy-cli/                # Deterministic CLI binary entrypoint & dispatch
+│   │   ├── autopsy-daemon/             # Local authenticated daemon (sessions, events, storage)
+│   │   ├── autopsy-protocol/           # Wire protocol & shared request/response models
+│   │   └── autopsy-envelope/           # Canonical result envelope & serialization
 │   ├── [Presentation & Diagnostics]
 │   │   ├── autopsy-report/             # Canonical JSON, human text & SARIF 2.1.0 reporting
 │   │   ├── autopsy-storage/            # SQLite & content-addressed local disk cache
@@ -302,29 +305,38 @@ SynEvid/
 │   │   ├── autopsy-temporal/           # Git object store, bi-temporal fact DAG & lineage
 │   │   ├── autopsy-test-impact/        # Predictive test impact & coverage mapping
 │   │   ├── autopsy-mining/             # Git co-change mining & implicit coupling detection
-│   │   ├── autopsy-hidden-coupling/    # Conservative env/config/topic/table extractors (partial coverage, non-causal)
 │   │   └── autopsy-evidence/           # Verifiable finding receipts & path sequences
 │   ├── [Graph & Symbol Substrate]
 │   │   ├── autopsy-graph/              # Petgraph-backed typed multigraph with edge provenance
+│   │   ├── autopsy-graph-layout/       # Deterministic graph layout for visualizers
 │   │   ├── autopsy-symbols/            # Stable symbol identities across line shifts (ADR-0009)
 │   │   └── autopsy-domain/             # Core typed IDs, entities, BTreeMap canonical models
-│   ├── [Research & Federation]
-│   │   ├── autopsy-behavior-research/  # Confidence-scored behavioral analyzers (FR-ADV-023/024)
-│   │   ├── autopsy-incidents/          # Read-only incident correlation, candidate ranking only (FR-ADV-025/026)
-│   │   ├── autopsy-schema-registry/    # Schema registry compatibility policies (FR-ADV-015)
+│   ├── [Plugin & Federation]
+│   │   ├── autopsy-plugin-api/         # Sandboxed plugin trait surface
+│   │   ├── autopsy-wasm-plugin/        # Wasm sandboxed plugin runtime (wasmi)
 │   │   └── autopsy-workspace-registry/ # Multi-repo / tenant federation metadata (FR-ADV-010..012)
-│   └── [Polyglot Adapters & Infrastructure]
-│       ├── autopsy-adapter-api/        # Extensible language AST & symbol parser traits
-│       ├── autopsy-adapter-typescript/ # TypeScript AST compiler & tree-sitter bridge
-│       ├── autopsy-adapter-python/     # Python AST compiler & tree-sitter bridge
-│       ├── autopsy-adapter-go/         # Go AST compiler & tree-sitter bridge (Tier 2)
-│       ├── autopsy-adapter-rust/       # Rust AST compiler & tree-sitter bridge (Tier 2)
-│       └── autopsy-repo/               # Discovery, ignore rules, sandboxing & BLAKE3 digests
+│   ├── [Polyglot Adapters & Infrastructure]
+│   │   ├── autopsy-adapter-api/        # Extensible language AST & symbol parser traits
+│   │   ├── autopsy-adapter-typescript/ # TypeScript AST compiler & tree-sitter bridge
+│   │   ├── autopsy-adapter-python/     # Python AST compiler & tree-sitter bridge
+│   │   ├── autopsy-adapter-go/         # Go AST compiler & tree-sitter bridge
+│   │   ├── autopsy-adapter-rust/       # Rust AST compiler & tree-sitter bridge
+│   │   ├── autopsy-adapter-java/       # Java AST compiler & tree-sitter bridge
+│   │   ├── autopsy-adapter-csharp/     # C# AST compiler & tree-sitter bridge
+│   │   └── autopsy-repo/               # Discovery, ignore rules, sandboxing & BLAKE3 digests
+├── experimental/                       # Isolated research prototypes — NOT part of the core engine surface
+│   ├── autopsy-hidden-coupling/        # Conservative env/config/topic/table extractors (partial coverage, non-causal)
+│   ├── autopsy-incidents/              # Read-only incident correlation, candidate ranking only
+│   ├── autopsy-behavior-research/      # Confidence-scored behavioral analyzers
+│   └── autopsy-schema-registry/        # Schema registry compatibility policies
 ├── apps/
 │   ├── mcp-server/                     # Model Context Protocol adapter (11 read-only tools, 7 resources, stdio)
 │   ├── synevid-lsp/                    # LSP stdio server: inline impact hovers (Tier 3.2)
+│   ├── synevid-ui/                     # Embedded zero-dependency web inspector binary
 │   ├── vscode-extension/               # VS Code / Cursor / Windsurf extension (CodeLens, Hover, Trajectory Sidebar)
-│   └── web-inspector/                  # Local evidence & dependency graph inspector
+│   ├── web/                            # Next.js forensic graph visualizer
+│   ├── web-inspector/                  # Local evidence & dependency graph inspector
+│   └── desktop-electron/               # Electron desktop shell
 ├── packaging/                          # Homebrew formula, Scoop manifest, Winget manifest
 ├── benchmarks/                         # Phase 6 Enterprise Benchmark Evaluation Harness
 ├── schemas/                            # Frozen public JSON Schemas (Draft-07)
@@ -339,38 +351,36 @@ SynEvid/
 
 SynEvid maintains a zero-tolerance policy for compiler warnings, test regressions, and non-deterministic behavior.
 
-### Automated Pre-Commit Stack (14 Local Hooks)
-All commits and pushes are verified locally via `.pre-commit-config.yaml`:
+### Automated Pre-Commit Stack
+All commits are verified locally via `.pre-commit-config.yaml` (`pre-commit run --all-files`):
 ```bash
 $ pre-commit run --all-files
 
-Rust Format Check (rustfmt).....................................................Passed
+Rust Format Check (rustfmt --check).............................................Passed
 Rust Clippy Strict Lints (-D warnings)..........................................Passed
-Workspace Test Stack (Unit & Integration).......................................Passed
-Rust Documentation Tests........................................................Passed
-Rustdoc Intra-Doc Link Check (-D warnings)......................................Passed
-Golden 100-Run Determinism Invariant............................................Passed
-JSON Schema Syntactic Validation................................................Passed
-Engine Config & Invariant Syntax Validation.....................................Passed
-TypeScript MCP Server TypeCheck & Tests.........................................Passed
-Web Inspector Render Tests (headless, zero-build)...............................Passed
-VS Code Extension & Forensic Trajectory Tests (headless, zero-build)............Passed
-Installer, Update & Host-Wiring Self-Test (offline, fake release)...............Passed
-Architectural Boundary Gate (Zero LLM/MCP in Core Crates).......................Passed
-Universal Hardware & Multi-Arch Determinism (Pillar A)..........................Passed
+Workspace Unit & Integration Tests..............................................Passed
+JSON Schema & Config Validation................................................Passed
+ShellCheck (all shell scripts)..................................................Passed
+Ruff Lint & Format (Python benchmarks/scripts)..................................Passed
+TypeScript Typecheck & Lint (web / mcp-server / vscode-extension)...............Passed
+Whitespace, EOF, YAML/TOML/JSON Syntax, Merge-Conflict & Secret (gitleaks)......Passed
+Large-File & License-Header Guards..............................................Passed
 ```
+Determinism goldens, architecture-boundary gates, and cross-platform checks run in CI (below) and via `make check` / the `scripts/verify/` suite.
 
 ### GitHub Actions Pre-Merge Gate
-Every pull request and push to `main` executes a multi-job verification matrix ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
-1. **`rust-lint-and-format`**: `cargo fmt --all -- --check` + `cargo clippy --workspace --all-targets -- -D warnings`
-2. **`msrv-check`**: builds the workspace at its declared floor (`cargo check` with Rust 1.90 — the measured MSRV)
-3. **`cross-platform-matrix`**: workspace unit/integration and doc tests on Linux x86-64, macOS aarch64, and Windows x86-64
-4. **`determinism-and-boundary-gate`**: golden 100-run determinism, cross-platform determinism, and the zero-LLM/network/subprocess architecture gate
-5. **`schemas-and-configs`**: JSON Schema, `autopsy.toml`, `.autopsy/invariants.yml`, plus Ruff/Pytest on the benchmark harness
-6. **`mcp-server-check`**: MCP server typecheck + lint + 44 tests (incl. protocol-level agent-loop suites and the shipped-bundle test) and the headless Web Inspector tests
-7. **`installer-and-wiring-check`**: offline installer self-test (`scripts/tests/test-install.sh`) — fake release, checksum abort, update idempotency, check/uninstall, host wiring
-8. **`supply-chain-audit`**: `cargo deny` advisories, licenses, bans, and sources policy
-9. **`pre-merge-verification-gate`**: aggregated status check gating merges
+Every pull request to `main` executes the verification matrix in [`.github/workflows/ci.yml`](.github/workflows/ci.yml) (runs once per PR):
+1. **`rust-format`**: `cargo fmt --all -- --check`
+2. **`rust-clippy`**: `cargo clippy --workspace --all-targets -- -D warnings`
+3. **`cargo-audit`**: RustSec advisory scan (known false-positives documented in-workflow)
+4. **`coverage`**: `cargo-llvm-cov` coverage report (non-blocking)
+5. **`benchmarks`**: benchmark harness checks
+6. **`rust-test`**: workspace unit/integration/doc tests on Linux, Windows, and macOS
+7. **`build-release`** + **`node-test`**: release-profile binary build feeding MCP/web/vscode-extension tests
+8. **`verify-arch`**: zero-LLM / architecture boundary gate
+9. **`verify-determinism`**: golden determinism verification
+
+Releases are automated separately: `release-please.yml` opens a version-bump PR on every merge to `main` (you merge it to cut a tag), and `release.yml` builds the full multi-platform artifact matrix for a given tag.
 
 ---
 
@@ -429,7 +439,7 @@ flowchart TD
 > closure is scored against incomplete task lists. The historical artifact is
 > retained for audit only. The benchmark runner now refuses to emit scores until
 > these integrity conditions are repaired. See
-> [`docs/evidence/108-impact-benchmark-integrity-audit.md`](docs/evidence/108-impact-benchmark-integrity-audit.md).
+> [`docs/evidence/release/117-impact-benchmark-integrity-audit.md`](docs/evidence/release/117-impact-benchmark-integrity-audit.md).
 
 | Metric | Baseline A (Agent + Grep) | Baseline B (Agent + LSP) | Baseline C (Agent + Autopsy) | Autopsy Advantage |
 | :--- | :---: | :---: | :---: | :--- |
@@ -445,7 +455,7 @@ flowchart TD
 > per task (see `benchmarks/engine/baseline_autopsy.py`). Earlier 100%
 > precision / 353-token figures came from a simulated baseline that copied
 > ground truth and are withdrawn. Full telemetry and limitations in
-> `docs/evidence/13-forensic-benchmark-closure.md`.
+> `docs/evidence/agents/013-forensic-benchmark-closure.md`.
 
 ### C. Historical Pre-Registered Gate — WITHDRAWN
 
@@ -486,7 +496,7 @@ writes one.
 | Host-wiring helper + advisory hooks | `~/.local/share/synevid/` |
 
 **A. One-line installer (Linux, macOS, WSL, ARM64, Alpine/musl, and Windows PowerShell).**
-Downloads the prebuilt release for your OS/arch (`linux-x86_64` GNU & static `musl`, `linux-arm64` GNU & static `musl`, `macos-arm64`, `macos-x86_64`, `windows-x86_64`) and verifies its SHA-256 against the release's `SHA256SUMS.txt` (plus GitHub SLSA Build Provenance attestations and Sigstore `cosign` bundle `SHA256SUMS.txt.sigstore.json`); falls back to a source build if needed; adds `~/.local/bin` to `PATH`; installs the MCP server; and wires every detected agent host (backup-first, re-run safe).
+Downloads the prebuilt release for your OS/arch (`linux-x86_64` GNU & static `musl`, `linux-arm64` GNU & static `musl`, `macos-arm64`, `macos-x86_64`, `windows-x86_64`) and verifies its SHA-256 against the release's `SHA256SUMS.txt` (plus SLSA Build Provenance attestation and cosign signatures bundled in `synevid-<tag>-signatures.zip`); falls back to a source build if needed; adds `~/.local/bin` to `PATH`; installs the MCP server; and wires every detected agent host (backup-first, re-run safe).
 
 * **Linux / macOS / WSL / ARM64 / Alpine (`musl` auto-detected):**
 ```bash
@@ -521,14 +531,9 @@ autopsy doctor
     pip install synevid    # installs console scripts: autopsy, synevid, synevid-ui
     uvx synevid doctor     # zero-install instant execution via uv
     ```
-  * **Docker Multi-Arch Container (`ghcr.io/sainibhaowal/synevid`):**
-    ```bash
-    docker run --rm -v "$PWD:/repo" ghcr.io/sainibhaowal/synevid verify
-    docker run --rm -it -v "$PWD:/repo" ghcr.io/sainibhaowal/synevid tui
-    ```
   * **System Packages (`.deb`, `.rpm`, Scoop, Winget):**
-    * **Debian / Ubuntu (`.deb`):** `sudo dpkg -i synevid_0.1.0_amd64.deb` (or `arm64.deb`)
-    * **Fedora / RHEL / Rocky (`.rpm`):** `sudo rpm -Uvh synevid-0.1.0-1.x86_64.rpm` (or `aarch64.rpm`)
+    * **Debian / Ubuntu (`.deb`):** `sudo dpkg -i synevid_0.7.0_amd64.deb` (or `arm64.deb`)
+    * **Fedora / RHEL / Rocky (`.rpm`):** `sudo rpm -Uvh synevid-0.7.0-1.x86_64.rpm` (or `aarch64.rpm`)
     * **Windows Scoop / Winget:** Manifests shipped in [`packaging/scoop/synevid.json`](packaging/scoop/synevid.json) and [`packaging/winget/sainibhaowal.SynEvid.yaml`](packaging/winget/sainibhaowal.SynEvid.yaml).
 
 **Manual download per platform** (from [Releases](https://github.com/sainibhaowal/SynEvid/releases) — pick the file for your OS/arch):
@@ -538,16 +543,16 @@ autopsy doctor
 | Linux x86_64 (Intel/AMD) | `autopsy-x86_64-unknown-linux-gnu` | `chmod +x autopsy-* && ./autopsy-*` — **chmod is required**: GitHub strips the execute bit on raw downloads |
 | Linux ARM64 | `autopsy-aarch64-unknown-linux-gnu` | same as above |
 | Linux any distro, no install | `synevid-vX.Y.Z-linux-x86_64.AppImage` / `-aarch64.AppImage` | `chmod +x *.AppImage && ./synevid-*.AppImage` |
-| Debian / Ubuntu | `synevid_0.1.0_amd64.deb` / `_arm64.deb` | `sudo dpkg -i synevid_*.deb` (permissions set by package — no chmod needed) |
-| Fedora / RHEL / openSUSE | `synevid-0.1.0-1.x86_64.rpm` / `-1.aarch64.rpm` | `sudo dnf install ./synevid-*.rpm` |
+| Debian / Ubuntu | `synevid_0.7.0_amd64.deb` / `_arm64.deb` | `sudo dpkg -i synevid_*.deb` (permissions set by package — no chmod needed) |
+| Fedora / RHEL / openSUSE | `synevid-0.7.0-1.x86_64.rpm` / `-1.aarch64.rpm` | `sudo dnf install ./synevid-*.rpm` |
 | macOS Apple Silicon | `autopsy-aarch64-apple-darwin` | `chmod +x autopsy-* && ./autopsy-*` |
 | macOS Intel | `autopsy-x86_64-apple-darwin` | same as above |
 | Windows x86_64 | `autopsy-x86_64-pc-windows-msvc.exe` | double-click or run in terminal — no chmod concept on Windows |
 | Windows ARM64 | `autopsy-aarch64-pc-windows-msvc.exe` | same |
 
-> **Verify before running** (recommended): every release ships `SHA256SUMS.txt` and `SHA512SUMS.txt` plus cosign signatures and SLSA provenance. Check with `sha256sum -c SHA256SUMS.txt` (Linux/macOS) or `Get-FileHash` (Windows). Or skip all of this and use the one-line installer above — it downloads, verifies the checksum, restores `+x`, and wires everything automatically.
+> **Verify before running** (recommended): every release ships `SHA256SUMS.txt` and `SHA512SUMS.txt`, SLSA provenance, two global SBOMs (CycloneDX + SPDX), and a `synevid-<tag>-signatures.zip` archive with cosign signatures for every payload. Check with `sha256sum -c SHA256SUMS.txt` (Linux/macOS) or `Get-FileHash` (Windows). Or skip all of this and use the one-line installer above — it downloads, verifies the checksum, restores `+x`, and wires everything automatically.
 
-- **Update:** re-run the same one-liner (or `install.sh --update` / `install.ps1 -Update`). Idempotent and takes seconds. Releases are refreshed from every green `main` post-merge run and `v*` tag. No silent auto-update by design — SynEvid never phones home.
+- **Update:** re-run the same one-liner (or `install.sh --update` / `install.ps1 -Update`). Idempotent and takes seconds. New versions ship when you merge a release-please PR (tagged `v*`) and run `release.yml` for that tag. No silent auto-update by design — SynEvid never phones home.
 - **Inspect / remove:** `install.sh --check` · `install.sh --uninstall` (or `install.ps1 -Check` · `install.ps1 -Uninstall` on Windows).
 - **Knobs:** `SYNEVID_PREFIX=~/.local` · `SYNEVID_LIBC=musl` (`--musl`) · `AUTOPSY_SKIP_HOSTS=1` · `AUTOPSY_SKIP_MCP=1` · `AUTOPSY_SKIP_BUILD=1` · `SYNEVID_NO_PATH=1` · `SYNEVID_STRICT=1` (require checksum verification).
 
@@ -579,7 +584,7 @@ Add SynEvid's offline, deterministic architectural verification to your project 
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/sainibhaowal/synevid
-    rev: v0.1.0
+    rev: v0.7.0
     hooks:
       - id: synevid-verify    # validates invariants and contracts on every commit
       - id: synevid-doctor    # verifies repository coverage and engine configuration
@@ -589,9 +594,9 @@ repos:
 See the complete [**Master Integration & Connection Guide**](docs/agents/INTEGRATION_AND_USAGE_GUIDE.md) for detailed JSON configurations, host file locations, and MCP stdio protocols.
 The installer wires them automatically; to (re)wire from a checkout — backup-first, unwire-able:
 ```bash
-python3 scripts/setup-agent-hosts.py --check            # dry run: what would change
-python3 scripts/setup-agent-hosts.py --hooks            # MCP + advisory safe-edit hook
-python3 scripts/setup-agent-hosts.py --unwire           # remove the entries again
+python3 scripts/install/setup-agent-hosts.py --check            # dry run: what would change
+python3 scripts/install/setup-agent-hosts.py --hooks            # MCP + advisory safe-edit hook
+python3 scripts/install/setup-agent-hosts.py --unwire           # remove the entries again
 ```
 Manual alternative for any MCP client (Node 22+; or `npx @synevid/mcp`):
 ```json
@@ -612,10 +617,10 @@ Manual alternative for any MCP client (Node 22+; or `npx @synevid/mcp`):
   - **Semantic Hover:** Real-time blast radius breakdown, edge confidence grades, and cryptographic digests.
   - **Status Bar & Trajectory Sidebar:** One-click invariant verification and task-completion forensic trajectory inspection.
 * **Marketplace GitHub Action (`action.yml`):**
-  Add SynEvid to any GitHub Actions workflow:
+  Add SynEvid to any GitHub Actions workflow (the action lives in this repository):
   ```yaml
   - name: SynEvid Invariant Verification
-    uses: sainibhaowal/synevid-action@v1
+    uses: sainibhaowal/SynEvid@v0.7.0
     with:
       strict: "true"
       sarif-output: autopsy.sarif
@@ -693,14 +698,17 @@ python3 benchmarks/run_benchmarks.py --check-gate
 ```
 
 ### PR Forensic Gate & Design-Partner Kit
-Every pull request runs [`.github/workflows/autopsy-pr-gate.yml`](.github/workflows/autopsy-pr-gate.yml):
-`verify` gates the merge (exit 2 fails), per-file `impact` (callers profile,
-top-10) is computed for changed TypeScript files, and JSON + SARIF reports
-are uploaded as immutable artifacts with a PR summary comment.
+Every pull request to `main` runs the verification matrix in
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) — format, clippy,
+cargo-audit, workspace tests on three OSes, Node tests (MCP/web/vscode),
+architecture-boundary and determinism gates. The composite
+[`action.yml`](action.yml) can additionally gate *any* repository's PRs with
+`autopsy verify` (exit 2 fails the merge) and emits SARIF + step-summary
+reports.
 
 To run SynEvid on a partner's historical change (base ref → worktree):
 ```bash
-./scripts/forensic-case.sh /path/to/repo <base-ref> /tmp/case-dir [seed ...]
+./scripts/evidence/forensic-case.sh /path/to/repo <base-ref> /tmp/case-dir [seed ...]
 # → case bundle: baselines, diff, verify + SARIF, per-seed impacts, verdict
 ```
 
@@ -715,50 +723,52 @@ Synevid enforces strict, verifiable evidence documentation for every subsystem a
 * **Architecture Decision Records:** [`docs/adr/`](docs/adr/) (ADR-0001 through ADR-0009).
 * **AI Coding Agent Engineering Rules:** [`AGENTS.md`](AGENTS.md) and [`.agents/rules/agent-engineering-rules.md`](.agents/rules/agent-engineering-rules.md).
 
-### Complete 40-Report Verification Evidence Suite
+### Verification Evidence Suite
+
+The canonical evidence index lives at [`docs/evidence/README.md`](docs/evidence/README.md) — the suite has grown well beyond the original 40 reports (UI/desktop milestones 042–093, release/CI records 094–119, and evaluation records 120–131 now live alongside the core set below, organized by pillar under `docs/evidence/{core,agents,security,git,benchmarks,verification,release,ui}/`).
 
 | Phase / Pillar | Evidence Record | Focus Area & Verified Invariants |
 | :--- | :--- | :--- |
-| **Foundation & Core (01–06)** | [`01-core-foundation-verification.md`](docs/evidence/01-core-foundation-verification.md) | Domain types, canonical BTreeMap models, snapshot BLAKE3 hashing |
-| | [`02-typescript-adapter-verification.md`](docs/evidence/02-typescript-adapter-verification.md) | Tree-sitter TypeScript/JS grammar, normalized AST & contracts |
-| | [`03-dependency-graph-and-diff.md`](docs/evidence/03-dependency-graph-and-diff.md) | Petgraph multigraph, typed edge provenance & semantic diff |
-| | [`04-impact-contracts-and-invariants.md`](docs/evidence/04-impact-contracts-and-invariants.md) | Bounded BFS, SCC cycle condensation, invariant policy engine |
-| | [`05-cli-and-storage-engine.md`](docs/evidence/05-cli-and-storage-engine.md) | SQLite persistence, content-addressed cache, deterministic CLI |
-| | [`06-benchmark-harness-verification.md`](docs/evidence/06-benchmark-harness-verification.md) | 50 benchmark tasks across 5 repositories, recall & precision gates |
-| **Hardening & Defense (07–10)** | [`07-cross-platform-hardening.md`](docs/evidence/07-cross-platform-hardening.md) | Windows/Linux/macOS CRLF normalization & path determinism |
-| | [`08-hardware-and-multi-arch-determinism.md`](docs/evidence/08-hardware-and-multi-arch-determinism.md) | x86_64 and aarch64 cross-architecture hash repeatability |
-| | [`09-dual-cicd-and-release-lifecycle.md`](docs/evidence/09-dual-cicd-and-release-lifecycle.md) | Dual CI/CD pipeline, pre-commit enforcement, release matrix |
-| | [`10-enterprise-sandboxing-and-defense.md`](docs/evidence/10-enterprise-sandboxing-and-defense.md) | Air-gapped containment, symlink escape guard, zero network sockets |
-| **Protocol & Ecosystem (11–16)** | [`11-mcp-server-and-web-inspector.md`](docs/evidence/11-mcp-server-and-web-inspector.md) | Model Context Protocol stdio server & local web visualizer |
-| | [`12-agent-lifecycle-protocol.md`](docs/evidence/12-agent-lifecycle-protocol.md) | Autonomous agent verification lifecycle (Baseline → Edit → Verify) |
-| | [`13-forensic-benchmark-closure.md`](docs/evidence/13-forensic-benchmark-closure.md) | Real-binary Baseline-C execution & empirical recall advantage |
-| | [`14-precision-incremental-pr-gate.md`](docs/evidence/14-precision-incremental-pr-gate.md) | Callers profiling, top-k ranking, incremental baseline caching |
-| | [`15-security-and-compliance-audit.md`](docs/evidence/15-security-and-compliance-audit.md) | Fail-open config fix, graph pagination, deny audit, SBOM compliance |
-| | [`16-python-adapter-and-installer.md`](docs/evidence/16-python-adapter-and-installer.md) | Tree-sitter Python adapter, universal installer & host configurator |
-| **Advanced Verification (17–25)** | [`17-temporal-semantic-graph.md`](docs/evidence/17-temporal-semantic-graph.md) | Git object store, bi-temporal fact DAG & commit history walk |
-| | [`18-predictive-test-selection.md`](docs/evidence/18-predictive-test-selection.md) | Test impact analysis, coverage ingestion & targeted execution |
-| | [`19-openapi-contract-diff.md`](docs/evidence/19-openapi-contract-diff.md) | Distributed REST API contract drift & breaking change detection |
-| | [`20-asyncapi-contract-diff.md`](docs/evidence/20-asyncapi-contract-diff.md) | Event-driven schema compatibility & message payload drift |
-| | [`21-pact-contract-diff.md`](docs/evidence/21-pact-contract-diff.md) | Consumer-driven contract verification & consumer/provider safety |
-| | [`22-opentelemetry-trace-ingestion.md`](docs/evidence/22-opentelemetry-trace-ingestion.md) | Distributed OTLP trace ingestion & runtime call graph correlation |
-| | [`23-runtime-static-topology-fusion.md`](docs/evidence/23-runtime-static-topology-fusion.md) | Static AST graph fused with runtime observability topology |
-| | [`24-git-cochange-mining.md`](docs/evidence/24-git-cochange-mining.md) | Association rule mining, implicit coupling & co-change frequency |
-| | [`25-enterprise-service-catalog.md`](docs/evidence/25-enterprise-service-catalog.md) | Unified service registry, catalog schema conformance & metadata |
-| **Orchestration & Lineage (26–33)**| [`26-unified-cli-orchestration.md`](docs/evidence/26-unified-cli-orchestration.md) | CLI subcommand dispatch, exit codes & consolidated flags |
-| | [`27-blast-radius-visual-views.md`](docs/evidence/27-blast-radius-visual-views.md) | Mermaid, SVG, and interactive graph blast radius visualizers |
-| | [`28-msrv-and-schema-closure.md`](docs/evidence/28-msrv-and-schema-closure.md) | Rust 1.90+ MSRV guarantees & Draft-07 JSON schema closure |
-| | [`29-symbol-lineage-protocol.md`](docs/evidence/29-symbol-lineage-protocol.md) | Exact digest + token-set Jaccard rename detection protocol |
-| | [`30-version-consistency-audit.md`](docs/evidence/30-version-consistency-audit.md) | Workspace version synchronization & schema compatibility check |
-| | [`31-cochange-coupling-inspector.md`](docs/evidence/31-cochange-coupling-inspector.md) | Historical coupling forensics & unexpected correlation detection |
-| | [`32-storage-writeback-persistence.md`](docs/evidence/32-storage-writeback-persistence.md) | Write-through cache invariants & database compaction |
-| | [`33-verification-procedures.md`](docs/evidence/33-verification-procedures.md) | Canonical test suite execution & release sign-off checklist |
-| **Agent Experience & Closure (34–38)** | [`34-hidden-coupling-incidents-behavior.md`](docs/evidence/34-hidden-coupling-incidents-behavior.md) | Hidden-coupling extractors, incident correlation & behavioral research (confidence-scored, non-causal) |
-| | [`35-tier1-agent-experience.md`](docs/evidence/35-tier1-agent-experience.md) | Symbol resolution (`find`), one evidence envelope, bounded graph `map`, snapshot pinning, token budgets |
-| | [`36-tier2-agent-quality.md`](docs/evidence/36-tier2-agent-quality.md) | Deterministic repair advice, Go/Rust adapters, workspace registry, pinned browse, session receipts |
-| | [`37-tier3-polish.md`](docs/evidence/37-tier3-polish.md) | Machine-readable toolspec, `synevid-lsp` editor surface, suggestion receipts, performance ceilings |
-| | [`38-agent-gate-closure.md`](docs/evidence/38-agent-gate-closure.md) | Protocol-level MCP agent-loop tests (real stdio JSON-RPC) & honest promotion-gate status |
-| **Install & Lifecycle (39–40)** | [`39-install-update-lifecycle.md`](docs/evidence/39-install-update-lifecycle.md) | One-command install/update/check/uninstall, checksum-verified releases, bundled zero-build MCP server, offline installer self-test |
-| | [`40-p0-release-plugin-and-forensic-trajectory.md`](docs/evidence/40-p0-release-plugin-and-forensic-trajectory.md) | Multi-arch GNU/musl + `.deb`/`.rpm` release matrix, SLSA/Sigstore provenance, `install.ps1`, `autopsy init`, VS Code plugin, composite `action.yml`, and `.autopsy/runs/` forensic trajectory ledger |
+| **Foundation & Core (01–06)** | [`001-core-foundation-verification.md`](docs/evidence/core/001-core-foundation-verification.md) | Domain types, canonical BTreeMap models, snapshot BLAKE3 hashing |
+| | [`002-typescript-adapter-verification.md`](docs/evidence/core/002-typescript-adapter-verification.md) | Tree-sitter TypeScript/JS grammar, normalized AST & contracts |
+| | [`003-dependency-graph-and-diff.md`](docs/evidence/core/003-dependency-graph-and-diff.md) | Petgraph multigraph, typed edge provenance & semantic diff |
+| | [`004-impact-contracts-and-invariants.md`](docs/evidence/core/004-impact-contracts-and-invariants.md) | Bounded BFS, SCC cycle condensation, invariant policy engine |
+| | [`005-cli-and-storage-engine.md`](docs/evidence/core/005-cli-and-storage-engine.md) | SQLite persistence, content-addressed cache, deterministic CLI |
+| | [`006-benchmark-harness-verification.md`](docs/evidence/core/006-benchmark-harness-verification.md) | 50 benchmark tasks across 5 repositories, recall & precision gates |
+| **Hardening & Defense (07–10)** | [`007-cross-platform-hardening.md`](docs/evidence/core/007-cross-platform-hardening.md) | Windows/Linux/macOS CRLF normalization & path determinism |
+| | [`008-hardware-and-multi-arch-determinism.md`](docs/evidence/core/008-hardware-and-multi-arch-determinism.md) | x86_64 and aarch64 cross-architecture hash repeatability |
+| | [`009-dual-cicd-and-release-lifecycle.md`](docs/evidence/core/009-dual-cicd-and-release-lifecycle.md) | Dual CI/CD pipeline, pre-commit enforcement, release matrix |
+| | [`010-enterprise-sandboxing-and-defense.md`](docs/evidence/core/010-enterprise-sandboxing-and-defense.md) | Air-gapped containment, symlink escape guard, zero network sockets |
+| **Protocol & Ecosystem (11–16)** | [`011-mcp-server-and-web-inspector.md`](docs/evidence/agents/011-mcp-server-and-web-inspector.md) | Model Context Protocol stdio server & local web visualizer |
+| | [`012-agent-lifecycle-protocol.md`](docs/evidence/agents/012-agent-lifecycle-protocol.md) | Autonomous agent verification lifecycle (Baseline → Edit → Verify) |
+| | [`013-forensic-benchmark-closure.md`](docs/evidence/agents/013-forensic-benchmark-closure.md) | Real-binary Baseline-C execution & empirical recall advantage |
+| | [`014-precision-incremental-pr-gate.md`](docs/evidence/core/014-precision-incremental-pr-gate.md) | Callers profiling, top-k ranking, incremental baseline caching |
+| | [`015-security-and-compliance-audit.md`](docs/evidence/security/015-security-and-compliance-audit.md) | Fail-open config fix, graph pagination, deny audit, SBOM compliance |
+| | [`016-python-adapter-and-installer.md`](docs/evidence/core/016-python-adapter-and-installer.md) | Tree-sitter Python adapter, universal installer & host configurator |
+| **Advanced Verification (17–25)** | [`017-temporal-semantic-graph.md`](docs/evidence/core/017-temporal-semantic-graph.md) | Git object store, bi-temporal fact DAG & commit history walk |
+| | [`018-predictive-test-selection.md`](docs/evidence/benchmarks/018-predictive-test-selection.md) | Test impact analysis, coverage ingestion & targeted execution |
+| | [`019-openapi-contract-diff.md`](docs/evidence/core/019-openapi-contract-diff.md) | Distributed REST API contract drift & breaking change detection |
+| | [`020-asyncapi-contract-diff.md`](docs/evidence/core/020-asyncapi-contract-diff.md) | Event-driven schema compatibility & message payload drift |
+| | [`021-pact-contract-diff.md`](docs/evidence/core/021-pact-contract-diff.md) | Consumer-driven contract verification & consumer/provider safety |
+| | [`022-opentelemetry-trace-ingestion.md`](docs/evidence/core/022-opentelemetry-trace-ingestion.md) | Distributed OTLP trace ingestion & runtime call graph correlation |
+| | [`023-runtime-static-topology-fusion.md`](docs/evidence/core/023-runtime-static-topology-fusion.md) | Static AST graph fused with runtime observability topology |
+| | [`024-git-cochange-mining.md`](docs/evidence/git/024-git-cochange-mining.md) | Association rule mining, implicit coupling & co-change frequency |
+| | [`025-enterprise-service-catalog.md`](docs/evidence/core/025-enterprise-service-catalog.md) | Unified service registry, catalog schema conformance & metadata |
+| **Orchestration & Lineage (26–33)**| [`026-unified-cli-orchestration.md`](docs/evidence/core/026-unified-cli-orchestration.md) | CLI subcommand dispatch, exit codes & consolidated flags |
+| | [`027-blast-radius-visual-views.md`](docs/evidence/core/027-blast-radius-visual-views.md) | Mermaid, SVG, and interactive graph blast radius visualizers |
+| | [`028-msrv-and-schema-closure.md`](docs/evidence/core/028-msrv-and-schema-closure.md) | Rust 1.90+ MSRV guarantees & Draft-07 JSON schema closure |
+| | [`029-symbol-lineage-protocol.md`](docs/evidence/core/029-symbol-lineage-protocol.md) | Exact digest + token-set Jaccard rename detection protocol |
+| | [`030-version-consistency-audit.md`](docs/evidence/core/030-version-consistency-audit.md) | Workspace version synchronization & schema compatibility check |
+| | [`031-cochange-coupling-inspector.md`](docs/evidence/security/031-cochange-coupling-inspector.md) | Historical coupling forensics & unexpected correlation detection |
+| | [`032-storage-writeback-persistence.md`](docs/evidence/core/032-storage-writeback-persistence.md) | Write-through cache invariants & database compaction |
+| | [`033-verification-procedures.md`](docs/evidence/verification/033-verification-procedures.md) | Canonical test suite execution & release sign-off checklist |
+| **Agent Experience & Closure (34–38)** | [`034-hidden-coupling-incidents-behavior.md`](docs/evidence/security/034-hidden-coupling-incidents-behavior.md) | Hidden-coupling extractors, incident correlation & behavioral research (confidence-scored, non-causal) |
+| | [`035-tier1-agent-experience.md`](docs/evidence/agents/035-tier1-agent-experience.md) | Symbol resolution (`find`), one evidence envelope, bounded graph `map`, snapshot pinning, token budgets |
+| | [`036-tier2-agent-quality.md`](docs/evidence/agents/036-tier2-agent-quality.md) | Deterministic repair advice, Go/Rust adapters, workspace registry, pinned browse, session receipts |
+| | [`037-tier3-polish.md`](docs/evidence/agents/037-tier3-polish.md) | Machine-readable toolspec, `synevid-lsp` editor surface, suggestion receipts, performance ceilings |
+| | [`038-agent-gate-closure.md`](docs/evidence/agents/038-agent-gate-closure.md) | Protocol-level MCP agent-loop tests (real stdio JSON-RPC) & honest promotion-gate status |
+| **Install & Lifecycle (39–40)** | [`039-install-update-lifecycle.md`](docs/evidence/release/039-install-update-lifecycle.md) | One-command install/update/check/uninstall, checksum-verified releases, bundled zero-build MCP server, offline installer self-test |
+| | [`040-p0-release-plugin-and-forensic-trajectory.md`](docs/evidence/release/040-p0-release-plugin-and-forensic-trajectory.md) | Multi-arch GNU/musl + `.deb`/`.rpm` release matrix, SLSA/Sigstore provenance, `install.ps1`, `autopsy init`, VS Code plugin, composite `action.yml`, and `.autopsy/runs/` forensic trajectory ledger |
 
 ---
 

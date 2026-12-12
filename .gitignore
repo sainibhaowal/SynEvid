@@ -1,6 +1,5 @@
 # Rust Compiled Binary & Build Artifacts
 /target/
-Cargo.lock
 dist/
 /apps/desktop-electron/build/
 
@@ -32,14 +31,9 @@ __pycache__/
 **/.autopsy/cache/
 .autopsy/results/
 **/.autopsy/results/
-.autopsy/*.db*
-**/.autopsy/*.db*
-*.db
-*.db-wal
-*.db-shm
-*.sqlite3
-*.sqlite3-wal
-*.sqlite3-shm
+# Runtime databases only inside .autopsy/ — .db/.sqlite3 fixtures elsewhere stay tracked
+**/.autopsy/**/*.db*
+**/.autopsy/**/*.sqlite3*
 
 # OS & Editor Artifacts
 .DS_Store
@@ -55,9 +49,7 @@ Thumbs.db
 # Temporary Test Sandboxes & Logs
 tmp/
 *.tmp
-*.log
+/*.log
 
 # Static Reference Source Archive (Preserved uncommitted specification pack)
 Resource/
-
-# Private Web Application (deployed separately, not part of core open-source repo)

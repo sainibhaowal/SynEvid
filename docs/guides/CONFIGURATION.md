@@ -335,7 +335,7 @@ autopsy doctor --config .autopsy/invariants.yml
 
 ```bash
 # Validate against JSON schemas
-python3 scripts/validate-schemas.py \
+python3 scripts/verify/validate-schemas.py \
   --config autopsy.toml \
   --invariants .autopsy/invariants.yml \
   --schemas schemas/

@@ -1,95 +1,85 @@
 #!/usr/bin/env bash
-# Phase 9: Offline Installer Self-Test
-# Tests the one-line installer in a fake release environment with temp HOME
+# Offline self-test for scripts/install/install.sh
+# Uses a stub `autopsy` binary, a fake HOME, and AUTOPSY_SKIP_BUILD=1 —
+# no network, no cargo build, no real install.
+# On Windows (Git Bash/MSYS) the installer detects windows-x86_64 and
+# intentionally skips rc-file PATH setup, so PATH assertions are POSIX-only.
 
 set -euo pipefail
 
-echo "=== SynEvid Offline Installer Self-Test ==="
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+INSTALLER="$REPO_ROOT/scripts/install/install.sh"
 
-# Create temporary directories
-TEST_HOME=$(mktemp -d)
-TEST_INSTALL_DIR=$(mktemp -d)
+PASS=0
+FAIL=0
+ok()   { PASS=$((PASS+1)); echo "PASS: $1"; }
+bad()  { FAIL=$((FAIL+1)); echo "FAIL: $1"; }
+check(){ if eval "$2"; then ok "$1"; else bad "$1"; fi; }
+
+IS_WIN=0
+case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*|Windows*) IS_WIN=1 ;; esac
+
+TEST_HOME="$(mktemp -d)"
+TEST_PREFIX="$(mktemp -d)"
+trap 'rm -rf "$TEST_HOME" "$TEST_PREFIX"' EXIT
+
 export HOME="$TEST_HOME"
-export SYNEVID_INSTALL_DIR="$TEST_INSTALL_DIR"
+export SYNEVID_PREFIX="$TEST_PREFIX"
+export AUTOPSY_SKIP_HOSTS=1
+export AUTOPSY_SKIP_BUILD=1
+export AUTOPSY_SKIP_MCP=1
+unset SYNEVID_NO_PATH || true
 
-echo "Test HOME: $TEST_HOME"
-echo "Test install dir: $TEST_INSTALL_DIR"
+# Stub autopsy binary that answers `version`
+mkdir -p "$TEST_PREFIX/bin"
+cat > "$TEST_PREFIX/bin/autopsy" <<'STUB'
+#!/usr/bin/env bash
+echo "autopsy 0.0.0-test"
+STUB
+chmod +x "$TEST_PREFIX/bin/autopsy"
 
-# Build release binaries
-echo "Building release binaries..."
-cargo build --release --bin autopsy-daemon --bin autopsy-cli
+echo "=== SynEvid Installer Self-Test (offline, stub binary) ==="
 
-# Copy binaries to test install dir (simulating release artifacts)
-mkdir -p "$TEST_INSTALL_DIR/bin"
-cp target/release/autopsy-daemon "$TEST_INSTALL_DIR/bin/"
-cp target/release/autopsy-cli "$TEST_INSTALL_DIR/bin/"
+# 1. Installer main path (skip build) — should verify stub
+if bash "$INSTALLER" > /tmp/install-out.log 2>&1; then
+  ok "installer main run exits 0"
+else
+  cat /tmp/install-out.log
+  bad "installer main run exits 0"
+fi
 
-# Create fake release manifest
-cat > "$TEST_INSTALL_DIR/release-manifest.json" <<EOF
-{
-  "version": "0.1.0-test",
-  "binaries": {
-    "autopsy-daemon": "bin/autopsy-daemon",
-    "autopsy-cli": "bin/autopsy-cli"
-  },
-  "checksums": {}
-}
-EOF
+RC_FILE=""
+if [ "$IS_WIN" = "0" ]; then
+  # 2. PATH block written to a shell rc file (POSIX only)
+  for rc in "$TEST_HOME/.bashrc" "$TEST_HOME/.zshrc" "$TEST_HOME/.profile"; do
+    [ -f "$rc" ] && RC_FILE="$rc" && break
+  done
+  check "PATH block written to rc file" "[ -n \"$RC_FILE\" ] && grep -q 'synevid >>>' \"$RC_FILE\""
 
-# Generate checksums
-cd "$TEST_INSTALL_DIR"
-sha256sum bin/autopsy-daemon bin/autopsy-cli > release-manifest.json.sha256
+  # 3. Re-run is idempotent (PATH block not duplicated)
+  bash "$INSTALLER" > /dev/null 2>&1
+  COUNT="$(grep -c 'synevid >>>' "$RC_FILE" || true)"
+  check "PATH block idempotent (count=1)" "[ \"$COUNT\" = \"1\" ]"
+else
+  echo "SKIP: PATH block checks (windows target — installer skips rc-file PATH by design)"
+fi
 
-# Test installer script
-echo "Running installer..."
-cd "$TEST_INSTALL_DIR"
-bash ../install.sh --prefix "$TEST_INSTALL_DIR" --no-daemon --no-shell
+# 4. --check reports installed binary
+CHECK_OUT="$(bash "$INSTALLER" --check 2>&1)"
+check "--check finds autopsy" "echo \"$CHECK_OUT\" | grep -q 'autopsy 0.0.0-test'"
 
-# Verify installation
-echo "Verifying installation..."
-assert_command_exists() {
-  if ! command -v "$1" >/dev/null 2>&1; then
-    echo "FAIL: $1 not found in PATH"
-    return 1
-  fi
-  echo "PASS: $1 found"
-}
+# 5. --uninstall removes binary, share dir, and PATH block
+bash "$INSTALLER" --uninstall > /dev/null 2>&1
+check "uninstall removes autopsy binary" "[ ! -e \"$TEST_PREFIX/bin/autopsy\" ]"
+check "uninstall removes share dir" "[ ! -d \"$TEST_PREFIX/share/synevid\" ]"
+if [ -n "$RC_FILE" ]; then
+  check "uninstall removes PATH block" "! grep -q 'synevid >>>' \"$RC_FILE\""
+fi
 
-# Check binaries are in PATH
-export PATH="$TEST_INSTALL_DIR/bin:$PATH"
-assert_command_exists autopsy-daemon
-assert_command_exists autopsy-cli
-
-# Test basic CLI functionality
-echo "Testing CLI..."
-autopsy-cli --help >/dev/null
-autopsy-daemon --help >/dev/null
-
-# Test with a real repository
-TEST_REPO=$(mktemp -d)
-cd "$TEST_REPO"
-git init -q
-git config user.name "Test User"
-git config user.email "test@test.com"
-echo 'fn main() { println!("hello"); }' > main.rs
-git add .
-git commit -m "Initial commit" -q
-
-echo "Testing scan..."
-autopsy-cli scan "$TEST_REPO" --output json >/dev/null
-
-echo "Testing baseline..."
-autopsy-cli baseline "$TEST_REPO" --output json >/dev/null
-
-echo "Testing verify..."
-autopsy-cli verify "$TEST_REPO" --output json >/dev/null
-
-echo "Testing impact..."
-autopsy-cli impact "$TEST_REPO" --symbol main --output json >/dev/null
-
-# Cleanup
-rm -rf "$TEST_HOME" "$TEST_INSTALL_DIR" "$TEST_REPO"
+# 6. --check after uninstall reports not installed
+CHECK_OUT2="$(bash "$INSTALLER" --check 2>&1)"
+check "--check after uninstall reports missing" "echo \"$CHECK_OUT2\" | grep -qi 'not installed'"
 
 echo ""
-echo "=== INSTALLER TEST PASSED ==="
-echo "All installation and basic functionality tests passed."
+echo "=== RESULT: $PASS passed, $FAIL failed ==="
+[ "$FAIL" -eq 0 ]

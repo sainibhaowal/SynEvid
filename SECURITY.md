@@ -19,7 +19,8 @@ We actively maintain and provide security patches for the following versions:
 
 | Version | Supported          | Release Date | Status                     |
 |---------|--------------------|--------------|----------------------------|
-| 0.1.x   | :white_check_mark: | 2026-10-08   | Active Development (Current)|
+| 0.7.x   | :white_check_mark: | 2026-12-12   | Active Development (Current)|
+| 0.6.x   | :white_check_mark: | —            | Supported                  |
 
 ---
 

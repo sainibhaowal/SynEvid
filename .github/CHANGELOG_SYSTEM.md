@@ -13,7 +13,7 @@ SynEvid uses **[Release Please](https://github.com/googleapis/release-please)** 
 
 ### Configuration Files
 - `.github/release-please-config.json` - Main configuration
-- `.github/release-please-manifest.json` - Version tracking
+- `.release-please-manifest.json` - Version tracking (repo root)
 
 ### Release Type
 - **`cargo`** - Detects version from `Cargo.toml` (Rust/Cargo project)
@@ -26,8 +26,7 @@ SynEvid uses **[Release Please](https://github.com/googleapis/release-please)** 
 | File | Purpose |
 |------|---------|
 | `Cargo.toml` | Version source of truth (workspace.version) |
-| `CHANGELOG.md` | Updated by Release Please on each release |
-| `CHANGELOG.md` | Also serves as release notes body |
+| `CHANGELOG.md` | Updated by Release Please; also serves as release notes body |
 
 ### Workflow
 1. Developer merges PR to `main` with conventional commit messages
@@ -74,7 +73,7 @@ The previous custom changelog system (semantic-release + custom scripts) was **r
 | File | Purpose |
 |------|---------|
 | `.github/release-please-config.json` | Main Release Please configuration |
-| `.github/release-please-manifest.json` | Version tracking |
+| `.release-please-manifest.json` | Version tracking (repo root) |
 | `CHANGELOG.md` | Main changelog (auto-updated) |
-| `.github/workflows/release.yml` | Manual release workflow |
-| `CHANGELOG.md` | Also used as release body |
+| `.github/workflows/release-please.yml` | Official release-please workflow (auto on push to main) |
+| `.github/workflows/release.yml` | Manual binary/package build & publish workflow |

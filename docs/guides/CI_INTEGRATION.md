@@ -315,9 +315,9 @@ pre-commit install
 pre-commit run --all-files
 ```
 
-## Automated Changelog Generation
+## Automated Release Management (Release Please)
 
-SynEvid includes a fully automated changelog system via GitHub Actions that handles the complete workflow from commit → PR → merge → tag → release.
+SynEvid uses **Release Please** (official Google Action) for versioning, changelogs, and GitHub Releases — plus a manual `release.yml` workflow that builds and publishes all binaries/packages.
 
 ### How It Works
 
@@ -325,135 +325,53 @@ SynEvid includes a fully automated changelog system via GitHub Actions that hand
 flowchart TD
     A[Code Commit] --> B[Push Branch]
     B --> C[Open PR]
-    C --> D[CI Creates PR Entry]
-    D --> E[PR Merged]
-    E --> F[Auto-updates CHANGELOG.md]
-    F --> G{Tag Push?}
-    G -->|Yes| H[Generate Version Changelog]
-    G -->|No| I[Semantic Release]
-    I --> J[Auto-tag + Release]
-    J --> K[Update CHANGELOG.md]
-    H --> L[GitHub Release]
-    L --> M[Build Artifacts]
-    K --> L
+    C --> D[ci.yml Tests PR]
+    D --> E[PR Merged to main]
+    E --> F[release-please.yml runs auto]
+    F --> G[Opens chore: release X.Y.Z PR]
+    G --> H[Merge release PR]
+    H --> I[Tag vX.Y.Z + GitHub Release]
+    I --> J[Run release.yml manually]
+    J --> K[~90 signed binaries attached]
 ```
 
-### Automated Workflow
+### Workflow Stages
 
 | Stage | Trigger | Action |
 |-------|---------|--------|
-| **PR Opened** | `pull_request` opened | Creates `CHANGELOG/ENTRIES/PR-<num>.md` with categorized commits |
-| **PR Merged** | PR merged to `main` | Appends summary to `CHANGELOG.md`, archives entry |
-| **Tag Pushed** | `git tag vX.Y.Z` + push | Generates `CHANGELOG/versions/vX.Y.Z.md`, creates GitHub Release |
-| **No Tag** | PR merged, no tag | `semantic-release` auto-tags, releases, updates `CHANGELOG.md` |
+| **PR Opened/Updated** | `pull_request` → `main` | `ci.yml` runs full test suite (once per PR; bot PRs skipped) |
+| **PR Merged** | Push to `main` | `release-please.yml` scans conventional commits, opens release PR |
+| **Release PR Merged** | Push to `main` | Creates tag `vX.Y.Z` + GitHub Release with generated notes |
+| **Binaries** | Manual `workflow_dispatch` on `release.yml` | Builds/signs/publishes ~90 assets to the release |
 
 ### Generated Artifacts
 
 | File | Purpose |
 |------|---------|
-| `CHANGELOG/ENTRIES/PR-<num>.md` | Temporary PR entry (auto-cleaned on merge) |
-| `CHANGELOG.md` | Main aggregated changelog (updated on every merge) |
-| `CHANGELOG/ARCHIVE/YYYY-MM-DD-merged-entries.md` | Permanent archive of merged entries |
-| `CHANGELOG/versions/vX.Y.Z.md` | Version-specific changelog (created on tag) |
+| `CHANGELOG.md` | Auto-updated release notes (owned by Release Please) |
+| `Cargo.toml` | Version bumped by Release Please |
+| `.release-please-manifest.json` | Version tracking (repo root) |
+| GitHub Release assets | Binaries, packages, checksums, signatures, SBOMs (via `release.yml`) |
 
 ### Commit Convention
 
-Use conventional commits for automatic categorization:
-
-| Prefix | Category | Release Bump |
-|--------|----------|--------------|
-| `feat:` | Features | Minor |
-| `fix:` | Bug Fixes | Patch |
-| `perf:` | Improvements | Patch |
-| `refactor:` | Refactoring | Patch |
-| `docs:` | Documentation | Patch |
-| `test:` | Tests | Patch |
-| `chore:` / `ci:` / `build:` | Chores | None |
-| `BREAKING CHANGE:` or `!` | Breaking Changes | Major |
-
-Examples:
-```bash
-feat: add new authentication system
-fix: resolve memory leak in parser
-docs: update API documentation
-refactor: simplify error handling
-test: add integration tests for CLI
-chore: update dependencies
-ci: add Windows test matrix
-BREAKING CHANGE: remove deprecated config option
-feat!: new API with breaking changes
-```
-
-### Integration with SynEvid CI
-
-Add the changelog validation to your CI:
-
-```yaml
-# .github/workflows/synevid.yml
-jobs:
-  changelog-validation:
-    name: Validate Changelog Entry
-    runs-on: ubuntu-latest
-    if: github.event_name == 'pull_request'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Validate PR entry format
-        run: |
-          if [[ -f "CHANGELOG/ENTRIES/PR-${{ github.event.pull_request.number }}.md" ]]; then
-            if ! grep -q "^pr_number:" "CHANGELOG/ENTRIES/PR-${{ github.event.pull_request.number }}.md"; then
-              echo "Error: PR entry missing pr_number"
-              exit 1
-            fi
-          fi
-```
-
-### Version Embedding in Build
-
-The version is automatically embedded into built artifacts:
-
-```bash
-# In your build script
-VERSION=$(git describe --tags --always --dirty)
-cargo build --release -p autopsy-cli
-# Binary will embed version via build.rs or similar
-```
-
-| Artifact | Version Source |
-|----------|----------------|
-| Windows `.exe` | `git describe --tags` |
-| Linux `.deb` / `.rpm` | `git describe --tags` |
-| macOS `.dmg` / `.zip` | `git describe --tags` |
-| Linux `AppImage` | `git describe --tags` |
-| Docker image | `git describe --tags` |
-
-### Manual Operations
-
-```bash
-# View pending entries
-ls CHANGELOG/ENTRIES/
-
-# View main changelog
-cat CHANGELOG.md
-
-# Manually trigger version changelog (after tag)
-TAG_NAME=v0.7.0 bash .github/scripts/generate-version-changelog.sh
-
-# Regenerate all version changelogs
-for tag in $(git tag --sort=version:refname | grep '^v'); do
-  TAG_NAME=$tag bash .github/scripts/generate-version-changelog.sh
-done
-```
+| Prefix | Release Bump |
+|--------|--------------|
+| `feat:` | Minor |
+| `fix:` / `perf:` / `docs:` / `refactor:` / `test:` | Patch |
+| `chore:` / `ci:` / `build:` | No bump |
+| `BREAKING CHANGE:` or `!` | Per `bump-minor-pre-major` config |
 
 ### Configuration
 
 The system is configured via:
-- `.github/workflows/changelog-generator.yml` - Main workflow
-- `.releaserc.json` - Semantic-release configuration
-- `.github/scripts/*.sh` - Generator scripts
-- `.github/workflows/ci.yml` - CI with validation
+- `.github/release-please-config.json` - Release Please configuration
+- `.release-please-manifest.json` - Version tracking
+- `.github/workflows/release-please.yml` - Official release-please workflow
+- `.github/workflows/release.yml` - Binary/package build & publish
+- `.github/workflows/ci.yml` - PR test suite
 
+---
 ---
 
 *Document Version: 2.0*

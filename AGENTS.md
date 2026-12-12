@@ -28,11 +28,11 @@ $$\text{Baseline } A \longrightarrow \text{Impact Assessment} \longrightarrow \t
 
 Every code modification must strictly follow this cycle:
 
-1. **Read Requirements & Traceability:** Check [`docs/requirements/TRACEABILITY.md`](file:///home/ravi/Projects/SynEvid/docs/requirements/TRACEABILITY.md) and relevant ADRs in [`docs/adr/`](file:///home/ravi/Projects/SynEvid/docs/adr/).
+1. **Read Requirements & Traceability:** Check [`docs/requirements/TRACEABILITY.md`](docs/requirements/TRACEABILITY.md) and relevant ADRs in [`docs/adr/`](docs/adr/).
 2. **Implement Minimal Coherent Change:** Keep changes isolated and adhering to strict Rust 2024 / MSRV 1.90+ standards (the floor is measured: the code uses `let`-chains (1.88) and `tree-sitter-language@0.1.8` requires 1.90; see `Cargo.toml` `rust-version`).
 3. **Add Real Tests (100% Verification Coverage):**
    - Unit tests inside crates.
-   - End-to-end integration tests in [`tests/tests/`](file:///home/ravi/Projects/SynEvid/tests/tests/).
+   - End-to-end integration tests in [`tests/integration/`](tests/integration/) (suite crates: `tests/unit`, `tests/integration`, `tests/chaos`, `tests/stress`, `tests/soap`, `tests/security`, `tests/cli-e2e`, `tests/schema_validation`).
    - 100-run golden determinism tests.
    - Negative test cases for invalid syntax and configurations.
 4. **Execute Multi-Stack Quality & Linting Protocol:**
@@ -42,8 +42,8 @@ Every code modification must strictly follow this cycle:
    - **Python (if touched):** `ruff check . --fix`, `ruff format --check .`, `bandit -r benchmarks/`, `pytest`.
    - **TypeScript/Web/IDE (if touched):** `cd apps/mcp-server && npm run typecheck && npm run lint && npm test` (node:test), `cd apps/web-inspector && npm test` (headless, zero-build), and `cd apps/vscode-extension && npm test` (headless, zero-build). No formatter/linter runs outside these packages.
 5. **Production Evidence Documentation:**
-   - Document changes, technical rationale, and test execution telemetry in [`docs/evidence/`](file:///home/ravi/Projects/SynEvid/docs/evidence/) before committing.
-   - Update [`docs/requirements/TRACEABILITY.md`](file:///home/ravi/Projects/SynEvid/docs/requirements/TRACEABILITY.md) and [`CHANGELOG.md`](file:///home/ravi/Projects/SynEvid/CHANGELOG.md).
+   - Document changes, technical rationale, and test execution telemetry in [`docs/evidence/`](docs/evidence/) before committing.
+   - Update [`docs/requirements/TRACEABILITY.md`](docs/requirements/TRACEABILITY.md) and [`CHANGELOG.md`](CHANGELOG.md).
 
 ---
 
@@ -52,4 +52,4 @@ Every code modification must strictly follow this cycle:
 As new crates, languages, adapters, or frontend apps are introduced:
 - Automatically update `Cargo.toml`, `.pre-commit-config.yaml`, `.github/workflows/ci.yml`, and `Makefile`.
 - Keep public JSON schemas in `schemas/` updated and validated.
-- Update this file and [`.agents/rules/agent-engineering-rules.md`](file:///home/ravi/Projects/SynEvid/.agents/rules/agent-engineering-rules.md) to reflect new language-specific rules and boundaries.
+- Update this file and [`.agents/rules/agent-engineering-rules.md`](.agents/rules/agent-engineering-rules.md) to reflect new language-specific rules and boundaries.

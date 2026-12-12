@@ -69,34 +69,7 @@ cargo build --release --workspace
 # ./target/release/autopsy
 ```
 
-### Method 4: Docker
-
-```dockerfile
-# Dockerfile
-FROM rust:1.90-slim as builder
-WORKDIR /app
-COPY . .
-RUN cargo build --release --workspace
-
-FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    git sqlite3 ca-certificates \
-    && rm -rf /var/lib/apt/lists/*
-
-COPY --from=builder /app/target/release/autopsy-daemon /usr/local/bin/
-COPY --from=builder /app/target/release/autopsy /usr/local/bin/
-
-EXPOSE 3333
-ENTRYPOINT ["autopsy-daemon"]
-CMD ["--port", "3333", "--no-auth"]
-```
-
-```bash
-docker build -t synvid/autopsy:0.6.0 .
-docker run -d -p 3333:3333 -v /data:/data synvid/autopsy:0.6.0
-```
-
-### Method 5: Cargo Binstall (Fastest)
+### Method 4: Cargo Binstall (Fastest)
 
 ```bash
 # Install binstall
@@ -310,9 +283,6 @@ cargo uninstall autopsy-daemon autopsy-cli
 
 # Binary
 sudo rm /usr/local/bin/autopsy-daemon /usr/local/bin/autopsy
-
-# Docker
-docker rmi synvid/autopsy:0.6.0
 
 # Systemd
 sudo systemctl stop autopsy-daemon

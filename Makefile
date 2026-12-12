@@ -46,7 +46,7 @@ test-unit-single:
 
 # Unit tests per crate (for focused development)
 test-unit-symbol:
-	cargo test -p autopsy-symbol --lib -- --nocapture
+	cargo test -p autopsy-symbols --lib -- --nocapture
 
 test-unit-graph:
 	cargo test -p autopsy-graph --lib -- --nocapture
@@ -55,7 +55,7 @@ test-unit-storage:
 	cargo test -p autopsy-storage --lib -- --nocapture
 
 test-unit-git:
-	cargo test -p autopsy-git --lib -- --nocapture
+	cargo test -p autopsy-git-engine --lib -- --nocapture
 
 test-unit-diff:
 	cargo test -p autopsy-diff --lib -- --nocapture
@@ -64,7 +64,7 @@ test-unit-envelope:
 	cargo test -p autopsy-envelope --lib -- --nocapture
 
 test-unit-verify:
-	cargo test -p autopsy-verify --lib -- --nocapture
+	cargo test -p autopsy-invariants --lib -- --nocapture
 
 test-unit-catalog:
 	cargo test -p autopsy-catalog --lib -- --nocapture
@@ -73,7 +73,7 @@ test-unit-temporal:
 	cargo test -p autopsy-temporal --lib -- --nocapture
 
 test-unit-contract:
-	cargo test -p autopsy-contract --lib -- --nocapture
+	cargo test -p autopsy-contracts --lib -- --nocapture
 
 test-unit-cli:
 	cargo test -p autopsy-cli --lib -- --nocapture
@@ -83,159 +83,159 @@ test-unit-daemon:
 
 # ===== INTEGRATION TESTS =====
 test-integration:
-	cargo test --workspace --test integration --all-targets -- --nocapture
+	cargo test -p tests_integration --all-targets -- --nocapture
 
 test-integration-single:
-	cargo test --workspace --test integration $(TEST) -- --nocapture
+	cargo test -p tests_integration $(TEST) -- --nocapture
 
 test-integration-repo-lifecycle:
-	cargo test --workspace --test integration repo_lifecycle -- --nocapture
+	cargo test -p tests_integration repo_lifecycle -- --nocapture
 
 test-integration-git:
-	cargo test --workspace --test integration git_integration -- --nocapture
+	cargo test -p tests_integration git_integration -- --nocapture
 
 test-integration-daemon:
-	cargo test --workspace --test integration daemon_lifecycle -- --nocapture
+	cargo test -p tests_integration daemon_lifecycle -- --nocapture
 
 test-integration-impact:
-	cargo test --workspace --test integration impact_analysis -- --nocapture
+	cargo test -p tests_integration impact_analysis -- --nocapture
 
 test-integration-verify:
-	cargo test --workspace --test integration verify_engine -- --nocapture
+	cargo test -p tests_integration verify_engine -- --nocapture
 
 test-integration-session:
-	cargo test --workspace --test integration session_timeline -- --nocapture
+	cargo test -p tests_integration session_timeline -- --nocapture
 
 test-integration-receipts:
-	cargo test --workspace --test integration evidence_receipts -- --nocapture
+	cargo test -p tests_integration evidence_receipts -- --nocapture
 
 test-integration-storage:
-	cargo test --workspace --test integration storage_bounds -- --nocapture
+	cargo test -p tests_integration storage_bounds -- --nocapture
 
 test-integration-cross-client:
-	cargo test --workspace --test integration cross_client -- --nocapture
+	cargo test -p tests_integration cross_client -- --nocapture
 
 # ===== CHAOS / FALSIFICATION TESTS =====
 test-chaos:
-	cargo test --workspace --test chaos --all-targets -- --nocapture
+	cargo test -p tests_chaos --all-targets -- --nocapture
 
 test-chaos-single:
-	cargo test --workspace --test chaos $(TEST) -- --nocapture
+	cargo test -p tests_chaos $(TEST) -- --nocapture
 
 test-chaos-corrupt-sqlite:
-	cargo test --workspace --test chaos corrupt_sqlite -- --nocapture
+	cargo test -p tests_chaos corrupt_sqlite -- --nocapture
 
 test-chaos-truncate-git:
-	cargo test --workspace --test chaos truncate_git_pack -- --nocapture
+	cargo test -p tests_chaos truncate_git_pack -- --nocapture
 
 test-chaos-delete-objects:
-	cargo test --workspace --test chaos delete_referenced_objects -- --nocapture
+	cargo test -p tests_chaos delete_referenced_objects -- --nocapture
 
 test-chaos-kill-daemon:
-	cargo test --workspace --test chaos kill_daemon_during_scan -- --nocapture
+	cargo test -p tests_chaos kill_daemon_during_scan -- --nocapture
 
 test-chaos-disconnect:
-	cargo test --workspace --test chaos disconnect_during_replay -- --nocapture
+	cargo test -p tests_chaos disconnect_during_replay -- --nocapture
 
 test-chaos-expire-auth:
-	cargo test --workspace --test chaos expire_auth -- --nocapture
+	cargo test -p tests_chaos expire_auth -- --nocapture
 
 test-chaos-modify-during-analysis:
-	cargo test --workspace --test chaos modify_during_analysis -- --nocapture
+	cargo test -p tests_chaos modify_during_analysis -- --nocapture
 
 test-chaos-dynamic-imports:
-	cargo test --workspace --test chaos dynamic_imports -- --nocapture
+	cargo test -p tests_chaos dynamic_imports -- --nocapture
 
 test-chaos-exceed-budget:
-	cargo test --workspace --test chaos exceed_budget -- --nocapture
+	cargo test -p tests_chaos exceed_budget -- --nocapture
 
 test-chaos-dirty-worktree:
-	cargo test --workspace --test chaos dirty_worktree -- --nocapture
+	cargo test -p tests_chaos dirty_worktree -- --nocapture
 
 test-chaos-read-only:
-	cargo test --workspace --test chaos read_only_permissions -- --nocapture
+	cargo test -p tests_chaos read_only_permissions -- --nocapture
 
 # ===== STRESS TESTS =====
 test-stress:
-	cargo test --workspace --test stress --all-targets -- --nocapture
+	cargo test -p tests_stress --all-targets -- --nocapture
 
 test-stress-single:
-	cargo test --workspace --test stress $(TEST) -- --nocapture
+	cargo test -p tests_stress $(TEST) -- --nocapture
 
 test-stress-memory:
-	cargo test --workspace --test stress memory_stress -- --nocapture
+	cargo test -p tests_stress memory_stress -- --nocapture
 
 test-stress-cpu:
-	cargo test --workspace --test stress cpu_stress -- --nocapture
+	cargo test -p tests_stress cpu_stress -- --nocapture
 
 test-stress-large-repo:
-	cargo test --workspace --test stress large_repo -- --nocapture
+	cargo test -p tests_stress large_repo -- --nocapture
 
 test-stress-concurrent:
-	cargo test --workspace --test stress concurrent_clients -- --nocapture
+	cargo test -p tests_stress concurrent_clients -- --nocapture
 
 # ===== SOAP PROTOCOL TESTS =====
 test-soap:
-	cargo test --workspace --test soap --all-targets -- --nocapture
+	cargo test -p tests_soap --all-targets -- --nocapture
 
 test-soap-single:
-	cargo test --workspace --test soap $(TEST) -- --nocapture
+	cargo test -p tests_soap $(TEST) -- --nocapture
 
 test-soap-envelope:
-	cargo test --workspace --test soap soap_envelope -- --nocapture
+	cargo test -p tests_soap soap_envelope -- --nocapture
 
 test-soap-fault:
-	cargo test --workspace --test soap soap_fault -- --nocapture
+	cargo test -p tests_soap soap_fault -- --nocapture
 
 test-soap-attachment:
-	cargo test --workspace --test soap soap_attachment -- --nocapture
+	cargo test -p tests_soap soap_attachment -- --nocapture
 
 test-soap-ws-addressing:
-	cargo test --workspace --test soap ws_addressing -- --nocapture
+	cargo test -p tests_soap ws_addressing -- --nocapture
 
 test-soap-ws-security:
-	cargo test --workspace --test soap ws_security -- --nocapture
+	cargo test -p tests_soap ws_security -- --nocapture
 
 # ===== SECURITY TESTS =====
 test-security:
-	cargo test --workspace --test security --all-targets -- --nocapture
+	cargo test -p tests_security --all-targets -- --nocapture
 
 test-security-single:
-	cargo test --workspace --test security $(TEST) -- --nocapture
+	cargo test -p tests_security $(TEST) -- --nocapture
 
 test-security-path-traversal:
-	cargo test --workspace --test security path_traversal -- --nocapture
+	cargo test -p tests_security path_traversal -- --nocapture
 
 test-security-symlink:
-	cargo test --workspace --test security symlink_escape -- --nocapture
+	cargo test -p tests_security symlink_escape -- --nocapture
 
 test-security-resource-bounds:
-	cargo test --workspace --test security resource_bounds -- --nocapture
+	cargo test -p tests_security resource_bounds -- --nocapture
 
 test-security-subprocess:
-	cargo test --workspace --test security subprocess_execution -- --nocapture
+	cargo test -p tests_security subprocess_execution -- --nocapture
 
 test-security-network:
-	cargo test --workspace --test security network_socket -- --nocapture
+	cargo test -p tests_security network_socket -- --nocapture
 
 # ===== CLI/TUI/MCP E2E TESTS =====
 test-cli-e2e:
-	cargo test --workspace --test cli-e2e --all-targets -- --nocapture
+	cargo test -p tests_cli_e2e --all-targets -- --nocapture
 
 test-cli-e2e-single:
-	cargo test --workspace --test cli-e2e $(TEST) -- --nocapture
+	cargo test -p tests_cli_e2e $(TEST) -- --nocapture
 
 test-cli-cross-client:
-	cargo test --workspace --test cli-e2e cli_cross_client -- --nocapture
+	cargo test -p tests_cli_e2e cli_cross_client -- --nocapture
 
 test-cli-mcp-protocol:
-	cargo test --workspace --test cli-e2e mcp_protocol -- --nocapture
+	cargo test -p tests_cli_e2e mcp_protocol -- --nocapture
 
 test-cli-tui:
-	cargo test --workspace --test cli-e2e tui_interaction -- --nocapture
+	cargo test -p tests_cli_e2e tui_interaction -- --nocapture
 
 test-cli-output:
-	cargo test --workspace --test cli-e2e cli_output_format -- --nocapture
+	cargo test -p tests_cli_e2e cli_output_format -- --nocapture
 
 # ===== PLAYWRIGHT WEB E2E =====
 test-web-e2e:
@@ -368,7 +368,7 @@ test-determinism:
 
 test-determinism-100:
 	cargo test -p autopsy-repo -- test_compute_snapshot_id_golden_100_runs -- --nocapture
-	cargo test -p autopsy-tests -- test_e2e_snapshot_id_100_runs_determinism -- --nocapture
+	cargo test --workspace snapshot_id_100_runs_determinism -- --nocapture
 	SYNEVID_FULL_HISTORY_DETERMINISM=1 cargo test -p autopsy-cli --test step44_cli_extensions gate_a_history_report_is_byte_identical_across_one_hundred_runs -- --exact --nocapture
 
 # ===== ARCHITECTURE BOUNDARIES =====
@@ -382,7 +382,7 @@ check-schema:
 
 # Schema validation as test
 test-schema:
-	cargo test --workspace --test schema_validation 2>/dev/null || echo "schema_validation test not yet implemented"
+	cargo test -p schema_validation 2>/dev/null || echo "schema_validation test not yet implemented"
 
 # ===== CROSS-PLATFORM =====
 check-cross-platform:
@@ -399,6 +399,10 @@ test-all: test-rust test-web test-electron-full test-mcp test-install check-arch
 
 # ===== CI PIPELINE =====
 ci: pre-commit check-schema test-unit test-integration test-chaos test-stress test-soap test-security test-cli-e2e test-web-e2e test-electron test-mcp test-install check-arch test-determinism
+
+# Convenience aliases referenced by CONTRIBUTING.md / AGENTS.md / INSTRUCTIONS.md
+check: ci
+test: test-rust
 
 # ===== DEVELOPMENT HELPERS =====
 dev-web:
@@ -418,7 +422,7 @@ build-all:
 
 # Generate golden fixtures (run once after implementation)
 generate-golden:
-	cargo test --workspace --test integration -- --nocapture 2>&1 | tee golden-generation.log
+	cargo test -p tests_integration -- --nocapture 2>&1 | tee golden-generation.log
 	@echo "Golden fixtures should be generated in tests/fixtures/golden/envelopes/"
 
 # Clean all build artifacts

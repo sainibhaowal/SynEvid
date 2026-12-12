@@ -2,163 +2,99 @@
 
 ## Overview
 
-SynEvid uses a fully automated changelog and release system via GitHub Actions. The process is designed to be zero-config after initial setup — just push, PR, merge, and optionally tag.
+SynEvid uses **two workflows** for releases:
 
-## Automated Workflow
+| Workflow | Trigger | Purpose |
+|----------|---------|---------|
+| `release-please.yml` | Automatic on push to `main` (official Google Action) | Version number, changelog, tag, GitHub Release page |
+| `release.yml` | Manual (`workflow_dispatch`) | Builds ~90 binaries/packages, signs them, attaches to the release |
 
-### 1. Development → PR (No Tag)
+`ci.yml` tests every pull request to `main` once; it does not run on merges or tags.
+
+## The Full Release Cycle
+
+### 1. Develop → PR → CI → Merge
 
 ```bash
-# Normal development workflow
+git checkout -b feature/my-change
 git commit -m "feat: add new feature"
-git push origin feature-branch
+git push origin feature/my-change
 # Open PR on GitHub
 ```
 
-**Automatic:** CI creates `CHANGELOG/ENTRIES/PR-<num>.md` with categorized commits.
+**Automatic:** `ci.yml` runs all checks (fmt, clippy, audit, tests on 3 OS, node tests, arch/determinism). Merge when green.
 
-### 2. PR Merged to Main
+### 2. Merge to Main → Release Please (Automatic)
 
-```bash
-# Click "Merge" on GitHub
-```
+When your PR merges to `main`, `release-please.yml` runs automatically and:
 
-**Automatic:**
-- Appends one-line summary to `CHANGELOG.md` under `## Unreleased`
-- Archives full entry to `CHANGELOG/ARCHIVE/YYYY-MM-DD-merged-entries.md`
-- Removes `CHANGELOG/ENTRIES/PR-<num>.md`
+- Analyzes conventional commits since the last release
+- Opens/updates a **`chore: release X.Y.Z` PR** containing:
+  - `Cargo.toml` version bump
+  - `CHANGELOG.md` updated with grouped release notes
+  - `.release-please-manifest.json` updated
+- CI is **skipped** on this PR (bot-authored)
 
-### 3a. Manual Tag Push (Recommended for Major/Minor)
+**You:** review the release PR, then merge it.
 
-```bash
-git tag v0.7.0
-git push origin v0.7.0
-```
+### 3. Merge Release PR → Tag + Release (Automatic)
 
-**Automatic:**
-- Generates `CHANGELOG/versions/v0.7.0.md` with full details
-- Creates GitHub Release with that changelog as body
-- Attaches source archives
+When the release PR merges, release-please automatically:
 
-### 3b. No Tag → Semantic Release (Auto)
+- Creates git tag `vX.Y.Z`
+- Creates the **GitHub Release page** with generated notes as the body
+- GitHub auto-attaches source code archives (zip/tar.gz)
+
+### 4. Build & Publish Binaries (Manual)
 
 ```bash
-# Just merge PRs to main, no tag
+# GitHub → Actions → Release → Run workflow → enter tag (e.g. v0.7.0)
 ```
 
-**Automatic:**
-- `semantic-release` runs after merge
-- Analyzes commits since last tag (conventionalcommits)
-- Determines version bump: `feat`→minor, `fix`→patch, `!`→major
-- Creates tag, release, and version changelog
-- **Updates main `CHANGELOG.md` with version entry**
-- Publishes to npm/GitHub if configured
+`release.yml` then builds and attaches ~90 assets:
 
-### 4. Build Artifacts Embed Version
+- Raw CLI binaries (Linux gnu/musl × x86/ARM, Windows x64/ARM, macOS x64/ARM + universal)
+- Linux packages (.deb, .rpm, AppImage ×4)
+- Windows portable zips, macOS .dmg/.pkg installers
+- Package-manager manifests (Homebrew, Scoop, Winget) with real SHA-256 hashes
+- SHA-256/SHA-512 checksums, cosign signatures + bundles, SBOMs, SLSA provenance
 
-```bash
-# Build scripts read version from tag
-VERSION=$(git describe --tags --always --dirty)
-```
-
-| Artifact | Version Source |
-|----------|----------------|
-| Windows `.exe` | `git describe --tags` |
-| Linux `.deb` / `.rpm` | `git describe --tags` |
-| macOS `.dmg` / `.zip` | `git describe --tags` |
-| Linux `AppImage` | `git describe --tags` |
-| Docker image | `git describe --tags` |
-
-## Release Checklist
-
-### Pre-Release
-- [ ] All CI passing on main
-- [ ] No pending PR entries in `CHANGELOG/ENTRIES/`
-- [ ] Version bump decision made (manual tag vs semantic-release)
-
-### Release (Manual Tag)
-- [ ] `git tag vX.Y.Z`
-- [ ] `git push origin vX.Y.Z`
-- [ ] Verify GitHub Release created with changelog
-- [ ] Verify artifacts built on all platforms
-
-### Post-Release
-- [ ] Verify `CHANGELOG.md` updated with version entry
-- [ ] Verify `CHANGELOG/versions/vX.Y.Z.md` exists
-- [ ] Verify GitHub Release has correct changelog body
-- [ ] Verify artifacts built and uploaded
+On failure, the `rollback` job deletes the release and tag automatically.
 
 ## Commit Convention
 
-Use conventional commits for automatic categorization:
+Release Please uses conventional commits for versioning:
 
-| Prefix | Category | Release Bump |
-|--------|----------|--------------|
-| `feat:` | Features | Minor |
-| `fix:` | Bug Fixes | Patch |
-| `perf:` | Improvements | Patch |
-| `refactor:` | Refactoring | Patch |
-| `docs:` | Documentation | Patch |
-| `test:` | Tests | Patch |
-| `chore:` / `ci:` / `build:` | Chores | None |
-| `BREAKING CHANGE:` or `!` | Breaking Changes | Major |
+| Prefix | Release Bump |
+|--------|--------------|
+| `feat:` | Minor (`0.7.0` → `0.8.0`) |
+| `fix:` / `perf:` / `docs:` / `refactor:` / `test:` | Patch (`0.7.0` → `0.7.1`) |
+| `BREAKING CHANGE:` or `!` | Major (per config; `bump-minor-pre-major` keeps `0.x`) |
+| `chore:` / `ci:` / `build:` | No version bump |
 
-Examples:
-```
-feat: add new authentication system
-fix: resolve memory leak in parser
-docs: update API documentation
-refactor: simplify error handling
-test: add integration tests for CLI
-chore: update dependencies
-ci: add Windows test matrix
-BREAKING CHANGE: remove deprecated config option
-feat!: new API with breaking changes
-```
-
-## Troubleshooting
-
-| Issue | Solution |
-|-------|----------|
-| PR entry not created | Check CI logs for `collect-changes` job |
-| Changelog not updated on merge | Check `aggregate-on-merge` job ran; verify PR merged to `main` |
-| Version changelog missing | Verify tag format `vX.Y.Z`; check `generate-version-changelog` job |
-| Semantic release not triggering | Ensure no manual tag pushed; check `semantic-release` job condition |
-| CHANGELOG.md not updated after semantic release | Check `semantic-release` job step "Update CHANGELOG.md after semantic release" |
-
-## Manual Operations
-
-```bash
-# View pending entries
-ls CHANGELOG/ENTRIES/
-
-# View main changelog
-cat CHANGELOG.md
-
-# Manually trigger version changelog (after tag)
-TAG_NAME=v0.7.0 bash .github/scripts/generate-version-changelog.sh
-
-# Regenerate all version changelogs
-for tag in $(git tag --sort=version:refname | grep '^v'); do
-  TAG_NAME=$tag bash .github/scripts/generate-version-changelog.sh
-done
-
-# Update main changelog for a release
-TAG_NAME=v0.7.0 bash .github/scripts/update-changelog-for-release.sh
-```
+Version format is permanently `v0.<milestone>.<patch>` — never `v1.0.0`.
 
 ## Configuration Files
 
 | File | Purpose |
 |------|---------|
-| `.github/workflows/changelog-generator.yml` | Main workflow |
-| `.releaserc.json` | Semantic-release config |
-| `package.json` | npm deps |
-| `.github/scripts/*.sh` | Generator scripts |
-| `.github/workflows/ci.yml` | CI with validation |
+| `.github/release-please-config.json` | Release Please config (cargo type, conventional commits) |
+| `.release-please-manifest.json` | Version tracking (repo root, official schema) |
+| `.github/workflows/release-please.yml` | Official release-please workflow |
+| `.github/workflows/release.yml` | Binary/package build & publish workflow |
+| `.github/workflows/ci.yml` | PR test suite |
+| `CHANGELOG.md` | Auto-maintained by Release Please |
+
+## Troubleshooting
+
+| Issue | Solution |
+|-------|----------|
+| No release PR opened | Check `release-please.yml` run logs; ensure commits use conventional prefixes |
+| Wrong version bump | Check commit messages — `feat:` = minor, `fix:` = patch |
+| Release PR CI shows skipped | Expected — bot PRs skip CI by design |
+| `release.yml` fails | Check the failing job logs; rollback auto-cleans the release/tag |
+| Missing binaries on release | Re-run `release.yml` with the same tag — it re-attaches assets |
 
 ---
 
-*Document Version: 2.0*
-*Last Updated: 2026-12-07*
-*Next Review: 2025-06-07*
+*Document Version: 3.0 — rewritten for release-please + release.yml architecture*

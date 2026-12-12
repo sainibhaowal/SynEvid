@@ -99,7 +99,7 @@ These are **release assets for reference/submission** — publishing to Homebrew
 | `*.sbom.json` / `*.spdx.json` | `generate-sbom.sh` | Software Bill of Materials |
 | `provenance-*.json` | `generate-provenance.sh` + `attest-build-provenance` | SLSA build provenance attestation |
 
-The one-line installers (`scripts/install.sh`, `scripts/install.ps1`) download `releases/latest/download/autopsy-<triple>[.exe]`, verify against `SHA256SUMS.txt` (fatal on mismatch), restore the execute bit, install to `~/.local/bin`, configure PATH, and wire agent hosts.
+The one-line installers (`scripts/install/install.sh`, `scripts/install/install.ps1`) download `releases/latest/download/autopsy-<triple>[.exe]`, verify against `SHA256SUMS.txt` (fatal on mismatch), restore the execute bit, install to `~/.local/bin`, configure PATH, and wire agent hosts.
 
 ---
 

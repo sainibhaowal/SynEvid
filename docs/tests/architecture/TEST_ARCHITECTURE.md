@@ -190,7 +190,7 @@ test-results/evidence/<test-name>/
 
 ### 100-Run Verification
 ```bash
-./scripts/verify-determinism.sh
+./scripts/verify/verify-determinism.sh
 # 1. autopsy-repo: test_compute_snapshot_id_golden_100_runs
 # 2. autopsy-tests: test_e2e_snapshot_id_100_runs_determinism
 # 3. autopsy-cli: gate_a_history_report_is_byte_identical_across_one_hundred_runs
@@ -243,7 +243,7 @@ curl -X POST http://localhost:3333/api/v1/baseline ...
 
 ### Gate G7 Verification
 ```bash
-./scripts/gate-g7.sh
+./scripts/verify/gate-g7.sh
 ```
 
 ---

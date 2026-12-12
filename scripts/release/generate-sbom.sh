@@ -26,17 +26,21 @@ cargo cyclonedx -o "${ARTIFACT_DIR}/sbom-${TAG}.json" --format json
 # Also generate SPDX format
 cargo cyclonedx -o "${ARTIFACT_DIR}/sbom-${TAG}.spdx.json" --format spdx
 
-# Generate SBOM for each platform artifact
+# Generate SBOM for each platform artifact (bundled into zip later)
 for artifact in "${ARTIFACT_DIR}"/*; do
+  # Only payload binaries/packages get a per-artifact SBOM — skip metadata
+  # (.json/.txt/.sig/.sigstore) to avoid sbom-of-sbom recursion.
+  case "$artifact" in
+    *.json|*.txt|*.sig|*.sigstore) continue ;;
+  esac
   if [[ -f "$artifact" ]]; then
     base=$(basename "$artifact")
     echo "Generating SBOM for $base..."
-    # Create a minimal SBOM for the binary
     cat > "${ARTIFACT_DIR}/${base}.sbom.json" <<EOF
 {
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
-  "serialNumber": "urn:uuid:$(uuidgen)",
+  "serialNumber": "urn:uuid:$(cat /proc/sys/kernel/random/uuid 2>/dev/null || uuidgen 2>/dev/null || echo "$(date +%s)-$$")",
   "version": 1,
   "metadata": {
     "timestamp": "$(date -u +"%Y-%m-%dT%H:%M:%SZ")",

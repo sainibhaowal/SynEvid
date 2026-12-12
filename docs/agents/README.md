@@ -30,12 +30,12 @@ This directory indexes the material an agent — or the engineer wiring it — n
 
 ## Host wiring
 
-- [`scripts/setup-agent-hosts.py`](../../scripts/setup-agent-hosts.py) detects and
+- [`scripts/install/setup-agent-hosts.py`](../../scripts/install/setup-agent-hosts.py) detects and
   configures Claude Code / Claude Desktop, Cursor, Windsurf, VS Code, opencode,
   and Gemini CLI (re-run safe; timestamped backups).
 - [`agents/hooks/autopsy-session.sh`](../../agents/hooks/autopsy-session.sh) (opt-in)
   records a repair-loop session receipt per commit;
   [`agents/hooks/safe-edit.sh`](../../agents/hooks/safe-edit.sh) is an advisory,
   fail-open pre-edit blast-radius prompt.
-- [`scripts/install.sh`](../../scripts/install.sh) installs both `autopsy` and
+- [`scripts/install/install.sh`](../../scripts/install/install.sh) installs both `autopsy` and
   `synevid-lsp` (prebuilt release binary or source build).

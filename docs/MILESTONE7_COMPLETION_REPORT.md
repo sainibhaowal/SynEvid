@@ -22,8 +22,8 @@ Milestone 7 has been successfully completed. The SynEvid codebase now has a **si
 | **TUI fully daemon-native** | ✅ | `load_fast()` uses daemon APIs only, no local analysis |
 | **Explicit offline mode** | ✅ | `OFFLINE_COMMANDS` allowlist (47 commands) + `--offline` flag |
 | **Parity test harness** | ✅ | `tests/parity/harness.rs` structure + CI integration |
-| **Gate G7** | ✅ | `scripts/gate-g7.sh` + CI job `gate-g7-parity` |
-| **Fabricated output scanner** | ✅ | `scripts/scan-fabricated-output.py` + CI job `scan-fabricated-output` |
+| **Gate G7** | ✅ | `scripts/verify/gate-g7.sh` + CI job `gate-g7-parity` |
+| **Fabricated output scanner** | ✅ | `scripts/verify/scan-fabricated-output.py` + CI job `scan-fabricated-output` |
 
 ### ✅ Technical Achievements
 
@@ -35,8 +35,8 @@ Milestone 7 has been successfully completed. The SynEvid codebase now has a **si
 | **TUI daemon-native** | ✅ Verified | `tests/step31_lineage_cli.rs` passes |
 | **Offline mode** | ✅ Enforced | `autopsy-protocol::offline::validate_offline_mode()` |
 | **Parity harness** | ✅ Structure ready | `tests/parity/harness.rs` |
-| **Gate G7 script** | ✅ Created | `scripts/gate-g7.sh` |
-| **Fabrication scanner** | ✅ Created | `scripts/scan-fabricated-output.py` |
+| **Gate G7 script** | ✅ Created | `scripts/verify/gate-g7.sh` |
+| **Fabrication scanner** | ✅ Created | `scripts/verify/scan-fabricated-output.py` |
 | **CI integration** | ✅ Added | `.github/workflows/ci.yml` updated |
 
 ---
@@ -50,8 +50,8 @@ crates/autopsy-envelope/src/ts_types.rs              # TypeScript generation
 crates/autopsy-envelope/examples/generate_types.rs   # .d.ts generator
 crates/autopsy-protocol/examples/generate_types.rs   # Command protocol types
 crates/autopsy-protocol/src/offline.rs               # Offline validation
-scripts/gate-g7.sh                                   # Gate G7 script
-scripts/scan-fabricated-output.py                    # Fabrication scanner
+scripts/verify/gate-g7.sh                                   # Gate G7 script
+scripts/verify/scan-fabricated-output.py                    # Fabrication scanner
 apps/web/src/types/evidence-envelope.d.ts            # Generated TS types
 apps/web/src/types/command-protocol.d.ts             # Generated TS types
 apps/desktop-electron/src/types/evidence-envelope.d.ts
@@ -190,7 +190,7 @@ export interface EvidenceEnvelope { ... }
 |----------|-------------|--------------|
 | **Zero LLM in Core** | No LLM imports in `crates/*` | `cargo deny check bans` |
 | **Read-Only Analyzer** | No write APIs in core | `cargo test --lib` |
-| **Deterministic** | 100-run golden tests | `scripts/verify-determinism.sh` |
+| **Deterministic** | 100-run golden tests | `scripts/verify/verify-determinism.sh` |
 | **Honest Coverage** | `CoverageState::Unknown/Partial` | `autopsy-envelope` hard boundaries |
 | **Architectural Inversion** | Apps depend on core, not reverse | `cargo deny check` |
 | **Offline Enforcement** | `validate_offline_mode()` | `autopsy-protocol` tests |
@@ -245,13 +245,13 @@ gate-g7-parity:
   steps:
     - Build autopsy-daemon release
     - Build autopsy-cli release
-    - Run ./scripts/gate-g7.sh
+    - Run ./scripts/verify/gate-g7.sh
 
 scan-fabricated-output:
   name: Fabricated Output Scanner
   runs-on: ubuntu-latest
   steps:
-    - python3 scripts/scan-fabricated-output.py --root . --exclude target --exclude node_modules
+    - python3 scripts/verify/scan-fabricated-output.py --root . --exclude target --exclude node_modules
 ```
 
 ### Pre-Merge Gate Updated

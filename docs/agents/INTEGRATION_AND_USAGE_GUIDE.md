@@ -29,7 +29,7 @@ SynEvid provides an official Model Context Protocol (MCP) server speaking newlin
 |---|---|---|
 | **Zero-Install (`npx @synevid/mcp`)** | Simplest for local development; no manual clone or build required. | `npx -y @synevid/mcp` |
 | **Installed User Binary** | Standard after running the one-line installer (`install.sh` / `install.ps1`). | Node running bundled server or `synevid-mcp` |
-| **Automatic Multi-Host Wiring** | One-shot setup across all installed AI tools with automated backups. | `python3 scripts/setup-agent-hosts.py --hooks` |
+| **Automatic Multi-Host Wiring** | One-shot setup across all installed AI tools with automated backups. | `python3 scripts/install/setup-agent-hosts.py --hooks` |
 
 ---
 
@@ -98,7 +98,7 @@ Or in `~/.claude.json` / `~/.claude/config.json`:
 To automatically run invariant checks and generate a forensic trajectory report whenever Claude Code completes a task:
 ```bash
 # Automatically wires the Claude Code Stop hook
-python3 scripts/setup-agent-hosts.py --hooks
+python3 scripts/install/setup-agent-hosts.py --hooks
 ```
 This registers [`agents/hooks/autopsy-task-complete.sh`](file:///agents/hooks/autopsy-task-complete.sh), ensuring `.autopsy/runs/latest.md` is updated after every task.
 
@@ -192,13 +192,13 @@ The included host-setup tool detects installed agent environments, validates con
 
 ```bash
 # 1. Preview changes (dry run)
-python3 scripts/setup-agent-hosts.py --check
+python3 scripts/install/setup-agent-hosts.py --check
 
 # 2. Wire MCP servers + advisory pre-edit and task-complete hooks
-python3 scripts/setup-agent-hosts.py --hooks
+python3 scripts/install/setup-agent-hosts.py --hooks
 
 # 3. Cleanly unwire and restore original configuration
-python3 scripts/setup-agent-hosts.py --unwire
+python3 scripts/install/setup-agent-hosts.py --unwire
 ```
 
 Supported hosts: Claude Code, Claude Desktop, Cursor, Windsurf, VS Code, opencode, Gemini CLI.
@@ -307,17 +307,7 @@ uvx synevid doctor
 uvx --from synevid autopsy verify
 ```
 
-### 5. Multi-Arch Docker Container
-Prebuilt for `linux/amd64` and `linux/arm64` non-root containers:
-```bash
-# Verify architectural invariants inside a container
-docker run --rm -v "$PWD:/repo" ghcr.io/sainibhaowal/synevid verify
-
-# Run interactive terminal dashboard in Docker
-docker run --rm -it -v "$PWD:/repo" ghcr.io/sainibhaowal/synevid tui
-```
-
-### 6. Linux Native Packages (`.deb` & `.rpm`)
+### 5. Linux Native Packages (`.deb` & `.rpm`)
 - **Debian / Ubuntu:** `sudo dpkg -i synevid_0.1.0_amd64.deb`
 - **Fedora / RHEL:** `sudo rpm -Uvh synevid-0.1.0-1.x86_64.rpm`
 

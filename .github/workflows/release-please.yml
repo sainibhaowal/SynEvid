@@ -1,6 +1,9 @@
 name: Release Please
 
 on:
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -11,104 +14,10 @@ jobs:
   release-please:
     name: Release Please
     runs-on: ubuntu-latest
-    outputs:
-      releases_created: ${{ steps.release_please.outputs.releases_created }}
-      tag_name: ${{ steps.release_please.outputs.tag_name }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          ref: ${{ github.ref }}
-          token: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Release Please
-        id: release_please
         uses: googleapis/release-please-action@v4
         with:
           config-file: .github/release-please-config.json
+          manifest-file: .release-please-manifest.json
           token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Update Cargo.toml version
-        if: ${{ steps.release_please.outputs.releases_created == 'true' }}
-        run: |
-          # Version is updated by release-please in Cargo.toml
-          echo "Version updated by Release Please"
-
-      - name: Generate changelog
-        if: ${{ steps.release_please.outputs.releases_created == 'true' }}
-        run: |
-          # Release Please updates CHANGELOG.md automatically
-          echo "Changelog updated"
-
-      - name: Create version-specific changelog + lightweight index
-        if: ${{ steps.release_please.outputs.releases_created == 'true' }}
-        run: |
-          TAG="${{ steps.release_please.outputs.tag_name }}"   # e.g., v0.7.0
-          VER="${TAG#v}"                                      # 0.7.0
-          DATE=$(date +%Y-%m-%d)
-          
-          # 1. Extract FULL section from CHANGELOG.md (what Release Please wrote)
-          awk -v target="## $VER" '
-            $0 ~ "^" target { capture=1 }
-            capture { lines[NR]=$0 }
-            capture && /^## [0-9]+\.[0-9]+\.[0-9]+/ && $0 !~ "^" target { exit }
-            END { for (i in lines) print lines[i] }
-          ' CHANGELOG.md > "CHANGELOG/CHANGELOG-${TAG}.md"
-          
-          mkdir -p CHANGELOG
-          
-          # 2. Extract SUMMARY METRICS for lightweight index
-          FEAT_COUNT=$(grep -c "^- feat" "CHANGELOG/CHANGELOG-${TAG}.md" || echo 0)
-          FIX_COUNT=$(grep -c "^- fix" "CHANGELOG/CHANGELOG-${TAG}.md" || echo 0)
-          PERF_COUNT=$(grep -c "^- perf" "CHANGELOG/CHANGELOG-${TAG}.md" || echo 0)
-          DOC_COUNT=$(grep -c "^- docs" "CHANGELOG/CHANGELOG-${TAG}.md" || echo 0)
-          TOTAL_COMMITS=$((FEAT_COUNT + FIX_COUNT + PERF_COUNT + DOC_COUNT))
-          
-          # 3. Build lightweight index line for CHANGELOG.md
-          INDEX_LINE="| ${VER} | ${DATE} | ${TOTAL_COMMITS} | ${FEAT_COUNT} | ${FIX_COUNT} | ${PERF_COUNT} | 0 |"
-          
-          # 4. Rebuild CHANGELOG.md as lightweight index table
-          # Keep header + existing index lines (skip old full sections)
-          {
-            echo "# Changelog"
-            echo ""
-            echo "| Version | Date       | Commits | Features | Fixes | Perf | Docs |"
-            echo "|---------|------------|---------|----------|-------|------|------|"
-            echo "${INDEX_LINE}"
-            # Keep previous index lines only (lines starting with | and version pattern)
-            awk '/^\| [0-9]+\.[0-9]+\.[0-9]+ / { print }' CHANGELOG.md
-          } > CHANGELOG.md.new
-          
-          mv CHANGELOG.md.new CHANGELOG.md
-          
-          # 4. Commit both files
-          mkdir -p CHANGELOG
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add CHANGELOG.md "CHANGELOG/CHANGELOG-${TAG}.md"
-          git commit -m "chore: add ${TAG} changelog + update index"
-          git push
-
-  release:
-    name: Create GitHub Release
-    needs: release-please
-    if: ${{ needs.release-please.outputs.releases_created == 'true' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Create Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ needs.release-please.outputs.tag_name }}
-          body_path: CHANGELOG.md
-          generate_release_notes: false
-          draft: false
-          prerelease: false
-          files: |
-            # Populated by release.yml after desktop builds complete
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

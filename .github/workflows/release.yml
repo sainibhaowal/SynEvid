@@ -1,6 +1,9 @@
 name: Release
 
 on:
+  push:
+    tags:
+      - 'v*'
   workflow_dispatch:
     inputs:
       tag:
@@ -9,11 +12,11 @@ on:
         type: string
 
 env:
-  RELEASE_TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
+  RELEASE_TAG: ${{ github.event.release.tag_name || github.event.inputs.tag || github.ref_name }}
 
 permissions:
   contents: write
-  id-token: write  # Required for cosign keyless signing
+  id-token: write  # Required for SLSA build attestation (actions/attest-build-provenance)
   attestations: write  # Required for provenance
 
 jobs:
@@ -47,6 +50,9 @@ jobs:
           ref: ${{ env.RELEASE_TAG }}
           token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Use latest release scripts from main
+        run: git checkout origin/main -- scripts/
+
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
@@ -61,7 +67,13 @@ jobs:
         run: |
           if [ "${{ matrix.libc }}" = "musl" ]; then
             TRIPLE_UPPER="$(echo '${{ matrix.target }}' | tr '[:lower:]-' '[:upper:]_')"
-            export "CARGO_TARGET_${TRIPLE_UPPER}_LINKER=musl-gcc"
+            if command -v musl-gcc >/dev/null 2>&1; then
+              echo "using musl-gcc linker for ${{ matrix.target }}"
+              musl-gcc --version | head -1
+              export "CARGO_TARGET_${TRIPLE_UPPER}_LINKER=musl-gcc"
+            else
+              echo "musl-gcc unavailable; relying on Rust musl self-contained linking (rust-lld)"
+            fi
             export RUSTFLAGS="-C target-feature=+crt-static"
           fi
           cargo build --release -p autopsy-cli --target ${{ matrix.target }}
@@ -273,6 +285,9 @@ jobs:
           ref: ${{ env.RELEASE_TAG }}
           token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Use latest release scripts from main
+        run: git checkout origin/main -- scripts/
+
       - uses: actions/download-artifact@v4
         with:
           pattern: linux-artifacts-*
@@ -432,11 +447,6 @@ jobs:
           chmod +x scripts/release/generate-sbom.sh
           bash scripts/release/generate-sbom.sh ${{ env.RELEASE_TAG }} dist
 
-      - name: Generate Checksums
-        run: |
-          chmod +x scripts/release/generate-checksums.sh
-          bash scripts/release/generate-checksums.sh dist
-
       - name: Sign Artifacts with cosign (keyless)
         run: |
           chmod +x scripts/release/sign-artifacts.sh
@@ -446,6 +456,25 @@ jobs:
         run: |
           chmod +x scripts/release/generate-provenance.sh
           bash scripts/release/generate-provenance.sh ${{ env.RELEASE_TAG }} dist
+
+      - name: Bundle signatures and per-binary SBOMs into archives
+        run: |
+          TAG="${{ env.RELEASE_TAG }}"
+          cd dist
+          mkdir -p _sigs _sboms
+          mv ./*.sig ./*.sigstore _sigs/ 2>/dev/null || true
+          for f in ./*.sbom.json; do
+            [ -f "$f" ] && mv "$f" _sboms/
+          done
+          (cd _sigs && zip -qr "../synevid-${TAG}-signatures.zip" .)
+          (cd _sboms && zip -qr "../synevid-${TAG}-sboms.zip" .)
+          rm -rf _sigs _sboms
+          ls -la synevid-${TAG}-signatures.zip synevid-${TAG}-sboms.zip
+
+      - name: Generate Checksums
+        run: |
+          chmod +x scripts/release/generate-checksums.sh
+          bash scripts/release/generate-checksums.sh dist
 
       - name: Upload all release assets
         uses: actions/upload-artifact@v4
@@ -467,58 +496,15 @@ jobs:
         with:
           subject-path: dist/*
 
-      - name: Update CHANGELOG.md with release entry
-        run: |
-          TAG="${{ env.RELEASE_TAG }}"
-          DATE=$(date -u +"%Y-%m-%d")
-
-          if [ -f "CHANGELOG.md" ]; then
-            content=$(cat CHANGELOG.md)
-          else
-            content="# Changelog\n\nAll notable changes to this project will be documented in this file."
-          fi
-
-          if echo "$content" | grep -q "^## Unreleased"; then
-            new_content=$(echo "$content" | awk -v tag="$TAG" -v date="$DATE" '
-              /^## Unreleased/ { print; print ""; print "- **" tag "** (" date "): Release published"; print ""; print "[Full changelog](CHANGELOG/versions/" tag ".md)"; print ""; next }
-              { print }
-            ')
-          else
-            new_content=$(echo "$content" | awk -v tag="$TAG" -v date="$DATE" '
-              NR==1 { print; print ""; print "## Unreleased"; print ""; print "- **" tag "** (" date "): Release published"; print ""; print "[Full changelog](CHANGELOG/versions/" tag ".md)"; print ""; next }
-              { print }
-            ')
-          fi
-
-          echo "$new_content" > CHANGELOG.md
-
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add CHANGELOG.md
-          git commit -m "chore: add $TAG to changelog [skip ci]" || true
-          git push origin HEAD:main || true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
   rollback:
-    name: Rollback Release (on failure)
+    name: Report Failure (release preserved)
     if: failure()
     needs: [build-linux, build-windows, build-macos, build-macos-universal, publish-release]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-          ref: ${{ env.RELEASE_TAG }}
-          token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Rollback Release
+      - name: Warn — release and tag are preserved
         run: |
-          TAG="${{ env.RELEASE_TAG }}"
-          echo "Rolling back release: $TAG"
-          gh release delete "$TAG" --yes --cleanup-tag || true
-          git tag -d "$TAG" || true
-          git push origin --delete "$TAG" || true
-          git checkout HEAD~1 -- CHANGELOG.md || true
-          echo "Rollback complete for $TAG"
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          echo "::error::Release build failed for ${{ env.RELEASE_TAG }}"
+          echo "::notice::The GitHub Release and git tag are PRESERVED (owned by release-please)."
+          echo "::notice::Transient failure (network/runner)? Click 'Re-run failed jobs' in the Actions UI."
+          echo "::notice::Real bug? Fix on main -> merge -> release-please cuts next version -> re-run this workflow."

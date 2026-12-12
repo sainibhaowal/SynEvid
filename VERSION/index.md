@@ -25,7 +25,7 @@ This directory contains version-specific changelog files for SynEvid (Code Autop
 ## File Structure
 
 ```
-CHANGELOG/
+VERSION/
 ├── index.md          # This file
 ├── v0.7.0.md         # Phase 7 + all Unreleased content (62 KB)
 ├── v0.6.0.md         # Cumulative desktop milestone (5.8 KB)

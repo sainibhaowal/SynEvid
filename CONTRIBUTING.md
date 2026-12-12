@@ -58,14 +58,14 @@ Under the hood, `make check` executes:
 2. **Strict Lints:** `cargo clippy --workspace --all-targets -- -D warnings`
 3. **Unit & Integration Tests:** `cargo test --workspace --all-targets` (includes the `synevid-lsp` suite)
 4. **Documentation Tests:** `cargo test --workspace --doc`
-5. **100-Run Determinism Gate:** `./scripts/verify-determinism.sh` (validates byte-identical BLAKE3 snapshot digests across 100 runs)
-6. **Architectural Boundary Gate:** `./scripts/verify-arch-boundaries.sh` (ensures zero LLM/MCP/LSP leaks in core crates)
-7. **Cross-Platform Determinism:** `./scripts/verify-cross-platform.sh`
+5. **100-Run Determinism Gate:** `./scripts/verify/verify-determinism.sh` (validates byte-identical BLAKE3 snapshot digests across 100 runs)
+6. **Architectural Boundary Gate:** `./scripts/verify/verify-arch-boundaries.sh` (ensures zero LLM/MCP/LSP leaks in core crates)
+7. **Cross-Platform Determinism:** `./scripts/verify/verify-cross-platform.sh`
 8. **Schema & Config Validation:** JSON Schema validation and configuration syntax checks
 9. **MCP Server:** `cd apps/mcp-server && npm run typecheck && npm run lint && npm test`
 10. **Web Inspector:** `cd apps/web-inspector && npm test` (headless, zero-build)
 
-The same stack runs as 12 pre-commit hooks (`pre-commit run --all-files`) and as the CI verification matrix in `.github/workflows/ci.yml`.
+The same stack runs as the pre-commit hook suite (`pre-commit run --all-files`, 24 hooks) and as the CI verification matrix in `.github/workflows/ci.yml`.
 
 ---
 
@@ -98,7 +98,7 @@ Examples:
 ## 5. Pull Request Process
 
 1. **Keep PRs Minimal and Coherent:** Avoid kitchen-sink PRs. Focus each PR on one verifiable objective.
-2. **Include Deterministic Tests:** Add unit tests within crates and end-to-end integration tests in [`tests/tests/`](tests/tests/). Include negative test cases for invalid inputs and edge conditions.
+2. **Include Deterministic Tests:** Add unit tests within crates and end-to-end integration tests in [`tests/integration/`](tests/integration/). Include negative test cases for invalid inputs and edge conditions.
 3. **Update Traceability:** If implementing or modifying requirements, update [`docs/requirements/TRACEABILITY.md`](docs/requirements/TRACEABILITY.md) and [`CHANGELOG.md`](CHANGELOG.md).
 4. **Architecture Decisions (ADR):** Substantive design changes require an ADR in [`docs/adr/`](docs/adr/).
 5. **Pre-Commit Green:** Ensure `make check` passes 100% locally before submitting the PR.

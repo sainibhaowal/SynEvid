@@ -22,11 +22,11 @@ Standardized release procedure for SynEvid.
 ### Pre-Release
 
 - [ ] All CI jobs passing on `main`
-- [ ] Determinism verified: `./scripts/verify-determinism.sh`
-- [ ] Architecture boundaries verified: `./scripts/verify-arch-boundaries.sh`
+- [ ] Determinism verified: `./scripts/verify/verify-determinism.sh`
+- [ ] Architecture boundaries verified: `./scripts/verify/verify-arch-boundaries.sh`
 - [ ] Schema validation passes: `make check-schema`
 - [ ] Coverage thresholds met: `make coverage-threshold`
-- [ ] Cross-platform tests pass: `./scripts/verify-cross-platform.sh`
+- [ ] Cross-platform tests pass: `./scripts/verify/verify-cross-platform.sh`
 - [ ] Golden fixtures regenerated: `make generate-golden`
 - [ ] Evidence dossiers updated: `docs/evidence/`
 - [ ] CHANGELOG.md updated

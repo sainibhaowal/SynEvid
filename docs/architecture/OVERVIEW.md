@@ -74,12 +74,12 @@ Every crate within `crates/*` is bound by five non-negotiable architectural axio
 
 1. **Zero LLM in Correctness Crates (`crates/*`):**
    - Correctness, blast-radius calculation, invariant evaluation, and test selection are 100% deterministic code. Core crates never import or make calls to LLM APIs.
-   - Verified by: [`./scripts/verify-arch-boundaries.sh`](../../scripts/verify-arch-boundaries.sh).
+   - Verified by: [`./scripts/verify/verify-arch-boundaries.sh`](../../scripts/verify/verify-arch-boundaries.sh).
 
 2. **100/100 Deterministic Repeatability (NFR-001, FR-028):**
    - Runs across identical inputs produce byte-identical BLAKE3 output digests.
    - Canonical serializations strictly prohibit unordered map iteration (`HashMap`, `HashSet`); all collections use ordered `BTreeMap` and `BTreeSet`.
-   - Verified by: [`./scripts/verify-determinism.sh`](../../scripts/verify-determinism.sh).
+   - Verified by: [`./scripts/verify/verify-determinism.sh`](../../scripts/verify/verify-determinism.sh).
 
 3. **Read-Only Analyzer Engine (FR-026):**
    - SynEvid strictly inspects source state, git commit logs, and change deltas; it **never mutates source code, branches, or git history**.

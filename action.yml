@@ -57,7 +57,7 @@ runs:
         if command -v autopsy >/dev/null 2>&1; then
           echo "Autopsy binary already available on PATH."
         else
-          bash "${{ github.action_path }}/scripts/install.sh"
+          bash "${{ github.action_path }}/scripts/install/install.sh"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
         fi
 
@@ -76,7 +76,7 @@ runs:
         # Generate baseline snapshot
         BASELINE_JSON="/tmp/synevid-baseline.json"
         "$AUTOPSY" --repo-root "$ROOT" --persist --format json baseline > "$BASELINE_JSON"
-        SNAP_ID=$(jq -r '.snapshot.snapshot_id // "unknown"' "$BASELINE_JSON" 2>/dev/null || echo "unknown")
+        SNAP_ID=$(jq -r '.snapshots[0].snapshot_id // "unknown"' "$BASELINE_JSON" 2>/dev/null || echo "unknown")
         echo "snapshot-id=${SNAP_ID}" >> "$GITHUB_OUTPUT"
 
         VERIFY_ARGS=(--repo-root "$ROOT" verify)

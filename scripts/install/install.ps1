@@ -3,7 +3,7 @@
     install.ps1 - Native Windows one-line installer, updater, and uninstaller for SynEvid.
 
 .DESCRIPTION
-    irm https://raw.githubusercontent.com/sainibhaowal/SynEvid/main/scripts/install.ps1 | iex
+    irm https://raw.githubusercontent.com/sainibhaowal/SynEvid/main/scripts/install/install.ps1 | iex
 
     Installs per-user (never requires Administrator privileges), so one installation
     serves every repository on the machine:

@@ -74,25 +74,25 @@ SYNEVID_TEST_REPO=../../tests/fixtures/repos/minimal npm run test:smoke
 
 ```bash
 cargo test -p schema_validation --lib -- --nocapture
-python3 scripts/validate-schemas.py
+python3 scripts/verify/validate-schemas.py
 ```
 
 ## Determinism
 
 ```bash
-./scripts/verify-determinism.sh
+./scripts/verify/verify-determinism.sh
 ```
 
 ## Architecture
 
 ```bash
-./scripts/verify-arch-boundaries.sh
+./scripts/verify/verify-arch-boundaries.sh
 ```
 
 ## Cross-Platform
 
 ```bash
-./scripts/verify-cross-platform.sh
+./scripts/verify/verify-cross-platform.sh
 ```
 
 ## Coverage
@@ -100,7 +100,7 @@ python3 scripts/validate-schemas.py
 ```bash
 cargo llvm-cov --workspace --lcov --output-path lcov.info
 genhtml lcov.info -o coverage-report
-python3 scripts/check-coverage.py lcov.info 95 90
+python3 scripts/coverage/check-coverage.py lcov.info 95 90
 ```
 
 ## Pre-commit
