@@ -36,7 +36,8 @@ test('FR-P4-002: Sub-50ms In-Flight Edit Simulation & Cryptographic BLAKE3 Recei
 });
 
 // TODO: Implement phase4_ai_cache_efficiency.rs benchmark test
-// test.skip('FR-P4-003: AI Zero-Token-Waste Local SQLite Working Cache (FR-014, FR-028)', () => {
+// Skipped: benchmark file tests/tests/phase4_ai_cache_efficiency.rs does not exist yet
+// test('FR-P4-003: AI Zero-Token-Waste Local SQLite Working Cache (FR-014, FR-028)', () => {
 //   const testEfficiencyPath = path.join(REPO_ROOT, 'tests/tests/phase4_ai_cache_efficiency.rs');
 //   assert.ok(fs.existsSync(testEfficiencyPath), 'phase4_ai_cache_efficiency.rs benchmark test must exist');
 //
