@@ -1,3 +1,10 @@
+## [0.8.14](https://github.com/sainibhaowal/SynEvid/compare/v0.8.13...v0.8.14) (2026-12-11)
+
+
+### Bug Fixes
+
+* remove fake 0.8.x entries from CHANGELOG, keep v0.7.0 and v0.6.0 ([c60d613](https://github.com/sainibhaowal/SynEvid/commit/c60d613f72a6a3bdf1e120f3f7e9b53a97021a37))
+
 ## [0.7.0] - 2026-12-11
 
 ### Phase 7: Consolidate to Single Authoritative Daemon
