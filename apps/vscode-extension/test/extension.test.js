@@ -11,7 +11,7 @@ const pkg = require('../package.json');
 
 test('VS Code extension manifest declares all commands, views, and activation events', () => {
   assert.equal(pkg.name, 'synevid-vscode');
-  assert.equal(pkg.version, '0.1.0');
+  assert.equal(pkg.version, '0.6.0');
   const commandIds = pkg.contributes.commands.map((c) => c.command);
   for (const id of [
     'synevid.init',
