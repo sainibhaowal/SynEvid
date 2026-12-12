@@ -15,11 +15,11 @@
   "properties": {
     "algorithm": {
       "type": "string",
-      "const": "blake3"
+      "const": "BLAKE3"
     },
     "digest": {
       "type": "string",
-      "pattern": "^[a-f0-9]{64}$"
+      "pattern": "^blake3:[a-f0-9]{64}$"
     },
     "source": {
       "type": "string"
@@ -28,8 +28,8 @@
       "type": "string"
     },
     "timestamp": {
-      "type": "string",
-      "format": "date-time"
+      "type": "integer",
+      "description": "Epoch seconds (production EvidenceReceipt ts_seconds serialization)"
     },
     "engine_version": {
       "type": "string"

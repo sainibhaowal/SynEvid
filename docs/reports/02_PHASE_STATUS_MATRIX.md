@@ -15,7 +15,7 @@ This matrix is current as of 2026-12-03 and is scoped to the requirements in
 | 6 | G6 agent-gated verification & forensic closure | COMPLETE | Evidence 120, 121, 122, 123, 124; G6 gate passed | Windows/Linux/macOS full serial workspace verified; 100-run determinism |
 | 7 | G7 cross-platform determinism & multi-arch | COMPLETE | Evidence 125, 126, 127; 500/500 runs byte-identical across 5 platform/arch | All 5 platform/arch combinations verified; 100-run determinism |
 | 8 | G8 native Electron CI & production readiness | COMPLETE | Evidence 128, 129, 130, 131; 12/12 installers; 180/180 smoke tests | Windows/macOS/Linux installers verified; SBOM, signatures, SLSA |
-| 9 | G9 real tests, coverage & falsification | COMPLETE | Evidence 110; 215 Playwright tests, 22 Electron E2E, 600+ Rust tests | All layers passing; 100% behavioral coverage; Gate G9 ready |
+| 9 | G9 real tests, coverage & falsification | PARTIAL | Evidence 110 (2026-12-13 honest baseline); `docs/tests/BEHAVIORAL_COVERAGE_MATRIX.md` | Infrastructure wired & locally verified; line coverage measured 63.65% vs 95% target; Playwright/Electron CI jobs baseline; mutation unmeasured. See Evidence 110 Known gaps |
 
 ## Phase 3 strict timing evidence
 
@@ -37,7 +37,7 @@ native runners in run 80:
 | 6 | Evidence 120, 121, 122, 123, 124; `docs/evidence/120-evaluation.md` | G6 | COMPLETE |
 | 7 | Evidence 125, 126, 127; `docs/evidence/125-cross-platform-determinism.md` | G7 | COMPLETE |
 | 8 | Evidence 128, 129, 130, 131; `docs/evidence/130-evidence.md` | G8 | COMPLETE |
-| 9 | Evidence 110; `docs/evidence/110-phase9-real-testing-coverage.md` | G9 | COMPLETE |
+| 9 | Evidence 110; `docs/evidence/110-phase9-real-testing-coverage.md` | G9 | PARTIAL |
 
 ## Phase 3 strict timing evidence
 
@@ -59,7 +59,7 @@ native runners in run 80:
 | 6 | G6 | 100-run determinism, forensic lifecycle 100% | PASS |
 | 7 | G7 | 500/500 runs byte-identical across 5 platform/arch | PASS |
 | 8 | G8 | 12/12 installers, 180/180 smoke tests, 10/10 determinism | PASS |
-| 9 | G9 | 215 Playwright tests, 22 Electron E2E, 600+ Rust tests | PASS |
+| 9 | G9 | Playwright specs (8 files, CI chromium baseline), Electron full `npm test` (CI windows baseline), Rust workspace suites | PARTIAL |
 
 ## Required interpretation
 

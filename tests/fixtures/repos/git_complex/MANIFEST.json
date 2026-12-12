@@ -1,0 +1,7 @@
+{
+  "files": [
+    "src/feature1.rs",
+    "src/lib.rs"
+  ],
+  "name": "git_complex"
+}

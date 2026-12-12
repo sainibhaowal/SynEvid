@@ -137,7 +137,10 @@ export default defineConfig({
     timeout: 60000,
     env: {
       SYNEVID_DAEMON_URL: 'http://127.0.0.1:3333',
-      SYNEVID_LOOPBACK_TOKEN: '${LOOPBACK_TOKEN}',
+      // Playwright env values are literal (no shell expansion): the previous
+      // '${LOOPBACK_TOKEN}' was passed through verbatim. Allow override,
+      // default to the shared test token (tests/support TEST_TOKEN).
+      SYNEVID_LOOPBACK_TOKEN: process.env.SYNEVID_LOOPBACK_TOKEN || 'test-token-123',
     },
   },
 });

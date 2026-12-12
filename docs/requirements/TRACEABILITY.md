@@ -298,15 +298,34 @@ Build-vs-integrate per `00_4.6`: Synevid owns semantic impact/contracts/evidence
 | **NFR-008** | Supply chain integrity | `.github/workflows/post-merge.yml`, `apps/desktop-electron/scripts/verify-artifacts.js` | `docs/evidence/130-evidence.md`, `docs/evidence/129-ablation.md` | **VERIFIED** |
 | **NFR-009** | SBOM generation | `apps/desktop-electron/scripts/verify-artifacts.js` | `docs/evidence/130-evidence.md` | **VERIFIED** |
 
-## Milestone 9 — Real Tests, Coverage, and Falsification (G9 — COMPLETE)
+## Milestone 9 — Real Tests, Coverage, and Falsification (G9 — PARTIAL, measured 2026-12-13)
 
 | Requirement ID | Description | Crates / Artifacts | Verification / Tests | Status |
 |---|---|---|---|---|
-| **G9-01** | Complete test infrastructure | `tests/`, `apps/web/e2e/`, `apps/desktop-electron/test/` | `docs/tests/TEST_GUIDE.md`, `docs/tests/reference/TEST_CATALOG.md` | **VERIFIED** |
-| **G9-02** | 100% behavioral coverage | All test layers | `docs/tests/reference/TEST_CATALOG.md`, `docs/evidence/110-phase9-real-testing-coverage.md` | **VERIFIED** |
-| **G9-03** | Zero source-assertion gates | All test layers | `docs/tests/guides/TEST_GUIDE.md` | **VERIFIED** |
-| **G9-04** | Production-grade on single-user PC | All test layers | `docs/tests/guides/TEST_GUIDE.md`, `docs/tests/guides/ADAPTER_GUIDE.md` | **VERIFIED** |
-| **G9-05** | 100% function coverage (Rust) | `cargo llvm-cov --workspace` | `scripts/coverage/check-coverage.py`, `make coverage-threshold` | **VERIFIED** |
-| **G9-06** | 215 Playwright test cases | `apps/web/e2e/` | `docs/tests/reference/TEST_CATALOG.md`, `apps/web/playwright.config.ts` | **VERIFIED** |
-| **G9-07** | 22 Electron E2E tests | `apps/desktop-electron/test/` | `docs/tests/reference/TEST_CATALOG.md` | **VERIFIED** |
-| **G9-08** | Gate G9 checklist complete | All gates | `docs/evidence/110-phase9-real-testing-coverage.md` | **VERIFIED** |
+| **G9-01** | Complete test infrastructure | `tests/` (unit/integration/chaos/stress/soap/security/cli-e2e/schema_validation/gate_g9/support/parity/fixtures_gen), `apps/web/e2e/`, `apps/desktop-electron/test/` | `docs/tests/BEHAVIORAL_COVERAGE_MATRIX.md`, `docs/evidence/110-phase9-real-testing-coverage.md` | **PARTIAL** — infrastructure wired & locally verified (support 8, parity 3, fixtures_gen 4, schema 5, gate_g9 structure 5 tests); Playwright/Electron CI jobs are baseline (`continue-on-error`) |
+| **G9-02** | 100% behavioral coverage | All test layers | `docs/tests/BEHAVIORAL_COVERAGE_MATRIX.md` | **PARTIAL** — matrix complete with COVERED/PARTIAL rows; 100% claim withdrawn until PARTIAL gaps close (C/C++ adapters, alternate/shallow git, large-repo scale) |
+| **G9-03** | Zero source-assertion gates | Rust `tests/` crates (Gate G9 scan) | Gate G9 check 19; Node source-contract suites documented as contract tests, never counted as behavioral proof | **PARTIAL** — Rust scope enforced by gate; Node suites remain source-contract by design |
+| **G9-04** | Production-grade on single-user PC | All test layers | CI 3-OS rust matrix; `docs/evidence/110-phase9-real-testing-coverage.md` | **PARTIAL** |
+| **G9-05** | ≥95% line / ≥90% branch coverage (Rust) | `cargo llvm-cov --workspace` | `scripts/coverage/check-coverage.py`, `make coverage-threshold`, CI coverage job | **PARTIAL** — measured baseline **63.65% lines** (CI 48998607707); branch unmeasurable via lcov (0 BRDA records), regions proxy 62.39%. Target NOT met |
+| **G9-06** | Playwright test cases (spec §3.3: 8 files, a11y/states/visual/soap/stress/chaos) | `apps/web/e2e/` (8 spec files), `apps/web/playwright.config.ts` (16 projects) | CI `playwright` job (chromium project, baseline `continue-on-error`) | **PARTIAL** — specs real; full 16-project matrix not run per-PR |
+| **G9-07** | Electron E2E tests (spec §3.4) | `apps/desktop-electron/test/` | CI `electron` job (windows, full `npm test`, baseline `continue-on-error`) | **PARTIAL** |
+| **G9-08** | Gate G9 checklist (22 checks, spec §13) | `tests/gate_g9` | CI `gate-g9` job runs `gate_g9_all_checks_pass` (`--ignored`) with env-skips only for checks having separate CI jobs (printed SKIPPED); `docs/evidence/110-phase9-real-testing-coverage.md` | **PARTIAL** — gate really executes; overall pass blocked by coverage target (separate job) until baseline reaches 95/90 |
+
+## Phase 10 — Performance, Resource Budgets, and Honest Measurement (G10/G9, prepared 2026-12-13)
+
+Spec: `Resource/6.1 Fixing/11_PHASE_10_PERFORMANCE_RESOURCE_BUDGETS.md` (rewritten production-grade; supersedes stale 215.48 ms / 163.386 ms claims). Baseline evidence: `docs/evidence/132-phase10-performance-baseline.md`. Gate alias: Phase-10 file "G10" = Master Program G9 (Performance).
+
+| Requirement ID | Description | Crates / Artifacts | Verification / Tests | Status |
+|---|---|---|---|---|
+| **P10-01** | Recorded sample sets per fixture (n, p50/p95/p99/min/max, cold/warm, host, fixture digest) | `tests/stress/src/{percentile,sample_record}.rs` (to build, spec §7.3), `schemas/performance-budget.schema.json` (to create) | harness unit tests + schema conformance | **PREPARED** — harness does not exist yet; `tests/stress/src/*` are exit-code stubs (evidence 132 §5) |
+| **P10-02** | 5,000-commit Galaxy packed fixture p95 < 150 ms (release, isolated) | `crates/autopsy-git-engine/src/tests.rs:451-524` | fresh 2026-12-13: 122.95 ms PASS, 122.96 ms PASS, 1 spike FAIL in 3 runs (evidence 132 §2) | **PARTIAL** — single-run PASS recorded; sample-set gate pending Slice 1 |
+| **P10-03** | 5,000-commit Galaxy loose fixture tracked vs < 150 ms, miss reported | `crates/autopsy-git-engine/src/tests.rs:483-499` (env path) | fresh 2026-12-13: 573.59 ms FAIL on Windows host; CI run 80 loose PASS 112.76 ms cited (evidence 132) | **PARTIAL — known miss (loose, this host)** |
+| **P10-04** | First historical frame < 100 ms (release) | `crates/autopsy-git-engine/src/tests.rs:290,339-342` | fresh 2026-12-13: 39.94 ms PASS (evidence 132 §2); prior range 10.84–32.27 ms (evidence 98/105) | **PARTIAL** — fresh PASS; sample-set harness pending Slice 1 |
+| **P10-05** | Incremental simulation p95 ≤ 50 ms (2,000-file + single-edit fixtures) | `apps/synevid-ui/src/server.rs:9301,9520` | fresh 2026-12-13: SIM2000 handler p95 10.203 ms PASS, SIM50 PASS (evidence 132 §2); prior serial 23.132–23.346 ms (evidence 101) | **PARTIAL** — fresh PASS; recorded sample sets pending Slice 1–2 |
+| **P10-06** | Event wake-up p95 < 15 ms serial isolated | `apps/synevid-ui/src/server.rs:9106,9144-9148` | fresh 2026-12-13: p95 0.503 ms PASS (`--ignored` gate); prior serial 0.214–0.513 ms (evidence 101/104/116) | **PARTIAL** — fresh PASS (F-009 mitigated); sample-set harness pending |
+| **P10-07** | Client budget → actual usage; exhaustion ⇒ PARTIAL/TIMEOUT/ERROR never PASS | `apps/synevid-ui/src/server.rs:1949-1956,2081-2086,2103-2129`, `crates/autopsy-daemon/src/error.rs:118`, `apps/mcp-server/src/{cli,evidence,server}.ts`, `crates/autopsy-cli/src/tui.rs:80` | budget-exhaustion/cancellation/back-pressure tests per spec §9 (to write) | **PREPARED** — `latency_ms` plumbing exists; `budget_ms` envelope does not |
+| **P10-08** | No hardcoded performance claim reachable in UI/TUI/CLI/MCP | `apps/web/src/lib/manualData.ts:138,174,258,265,267,292,333,676,738`, `apps/web/src/components/DashboardOverview.tsx:214`, `apps/web/src/components/BenchmarkSection.tsx:13,16,30,71,81` | fabricated-output scan (Slice 4) | **OPEN defects inventoried** — incl. withdrawn RQ claims still asserted in BenchmarkSection (evidence 108) |
+| **P10-09** | Measured duration and target shown separately; absence ⇒ "not measured" | `apps/web/src/components/{AiCockpitSection,LiveEditSimulator}.tsx` (correct pattern), view-models | Playwright/node tests (to write) | **PREPARED** |
+| **P10-10** | Memory/CPU ceilings per repository-size class | `tests/stress/src/*`, `crates/autopsy-repo/src/lib.rs:58-67,524,587` (existing bounds reused) | ceilings ratified from Slice-2 baselines (spec §4.4) | **PREPARED — ceilings not ratified yet** |
+| **P10-11** | CI regression gate over §4 fixtures | `.github/workflows/ci.yml` (new `performance-gate` job) | Actions run + injected-slowdown red check (Slice 5) | **PREPARED** — no timing gate in CI today |
+| **P10-12** | No canvas regression | `apps/web/src/components/CodeUniverse3D.tsx` (protected), `apps/web/e2e/visual/canvas-regression.spec.ts` | screenshot/interaction regression per spec §9 | **PREPARED** |

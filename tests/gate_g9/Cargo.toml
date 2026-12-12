@@ -11,14 +11,5 @@ path = "src/lib.rs"
 [dependencies]
 anyhow = { workspace = true }
 tempfile = { workspace = true }
-portpicker = { workspace = true }
-reqwest = { workspace = true }
-tokio = { workspace = true }
-chrono = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
-blake3 = { workspace = true }
 autopsy-envelope = { workspace = true }
-
-[dev-dependencies]
-pretty_assertions = "1.0"
+tests_support = { path = "../support" }

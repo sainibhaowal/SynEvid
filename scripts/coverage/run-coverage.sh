@@ -1,45 +1,54 @@
 #!/usr/bin/env bash
-# Run code coverage with cargo-llvm-cov
-# Generates lcov, HTML, and summary reports
-# Only runs lib/unit tests (no integration tests that need infrastructure)
+# Run code coverage with cargo-llvm-cov (Phase 9 spec §11).
+#
+# Thresholds: line >=95%, branch >=90% (region coverage is the documented
+# proxy for branch — llvm-cov lcov export contains no BRDA branch records;
+# measured 0/0 in CI artifact 2026-12-12). Override with
+# MIN_LINE_COVERAGE / MIN_REGION_COVERAGE env vars.
+#
+# Measured baseline 2026-12-12 (CI run 48998607707, lib tests):
+#   lines 63.65% (36159/56812), regions 62.39% — BELOW target.
+# The CI coverage job is therefore continue-on-error until the baseline
+# reaches target; this script itself exits non-zero below threshold.
+# (Previous version parsed awk field $6 = lines_total count, so the 50%
+# gate could never fail. TOTAL columns: 1=label, 4=func%, 7=lines%,
+# 10=regions%, 13=branches%.)
 
 set -euo pipefail
 
-echo "📊 Running code coverage with cargo-llvm-cov (lib tests only)"
+MIN_LINE_COVERAGE="${MIN_LINE_COVERAGE:-95}"
+MIN_REGION_COVERAGE="${MIN_REGION_COVERAGE:-90}"
 
-# Install cargo-llvm-cov if not present
+echo "📊 Running code coverage with cargo-llvm-cov (lib tests, thresholds: line >=${MIN_LINE_COVERAGE}%, regions >=${MIN_REGION_COVERAGE}%)"
+
 if ! command -v cargo-llvm-cov &> /dev/null; then
   echo "Installing cargo-llvm-cov..."
   cargo install cargo-llvm-cov --locked
 fi
 
-# Clean previous coverage data
 cargo llvm-cov clean --workspace
-
-# Run coverage with lib tests only (no integration tests that need daemon/infrastructure)
 cargo llvm-cov --workspace --lib --lcov --output-path lcov.info
-
-# Generate HTML report
 cargo llvm-cov --workspace --lib --html --output-dir coverage/html
 
-# Generate summary
-cargo llvm-cov --workspace --lib --summary-only
-
-# Output summary for CI
+SUMMARY=$(cargo llvm-cov --workspace --lib --summary-only)
 echo "📊 Coverage Summary:"
-cargo llvm-cov --workspace --lib --summary-only | tail -20
+echo "$SUMMARY" | tail -20
 
-# Check minimum coverage threshold (adjust as needed)
-MIN_COVERAGE=50
-# Parse the TOTAL line from summary output to get Lines coverage (2nd percentage column)
-# Output format: TOTAL  <func_cov> <func_total> <func_%>  <lines_cov> <lines_total> <lines_%>  <regions_cov> <regions_total> <regions_%>  <branches_cov> <branches_total> <branches_%>
-TOTAL_COVERAGE=$(cargo llvm-cov --workspace --lib --summary-only | awk '/^TOTAL/ {print $6}' | sed 's/%//' | cut -d'.' -f1)
+TOTAL_LINE=$(echo "$SUMMARY" | awk '/^TOTAL/ {print $7}' | sed 's/%//' | cut -d'.' -f1)
+TOTAL_REGION=$(echo "$SUMMARY" | awk '/^TOTAL/ {print $10}' | sed 's/%//' | cut -d'.' -f1)
 
-if [[ -z "$TOTAL_COVERAGE" ]]; then
-  echo "⚠️ Could not parse coverage percentage, skipping threshold check"
-elif [[ "$TOTAL_COVERAGE" -lt "$MIN_COVERAGE" ]]; then
-  echo "❌ Coverage $TOTAL_COVERAGE% is below minimum $MIN_COVERAGE%"
+if [[ -z "$TOTAL_LINE" || -z "$TOTAL_REGION" ]]; then
+  echo "❌ Could not parse coverage percentages from TOTAL line"
   exit 1
 fi
 
-echo "✅ Coverage ${TOTAL_COVERAGE:-?}% meets minimum $MIN_COVERAGE%"
+if [[ "$TOTAL_LINE" -lt "$MIN_LINE_COVERAGE" ]]; then
+  echo "❌ Line coverage ${TOTAL_LINE}% is below minimum ${MIN_LINE_COVERAGE}% (spec §11)"
+  exit 1
+fi
+if [[ "$TOTAL_REGION" -lt "$MIN_REGION_COVERAGE" ]]; then
+  echo "❌ Region (branch proxy) coverage ${TOTAL_REGION}% is below minimum ${MIN_REGION_COVERAGE}% (spec §11)"
+  exit 1
+fi
+
+echo "✅ Line ${TOTAL_LINE}% >= ${MIN_LINE_COVERAGE}%, regions ${TOTAL_REGION}% >= ${MIN_REGION_COVERAGE}%"

@@ -372,8 +372,25 @@ test-determinism-100:
 	SYNEVID_FULL_HISTORY_DETERMINISM=1 cargo test -p autopsy-cli --test step44_cli_extensions gate_a_history_report_is_byte_identical_across_one_hundred_runs -- --exact --nocapture
 
 # ===== GATE G9 =====
+# Real run: executes all 22 spec §13 checks. Checks with separate CI jobs
+# (coverage/playwright/electron/install/pre-commit) are skipped here by
+# default and marked SKIPPED in the summary; override SYNEVID_G9_SKIP=
+# to run everything locally. Full run: make gate-g9-full
+G9_SKIP_DEFAULT := coverage_thresholds_met,playwright_tests_pass,electron_tests_pass,install_test_pass,pre_commit_hooks_pass
 gate-g9:
-	cargo test -p gate_g9 -- --nocapture
+	SYNEVID_G9_SKIP=$(or $(SYNEVID_G9_SKIP),$(G9_SKIP_DEFAULT)) cargo test -p gate_g9 gate_g9_all_checks_pass -- --ignored --nocapture
+
+gate-g9-full:
+	cargo test -p gate_g9 gate_g9_all_checks_pass -- --ignored --nocapture
+
+# ===== MUTATION TESTING (spec §11, >=80% target) =====
+# Requires: cargo install cargo-mutants. Full-workspace runs take hours;
+# baseline subset (envelope+repo crates) is the CI scheduled job default.
+mutation:
+	cargo mutants -p autopsy-envelope -p autopsy-repo --timeout 120
+
+mutation-workspace:
+	cargo mutants --workspace --timeout 180
 
 # ===== ARCHITECTURE BOUNDARIES =====
 check-arch:

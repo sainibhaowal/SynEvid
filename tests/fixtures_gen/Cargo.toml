@@ -1,0 +1,24 @@
+[package]
+name = "tests_fixtures_gen"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.90"
+publish = false
+
+[lib]
+name = "tests_fixtures_gen"
+path = "src/lib.rs"
+
+[[bin]]
+name = "generate-fixtures"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+serde_json = { workspace = true }
+blake3 = { workspace = true }
+autopsy-envelope = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tests_support = { path = "../support" }

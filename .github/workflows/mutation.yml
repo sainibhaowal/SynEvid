@@ -1,0 +1,46 @@
+name: Mutation Testing
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Weekly baseline, Mondays 03:00 UTC (full/partial runs take hours)
+    - cron: '0 3 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  mutation:
+    name: Mutation Testing (baseline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    # continue-on-error until a baseline is measured and the >=80% spec
+    # target (spec §11) is met; failures stay visible on this job.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+      - name: Install cargo-mutants
+        run: cargo install cargo-mutants --locked
+      # Baseline subset first (envelope + repo crates); full workspace via
+      # `make mutation-workspace`.
+      - name: Run mutation baseline (autopsy-envelope, autopsy-repo)
+        run: cargo mutants -p autopsy-envelope -p autopsy-repo --timeout 120 --output mutants.out
+      - name: Upload mutation results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mutants-baseline
+          path: mutants.out
+          retention-days: 30
+          if-no-files-found: ignore

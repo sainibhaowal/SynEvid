@@ -106,6 +106,10 @@ jobs:
     if: github.event.pull_request.user.login != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # Baseline measured 2026-12-12: lines 63.65% vs spec target 95%
+    # (see docs/tests/BEHAVIORAL_COVERAGE_MATRIX.md Known gaps). The script
+    # now really enforces 95/90, so this job fails visibly until coverage
+    # reaches target; remove continue-on-error once it passes for real.
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
@@ -182,7 +186,6 @@ jobs:
     if: github.event.pull_request.user.login != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 60
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
         with:
@@ -197,7 +200,7 @@ jobs:
             target
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
       - name: Run doc tests
-        run: cargo test --workspace --doc --exclude tests_unit --exclude tests_integration --exclude tests_chaos --exclude tests_stress --exclude tests_soap --exclude tests_security --exclude tests_cli_e2e --exclude schema_validation --exclude gate_g9
+        run: cargo test --workspace --doc --exclude tests_unit --exclude tests_integration --exclude tests_chaos --exclude tests_stress --exclude tests_soap --exclude tests_security --exclude tests_cli_e2e --exclude schema_validation --exclude gate_g9 --exclude tests_support --exclude tests_parity --exclude tests_fixtures_gen
 
   build-release:
     name: Build Release Binaries
@@ -238,7 +241,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     needs: build-release
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
         with:
@@ -312,6 +314,9 @@ jobs:
         with:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - uses: actions/cache@v4
         with:
           path: |
@@ -322,5 +327,79 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
       - name: Install cargo-llvm-cov
         run: cargo install cargo-llvm-cov --locked
-      - name: Run Gate G9 Checklist
-        run: cargo test -p gate_g9 -- --nocapture
+      # Real Gate G9 execution (22 checks, spec §13). Checks with their own
+      # CI jobs are skipped here explicitly and run there instead:
+      # coverage -> Code Coverage job, playwright -> Playwright E2E job,
+      # electron -> Electron E2E job, install/pre-commit -> not run in CI
+      # (documented in docs/tests/BEHAVIORAL_COVERAGE_MATRIX.md).
+      - name: Run Gate G9 Checklist (real checks)
+        env:
+          SYNEVID_G9_SKIP: coverage_thresholds_met,playwright_tests_pass,electron_tests_pass,install_test_pass,pre_commit_hooks_pass
+        run: cargo test -p gate_g9 gate_g9_all_checks_pass -- --ignored --nocapture
+
+  playwright:
+    name: Playwright E2E (chromium)
+    if: github.event.pull_request.user.login != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    # Baseline job: specs were previously never run in CI. Failures are
+    # visible here; remove continue-on-error once green. Full 16-project
+    # matrix is a documented local command (make test-web-e2e-all-browsers).
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: 'apps/web/package-lock.json'
+      - name: Install web dependencies
+        run: cd apps/web && npm ci --prefer-offline --no-audit
+      - name: Install Playwright chromium
+        run: cd apps/web && npx playwright install --with-deps chromium
+      - name: Run Playwright (chromium project)
+        run: cd apps/web && npx playwright test --project=chromium --reporter=line
+      - name: Upload Playwright evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-evidence
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+          retention-days: 7
+          if-no-files-found: ignore
+
+  electron:
+    name: Electron E2E
+    if: github.event.pull_request.user.login != 'github-actions[bot]'
+    runs-on: windows-latest
+    timeout-minutes: 90
+    # Baseline job: previously CI ran only test:packaged on Ubuntu.
+    # Full `npm test` here; remove continue-on-error once green.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: 'apps/desktop-electron/package-lock.json'
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Electron dependencies
+        run: cd apps/desktop-electron && npm ci --prefer-offline --no-audit
+      - name: Run Electron tests (full npm test)
+        run: cd apps/desktop-electron && npm test
+      - name: Upload Electron evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: electron-test-results
+          path: apps/desktop-electron/test-results
+          retention-days: 7
+          if-no-files-found: ignore
+

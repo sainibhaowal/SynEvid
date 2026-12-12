@@ -107,46 +107,81 @@ fn test_all_golden_envelopes_match_schema() {
 
 #[test]
 fn test_all_golden_results_match_schema() {
-    let schema_path = fixture_path("schemas/autopsy-result.schema.json");
-    let schema_content = fs::read_to_string(&schema_path).expect("Failed to read schema");
+    // Golden receipts live in tests/fixtures/golden/{schemas,receipts}
+    // (the previous fixture_path("receipts") resolved to a nonexistent
+    // directory, so this test silently validated nothing).
+    let golden = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/golden");
+    let schema_path = golden.join("schemas/receipt.schema.json");
+    let schema_content = fs::read_to_string(&schema_path).expect("Failed to read receipt schema");
     let schema: Value = serde_json::from_str(&schema_content).expect("Invalid schema JSON");
     let compiled = compile_schema(&schema);
 
-    let receipts_dir = fixture_path("receipts");
-    if receipts_dir.exists() {
-        for entry in fs::read_dir(&receipts_dir).expect("Failed to read receipts dir") {
-            let entry = entry.expect("Failed to read entry");
-            if entry.path().extension().is_some_and(|ext| ext == "json") {
-                let content = fs::read_to_string(entry.path()).expect("Failed to read receipt");
-
-                let receipt: Value = serde_json::from_str(&content).expect("Invalid receipt JSON");
-
-                assert_valid(
-                    &compiled,
-                    &receipt,
-                    &format!("Golden result {}", entry.file_name().to_string_lossy()),
-                );
-            }
+    let receipts_dir = golden.join("receipts");
+    assert!(
+        receipts_dir.is_dir(),
+        "golden receipts dir must exist: {}",
+        receipts_dir.display()
+    );
+    let mut checked = 0;
+    for entry in fs::read_dir(&receipts_dir).expect("Failed to read receipts dir") {
+        let entry = entry.expect("Failed to read entry");
+        if entry.path().extension().is_some_and(|ext| ext == "json") {
+            let content = fs::read_to_string(entry.path()).expect("Failed to read receipt");
+            let receipt: Value = serde_json::from_str(&content).expect("Invalid receipt JSON");
+            assert_valid(
+                &compiled,
+                &receipt,
+                &format!("Golden receipt {}", entry.file_name().to_string_lossy()),
+            );
+            checked += 1;
         }
     }
+    assert_eq!(
+        checked, 3,
+        "expected 3 golden receipts to be schema-validated"
+    );
 }
 
 #[test]
-#[ignore = "digests/ fixture directory not available"]
 fn test_sha256sums_format() {
-    let sums_path = fixture_path("digests/SHA256SUMS.txt");
-    if sums_path.exists() {
-        let content = fs::read_to_string(&sums_path).expect("Failed to read SHA256SUMS");
-        for line in content.lines() {
-            let parts: Vec<&str> = line.split_whitespace().collect();
-            assert_eq!(parts.len(), 2, "Each line should have hash and filename");
-            assert_eq!(parts[0].len(), 64, "SHA256 hash should be 64 hex chars");
+    // digests/SHA256SUMS.txt now contains real BLAKE3 hex sums (see
+    // tests_fixtures_gen::generate_golden_envelopes); header lines start
+    // with '#' and are skipped. Each data line: "<64-hex>  <path>".
+    let sums_path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/golden/digests/SHA256SUMS.txt");
+    assert!(
+        sums_path.exists(),
+        "SHA256SUMS.txt must exist: {}",
+        sums_path.display()
+    );
+    let content = fs::read_to_string(&sums_path).expect("Failed to read SHA256SUMS");
+    let mut checked = 0;
+    for line in content.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
         }
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        assert_eq!(
+            parts.len(),
+            2,
+            "Each line should have hash and filename: {line}"
+        );
+        assert_eq!(
+            parts[0].len(),
+            64,
+            "SHA256/BLAKE3 hash should be 64 hex chars: {line}"
+        );
+        assert!(
+            parts[0].chars().all(|c| c.is_ascii_hexdigit()),
+            "hash must be hex: {line}"
+        );
+        checked += 1;
     }
+    assert_eq!(checked, 5, "expected 5 golden envelope sums");
 }
 
 #[test]
-#[ignore = "chaos/ fixture directory not available"]
 fn test_chaos_log_format() {
     let chaos_dir = fixture_path("chaos");
     if chaos_dir.exists() {

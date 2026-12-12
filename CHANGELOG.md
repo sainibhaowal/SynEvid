@@ -1,3 +1,11 @@
+## Unreleased
+
+### Phase 10 preparation — Performance, Resource Budgets, and Honest Measurement (2026-12-13)
+
+- Rewrote `Resource/6.1 Fixing/11_PHASE_10_PERFORMANCE_RESOURCE_BUDGETS.md` production-grade: verified prerequisites, requirement registry P10-01..P10-12, exact fixture definitions (packed vs loose Galaxy split), budget-envelope contract, exact wiring map W1–W20 with file:line, slices S0–S5, and Gate G10/G9 checklist. Superseded stale claims (215.48 ms / SSE 163.386 ms) with audited evidence.
+- Fresh release baselines on this host (evidence 132): F-PACK5000 122.95/122.96 ms PASS (1 spike FAIL in 3 runs), F-LOOSE5000 573.59 ms FAIL on Windows, F-SSE p95 0.503 ms PASS, F-SIM2000 p95 10.203 ms PASS, F-FRAME 39.94 ms PASS, F-BROWSE1000 p95 7.879 ms PASS. (An unrelated in-flight `tests/parity` restructure briefly blocked reruns; resolved same day by its own workstream, untouched by this prep.)
+- Aligned tracking docs: F-009/F-010 (`19_CURRENT_FINDINGS_REGISTER.md`), TR-020 (`15_TRACEABILITY_MATRIX.md`), gate-number alias note (`00_MASTER_PRODUCTION_PROGRAM.md`), performance wiring summary (`26_EXACT_CODE_WIRING_MAP.md`), P10 rows (`docs/requirements/TRACEABILITY.md`). No engine, UI, or canvas code changed.
+
 ## [0.7.1](https://github.com/sainibhaowal/SynEvid/compare/v0.7.0...v0.7.1) (2026-12-12)
 
 

@@ -1,0 +1,22 @@
+[package]
+name = "tests_support"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.90"
+publish = false
+
+[lib]
+name = "tests_support"
+path = "src/lib.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+tempfile = { workspace = true }
+portpicker = { workspace = true }
+reqwest = { workspace = true }
+tokio = { workspace = true }
+chrono = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+blake3 = { workspace = true }
+autopsy-envelope = { workspace = true }

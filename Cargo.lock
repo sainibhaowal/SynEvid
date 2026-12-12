@@ -1590,15 +1590,8 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "autopsy-envelope",
- "blake3",
- "chrono",
- "portpicker",
- "pretty_assertions",
- "reqwest 0.12.28",
- "serde",
- "serde_json",
  "tempfile",
- "tokio",
+ "tests_support",
 ]
 
 [[package]]
@@ -3310,7 +3303,6 @@ dependencies = [
 name = "schema_validation"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "jsonschema",
  "serde_json",
 ]
@@ -3879,6 +3871,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tests_fixtures_gen"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "autopsy-envelope",
+ "blake3",
+ "serde_json",
+ "tempfile",
+ "tests_support",
+]
+
+[[package]]
 name = "tests_integration"
 version = "0.1.0"
 dependencies = [
@@ -3905,6 +3909,16 @@ dependencies = [
  "serde_json",
  "tempfile",
  "tokio",
+]
+
+[[package]]
+name = "tests_parity"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde_json",
+ "tempfile",
+ "tests_support",
 ]
 
 [[package]]
@@ -3987,6 +4001,22 @@ dependencies = [
  "blake3",
  "portpicker",
  "proptest",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "tests_support"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "autopsy-envelope",
+ "blake3",
+ "chrono",
+ "portpicker",
  "reqwest 0.12.28",
  "serde",
  "serde_json",
