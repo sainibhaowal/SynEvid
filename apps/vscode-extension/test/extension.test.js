@@ -23,7 +23,7 @@ test('VS Code extension manifest declares all commands, views, and activation ev
   ]) {
     assert.ok(commandIds.includes(id), `missing command ${id}`);
   }
-  assert.equal(pkg.contributes.views['synevid-forensics'][0].id, 'synevidTrajectoryView');
+  assert.equal(pkg.contributes.views['synevid'][0].id, 'synvidImpact');
 });
 
 test('extractDeclarationSymbols identifies TypeScript, Python, Go, and Rust declarations', () => {
