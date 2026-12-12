@@ -8,6 +8,9 @@ on:
         required: true
         type: string
 
+env:
+  RELEASE_TAG: ${{ github.event.release.tag_name || github.event.inputs.tag }}
+
 permissions:
   contents: write
   id-token: write  # Required for cosign keyless signing
@@ -15,89 +18,249 @@ permissions:
 
 jobs:
   build-linux:
-    name: Build Linux
-    runs-on: ubuntu-latest
+    name: Build Linux (${{ matrix.asset }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - asset: linux-x86_64
+            runner: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            libc: gnu
+          - asset: linux-aarch64
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            libc: gnu
+          - asset: linux-x86_64-musl
+            runner: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            libc: musl
+          - asset: linux-aarch64-musl
+            runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+            libc: musl
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{ env.RELEASE_TAG }}
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
-      - name: Build Linux binary
-        run: cargo build --release -p autopsy-cli
+      - name: Add Rust target
+        run: rustup target add ${{ matrix.target }}
 
-      - name: Create Linux archive
+      - name: Install musl tools
+        if: matrix.libc == 'musl'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Build Linux binary
+        run: |
+          if [ "${{ matrix.libc }}" = "musl" ]; then
+            TRIPLE_UPPER="$(echo '${{ matrix.target }}' | tr '[:lower:]-' '[:upper:]_')"
+            export "CARGO_TARGET_${TRIPLE_UPPER}_LINKER=musl-gcc"
+            export RUSTFLAGS="-C target-feature=+crt-static"
+          fi
+          cargo build --release -p autopsy-cli --target ${{ matrix.target }}
+
+      - name: Stage Linux binary
         run: |
           mkdir -p dist
-          tar -czf dist/synevid-${{ github.event.inputs.tag }}-linux-x86_64.tar.gz -C target/release autopsy
+          cp target/${{ matrix.target }}/release/autopsy dist/autopsy-${{ matrix.target }}
+          chmod +x dist/autopsy-${{ matrix.target }}
+
+      - name: Install packaging tools
+        run: sudo apt-get update && sudo apt-get install -y rpm
+
+      - name: Build .deb and .rpm packages
+        run: |
+          VER="${RELEASE_TAG#v}"
+          bash scripts/release/build-linux-packages.sh \
+            "target/${{ matrix.target }}/release" \
+            "${{ matrix.target }}" \
+            "$VER" \
+            dist
+
+      - name: Build AppImage
+        run: |
+          VER="${RELEASE_TAG#v}"
+          bash scripts/release/build-appimage.sh \
+            "target/${{ matrix.target }}/release/autopsy" \
+            "$VER" \
+            "$(uname -m)" \
+            "dist/synevid-${RELEASE_TAG}-${{ matrix.asset }}.AppImage"
 
       - name: Upload Linux artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: linux-artifacts
-          path: dist/synevid-${{ github.event.inputs.tag }}-linux-x86_64.tar.gz
+          name: linux-artifacts-${{ matrix.asset }}
+          path: dist/*
           retention-days: 30
 
   build-windows:
-    name: Build Windows
-    runs-on: windows-latest
+    name: Build Windows (${{ matrix.asset }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - asset: windows-x86_64
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
+          - asset: windows-aarch64
+            runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{ env.RELEASE_TAG }}
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
-      - name: Build Windows binary
-        run: cargo build --release -p autopsy-cli
+      - name: Add Rust target
+        run: rustup target add ${{ matrix.target }}
 
-      - name: Create Windows archive
+      - name: Build Windows binary
+        run: cargo build --release -p autopsy-cli --target ${{ matrix.target }}
+
+      - name: Stage Windows binary
         run: |
           mkdir dist
-          Compress-Archive -Path target/release/autopsy.exe -DestinationPath dist/synevid-${{ github.event.inputs.tag }}-windows-x86_64.zip
+          Copy-Item target/${{ matrix.target }}/release/autopsy.exe dist/autopsy-${{ matrix.target }}.exe
+
+      - name: Create portable archive
+        run: |
+          New-Item -ItemType Directory -Force -Path portable | Out-Null
+          Copy-Item "dist/autopsy-${{ matrix.target }}.exe" "portable/autopsy.exe"
+          Compress-Archive -Path portable/autopsy.exe -DestinationPath "dist/synevid-${{ env.RELEASE_TAG }}-${{ matrix.asset }}-portable.zip"
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: windows-artifacts
-          path: dist/synevid-${{ github.event.inputs.tag }}-windows-x86_64.zip
+          name: windows-artifacts-${{ matrix.asset }}
+          path: dist/*
           retention-days: 30
 
   build-macos:
-    name: Build macOS
-    runs-on: macos-latest
+    name: Build macOS (${{ matrix.asset }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - asset: macos-x86_64
+            runner: macos-13
+            target: x86_64-apple-darwin
+          - asset: macos-aarch64
+            runner: macos-14
+            target: aarch64-apple-darwin
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{ env.RELEASE_TAG }}
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
-      - name: Build macOS binary
-        run: cargo build --release -p autopsy-cli
+      - name: Add Rust target
+        run: rustup target add ${{ matrix.target }}
 
-      - name: Create macOS archive
+      - name: Build macOS binary
+        run: cargo build --release -p autopsy-cli --target ${{ matrix.target }}
+
+      - name: Stage macOS binary
         run: |
           mkdir dist
-          tar -czf dist/synevid-${{ github.event.inputs.tag }}-macos-x86_64.tar.gz -C target/release autopsy
+          cp target/${{ matrix.target }}/release/autopsy dist/autopsy-${{ matrix.target }}
+          chmod +x dist/autopsy-${{ matrix.target }}
+
+      - name: Build .app bundle and .dmg
+        run: |
+          VER="${RELEASE_TAG#v}"
+          APP="autopsy.app"
+          mkdir -p "$APP/Contents/MacOS"
+          cp "target/${{ matrix.target }}/release/autopsy" "$APP/Contents/MacOS/autopsy"
+          chmod +x "$APP/Contents/MacOS/autopsy"
+          cat > "$APP/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>autopsy</string>
+            <key>CFBundleDisplayName</key><string>SynEvid</string>
+            <key>CFBundleExecutable</key><string>autopsy</string>
+            <key>CFBundleIdentifier</key><string>com.synevid.autopsy</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>VER_PLACEHOLDER</string>
+            <key>CFBundleVersion</key><string>VER_PLACEHOLDER</string>
+            <key>LSMinimumSystemVersion</key><string>12.0</string>
+          </dict>
+          </plist>
+          PLIST
+          sed -i '' "s/VER_PLACEHOLDER/${VER}/g" "$APP/Contents/Info.plist"
+          codesign --force --deep --sign - "$APP"
+          mkdir -p dmgroot
+          cp -R "$APP" dmgroot/
+          ln -s /Applications dmgroot/Applications
+          hdiutil create -volname "Synevid ${VER}" \
+            -srcfolder dmgroot -ov -format UDZO \
+            "dist/synevid-${RELEASE_TAG}-${{ matrix.asset }}.dmg"
+
+          # .pkg component installer (installs autopsy.app into /Applications)
+          mkdir -p pkgroot
+          cp -R "$APP" pkgroot/
+          pkgbuild --identifier com.synevid.autopsy --version "$VER" \
+            --root pkgroot --install-location /Applications \
+            "dist/autopsy-${{ matrix.target }}.pkg"
+
+          rm -rf dmgroot pkgroot "$APP"
 
       - name: Upload macOS artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: macos-artifacts
-          path: dist/synevid-${{ github.event.inputs.tag }}-macos-x86_64.tar.gz
+          name: macos-artifacts-${{ matrix.asset }}
+          path: dist/*
+          retention-days: 30
+
+  build-macos-universal:
+    name: Build macOS Universal Binary
+    needs: build-macos
+    runs-on: macos-14
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: macos-artifacts-*
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create universal binary
+        run: |
+          mkdir -p dist
+          lipo -create \
+            artifacts/autopsy-x86_64-apple-darwin \
+            artifacts/autopsy-aarch64-apple-darwin \
+            -output dist/autopsy-universal-apple-darwin
+          chmod +x dist/autopsy-universal-apple-darwin
+          cd dist && zip -q "synevid-${{ env.RELEASE_TAG }}-macos-universal.zip" autopsy-universal-apple-darwin
+
+      - name: Upload universal artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-universal
+          path: dist/*
           retention-days: 30
 
   publish-release:
     name: Publish to GitHub Release
-    needs: [build-linux, build-windows, build-macos]
+    needs: [build-linux, build-windows, build-macos, build-macos-universal]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -107,21 +270,30 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{ env.RELEASE_TAG }}
           token: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: actions/download-artifact@v4
         with:
-          name: linux-artifacts
+          pattern: linux-artifacts-*
           path: artifacts/linux
+          merge-multiple: true
 
       - uses: actions/download-artifact@v4
         with:
-          name: windows-artifacts
+          pattern: windows-artifacts-*
           path: artifacts/windows
+          merge-multiple: true
 
       - uses: actions/download-artifact@v4
         with:
-          name: macos-artifacts
+          pattern: macos-artifacts-*
+          path: artifacts/macos
+          merge-multiple: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos-universal
           path: artifacts/macos
 
       - name: Create dist directory
@@ -132,50 +304,161 @@ jobs:
           cp artifacts/macos/* dist/ 2>/dev/null || true
           ls -la dist/
 
+      - name: Generate package-manager manifests
+        run: |
+          TAG="${{ env.RELEASE_TAG }}"
+          VER="${TAG#v}"
+          h() { sha256sum "dist/$1" | awk '{print $1}'; }
+          WIN_X64_ZIP="synevid-${TAG}-windows-x86_64-portable.zip"
+          WIN_ARM_ZIP="synevid-${TAG}-windows-aarch64-portable.zip"
+          WIN_X64_SHA="$(h "$WIN_X64_ZIP")"
+          WIN_ARM_SHA="$(h "$WIN_ARM_ZIP")"
+          MAC_ARM_SHA="$(h autopsy-aarch64-apple-darwin)"
+          MAC_INTEL_SHA="$(h autopsy-x86_64-apple-darwin)"
+          LIN_ARM_SHA="$(h autopsy-aarch64-unknown-linux-gnu)"
+          LIN_INTEL_SHA="$(h autopsy-x86_64-unknown-linux-gnu)"
+
+          # Homebrew formula (raw binary assets, per-OS sha256 baked in)
+          cat > dist/synevid.rb <<EOF
+          class Synevid < Formula
+            desc "Offline, deterministic software verification, blast-radius, and agent forensic engine"
+            homepage "https://github.com/sainibhaowal/SynEvid"
+            version "${VER}"
+            license "Apache-2.0"
+
+            on_macos do
+              if Hardware::CPU.arm?
+                url "https://github.com/sainibhaowal/SynEvid/releases/download/${TAG}/autopsy-aarch64-apple-darwin"
+                sha256 "${MAC_ARM_SHA}"
+              else
+                url "https://github.com/sainibhaowal/SynEvid/releases/download/${TAG}/autopsy-x86_64-apple-darwin"
+                sha256 "${MAC_INTEL_SHA}"
+              end
+            end
+
+            on_linux do
+              if Hardware::CPU.arm?
+                url "https://github.com/sainibhaowal/SynEvid/releases/download/${TAG}/autopsy-aarch64-unknown-linux-gnu"
+                sha256 "${LIN_ARM_SHA}"
+              else
+                url "https://github.com/sainibhaowal/SynEvid/releases/download/${TAG}/autopsy-x86_64-unknown-linux-gnu"
+                sha256 "${LIN_INTEL_SHA}"
+              end
+            end
+
+            def install
+              asset = Pathname.glob("autopsy-*").first
+              bin.install asset => "autopsy"
+            end
+
+            test do
+              assert_match version.to_s, shell_output("#{bin}/autopsy version")
+            end
+          end
+          EOF
+
+          # Scoop manifest (Windows, both arches via portable zips)
+          cat > dist/synevid.scoop.json <<EOF
+          {
+            "version": "${VER}",
+            "description": "Offline, deterministic software verification, blast-radius, and agent forensic engine",
+            "homepage": "https://github.com/sainibhaowal/SynEvid",
+            "license": "Apache-2.0",
+            "architecture": {
+              "64bit": {
+                "url": "https://github.com/sainibhaowal/SynEvid/releases/download/${TAG}/${WIN_X64_ZIP}",
+                "hash": "${WIN_X64_SHA}"
+              },
+              "arm64": {
+                "url": "https://github.com/sainibhaowal/SynEvid/releases/download/${TAG}/${WIN_ARM_ZIP}",
+                "hash": "${WIN_ARM_SHA}"
+              }
+            },
+            "bin": ["autopsy.exe"],
+            "checkver": "github",
+            "autoupdate": {
+              "architecture": {
+                "64bit": {
+                  "url": "https://github.com/sainibhaowal/SynEvid/releases/download/v\$version/synevid-v\$version-windows-x86_64-portable.zip"
+                },
+                "arm64": {
+                  "url": "https://github.com/sainibhaowal/SynEvid/releases/download/v\$version/synevid-v\$version-windows-aarch64-portable.zip"
+                }
+              }
+            }
+          }
+          EOF
+
+          # Winget manifest (Windows x64 + arm64 portable zips)
+          cat > dist/sainibhaowal.SynEvid.yaml <<EOF
+          # yaml-language-server: \$schema=https://aka.ms/winget-manifest.singleton.1.6.0.schema.json
+          PackageIdentifier: sainibhaowal.SynEvid
+          PackageVersion: ${VER}
+          PackageLocale: en-US
+          Publisher: sainibhaowal
+          PublisherUrl: https://github.com/sainibhaowal
+          PackageName: SynEvid (Code Autopsy)
+          PackageUrl: https://github.com/sainibhaowal/SynEvid
+          License: Apache-2.0
+          LicenseUrl: https://github.com/sainibhaowal/SynEvid/blob/main/LICENSE
+          ShortDescription: Offline, deterministic software verification, blast-radius, and agent forensic engine
+          Commands:
+            - autopsy
+          Installers:
+            - Architecture: x64
+              InstallerType: zip
+              NestedInstallerType: portable
+              NestedInstallerFiles:
+                - RelativeFilePath: autopsy.exe
+                  PortableCommandAlias: autopsy
+              InstallerUrl: https://github.com/sainibhaowal/SynEvid/releases/download/${TAG}/${WIN_X64_ZIP}
+              InstallerSha256: ${WIN_X64_SHA}
+            - Architecture: arm64
+              InstallerType: zip
+              NestedInstallerType: portable
+              NestedInstallerFiles:
+                - RelativeFilePath: autopsy.exe
+                  PortableCommandAlias: autopsy
+              InstallerUrl: https://github.com/sainibhaowal/SynEvid/releases/download/${TAG}/${WIN_ARM_ZIP}
+              InstallerSha256: ${WIN_ARM_SHA}
+          ManifestType: singleton
+          ManifestVersion: 1.6.0
+          EOF
+
+          ls -la dist/synevid.rb dist/synevid.scoop.json dist/sainibhaowal.SynEvid.yaml
+
       - name: Generate SBOM
         run: |
-          chmod +x scripts/generate-sbom.sh
-          bash scripts/generate-sbom.sh ${{ github.event.inputs.tag }} dist
+          chmod +x scripts/release/generate-sbom.sh
+          bash scripts/release/generate-sbom.sh ${{ env.RELEASE_TAG }} dist
 
       - name: Generate Checksums
         run: |
-          chmod +x scripts/generate-checksums.sh
-          bash scripts/generate-checksums.sh dist
+          chmod +x scripts/release/generate-checksums.sh
+          bash scripts/release/generate-checksums.sh dist
 
       - name: Sign Artifacts with cosign (keyless)
         run: |
-          chmod +x scripts/sign-artifacts.sh
-          bash scripts/sign-artifacts.sh dist
+          chmod +x scripts/release/sign-artifacts.sh
+          bash scripts/release/sign-artifacts.sh dist
 
       - name: Generate SLSA Provenance
         run: |
-          chmod +x scripts/generate-provenance.sh
-          bash scripts/generate-provenance.sh ${{ github.event.inputs.tag }} dist
+          chmod +x scripts/release/generate-provenance.sh
+          bash scripts/release/generate-provenance.sh ${{ env.RELEASE_TAG }} dist
 
       - name: Upload all release assets
         uses: actions/upload-artifact@v4
         with:
-          name: release-assets-${{ github.event.inputs.tag }}
+          name: release-assets-${{ env.RELEASE_TAG }}
           path: dist/*
           retention-days: 90
 
       - name: Publish to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.inputs.tag }}
-          body_path: CHANGELOG.md
-          generate_release_notes: false
-          draft: false
-          prerelease: false
-          files: |
-            dist/*.tar.gz
-            dist/*.zip
-            dist/*.sig
-            dist/SHA256SUMS.txt
-            dist/SHA512SUMS.txt
-            dist/*.sbom.json
-            dist/*.spdx.json
-            dist/provenance-*.json
+          tag_name: ${{ env.RELEASE_TAG }}
+          files: dist/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -186,7 +469,7 @@ jobs:
 
       - name: Update CHANGELOG.md with release entry
         run: |
-          TAG="${{ github.event.inputs.tag }}"
+          TAG="${{ env.RELEASE_TAG }}"
           DATE=$(date -u +"%Y-%m-%d")
 
           if [ -f "CHANGELOG.md" ]; then
@@ -220,16 +503,17 @@ jobs:
   rollback:
     name: Rollback Release (on failure)
     if: failure()
-    needs: [build-linux, build-windows, build-macos, publish-release]
+    needs: [build-linux, build-windows, build-macos, build-macos-universal, publish-release]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: ${{ env.RELEASE_TAG }}
           token: ${{ secrets.GITHUB_TOKEN }}
       - name: Rollback Release
         run: |
-          TAG="${{ github.event.inputs.tag }}"
+          TAG="${{ env.RELEASE_TAG }}"
           echo "Rolling back release: $TAG"
           gh release delete "$TAG" --yes --cleanup-tag || true
           git tag -d "$TAG" || true

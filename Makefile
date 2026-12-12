@@ -360,11 +360,11 @@ coverage-check:
 # Coverage thresholds (enforced in CI)
 coverage-threshold:
 	cargo llvm-cov --workspace --lcov --output-path lcov.info && \
-	python3 scripts/check-coverage.py lcov.info 95 90
+	python3 scripts/coverage/check-coverage.py lcov.info 95 90
 
 # ===== DETERMINISM =====
 test-determinism:
-	./scripts/verify-determinism.sh
+	./scripts/verify/verify-determinism.sh
 
 test-determinism-100:
 	cargo test -p autopsy-repo -- test_compute_snapshot_id_golden_100_runs -- --nocapture
@@ -373,11 +373,11 @@ test-determinism-100:
 
 # ===== ARCHITECTURE BOUNDARIES =====
 check-arch:
-	./scripts/verify-arch-boundaries.sh
+	./scripts/verify/verify-arch-boundaries.sh
 
 # ===== SCHEMA VALIDATION =====
 check-schema:
-	python3 scripts/validate-schemas.py
+	python3 scripts/verify/validate-schemas.py
 	python3 -c 'import tomllib, yaml, json; tomllib.load(open("autopsy.toml","rb")); yaml.safe_load(open(".autopsy/invariants.yml")); json.load(open(".autopsy/baseline.json")); print("All engine configuration files validated.")'
 
 # Schema validation as test
@@ -386,7 +386,7 @@ test-schema:
 
 # ===== CROSS-PLATFORM =====
 check-cross-platform:
-	./scripts/verify-cross-platform.sh
+	./scripts/verify/verify-cross-platform.sh
 
 # ===== FULL TEST SUITES =====
 test-rust: test-unit test-integration test-chaos test-stress test-soap test-security test-cli-e2e

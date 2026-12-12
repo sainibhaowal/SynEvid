@@ -2,7 +2,7 @@
 #
 # install.sh — universal one-line installer, updater, and uninstaller for SynEvid.
 #
-#   curl -fsSL https://raw.githubusercontent.com/sainibhaowal/SynEvid/main/scripts/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/sainibhaowal/SynEvid/main/scripts/install/install.sh | bash
 #
 # Installs per-user (never touches system paths), so one installation serves
 # every repository on the machine:
@@ -15,9 +15,10 @@
 #   $PREFIX/share/synevid/hooks/*.sh            advisory & task-complete agent hooks
 #
 # Strategy, in order:
-#   1. Download the prebuilt release archive for this OS/arch/libc (x86_64/arm64,
+#   1. Download the prebuilt release binary for this OS/arch/libc (x86_64/arm64,
 #      glibc or static musl on Linux/Alpine, macOS universal/Apple Silicon/Intel,
-#      Windows x86_64) and verify it against the release's SHA256SUMS.txt (fatal on mismatch).
+#      Windows x86_64) and verify it against the release's SHA256SUMS.txt
+#      (fatal on mismatch; restores the execute bit GitHub drops on upload).
 #   2. Fall back to a source build (Rust 1.90+; rustup is installed if missing).
 #   3. Configure PATH via one managed block in ~/.bashrc / ~/.zshrc / ~/.profile.
 #   4. Wire detected agent hosts (Claude Code, Claude Desktop, Cursor, VS Code,
@@ -131,7 +132,8 @@ asset_triple() {
 }
 
 asset_ext() {
-  if [ "$1" = "windows-x86_64" ]; then printf '%s\n' "zip"; else printf '%s\n' "tar.gz"; fi
+  # Release assets are raw binaries (no archive); empty extension.
+  printf '%s\n' ""
 }
 
 # --- checksum verification -------------------------------------------------
@@ -199,7 +201,7 @@ install_extras_from_dir() {
 try_release_triple() {
   local triple="$1" ext="$2" tmp url asset root ok
   tmp="$(mktemp -d)"
-  asset="autopsy-${triple}.${ext}"
+  asset="autopsy-${triple}${ext:+.${ext}}"
   url="https://github.com/${REPO_SLUG}/releases/latest/download/${asset}"
 
   command -v curl >/dev/null 2>&1 || { rm -rf "$tmp"; return 1; }
@@ -226,6 +228,22 @@ try_release_triple() {
       return 2
       ;;
   esac
+
+  # Raw binary asset: install directly (this is also where the execute bit
+  # lost by GitHub release downloads is restored via chmod).
+  if [ -z "$ext" ]; then
+    mkdir -p "$BIN_DIR"
+    local raw_name="autopsy"
+    [ "$triple" = "windows-x86_64" ] && raw_name="autopsy.exe"
+    cp "$tmp/$asset" "$BIN_DIR/$raw_name"
+    chmod +x "$BIN_DIR/$raw_name" 2>/dev/null || true
+    rm -rf "$tmp"
+    if [ "$raw_name" = "autopsy.exe" ] \
+       || { [ -x "$BIN_DIR/autopsy" ] && "$BIN_DIR/autopsy" version >/dev/null 2>&1; }; then
+      return 0
+    fi
+    return 1
+  fi
 
   mkdir -p "$tmp/out"
   if [ "$ext" = "zip" ]; then
@@ -504,8 +522,8 @@ main() {
       if [ -n "$script_path" ] && [ -f "$script_path" ]; then
         here="$(cd "$(dirname "$script_path")" && pwd)"
       fi
-      if [ -n "$here" ] && [ -f "$here/../Cargo.toml" ]; then
-        source_build "$(cd "$here/.." && pwd)"
+      if [ -n "$here" ] && [ -f "$here/../../Cargo.toml" ]; then
+        source_build "$(cd "$here/../.." && pwd)"
       else
         local tmp
         tmp="$(mktemp -d)"

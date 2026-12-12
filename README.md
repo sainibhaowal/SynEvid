@@ -490,14 +490,14 @@ Downloads the prebuilt release for your OS/arch (`linux-x86_64` GNU & static `mu
 
 * **Linux / macOS / WSL / ARM64 / Alpine (`musl` auto-detected):**
 ```bash
-curl -fsSL https://raw.githubusercontent.com/sainibhaowal/SynEvid/main/scripts/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/sainibhaowal/SynEvid/main/scripts/install/install.sh | bash
 # then open a new terminal
 autopsy init                                     # scaffold autopsy.toml + .autopsy/invariants.yml in any repo
 autopsy doctor                                   # expect: Overall Status: HEALTHY
 ```
 * **Native Windows PowerShell (no Git Bash required):**
 ```powershell
-irm https://raw.githubusercontent.com/sainibhaowal/SynEvid/main/scripts/install.ps1 | iex
+irm https://raw.githubusercontent.com/sainibhaowal/SynEvid/main/scripts/install/install.ps1 | iex
 # then open a new terminal
 autopsy init
 autopsy doctor
@@ -530,6 +530,23 @@ autopsy doctor
     * **Debian / Ubuntu (`.deb`):** `sudo dpkg -i synevid_0.1.0_amd64.deb` (or `arm64.deb`)
     * **Fedora / RHEL / Rocky (`.rpm`):** `sudo rpm -Uvh synevid-0.1.0-1.x86_64.rpm` (or `aarch64.rpm`)
     * **Windows Scoop / Winget:** Manifests shipped in [`packaging/scoop/synevid.json`](packaging/scoop/synevid.json) and [`packaging/winget/sainibhaowal.SynEvid.yaml`](packaging/winget/sainibhaowal.SynEvid.yaml).
+
+**Manual download per platform** (from [Releases](https://github.com/sainibhaowal/SynEvid/releases) — pick the file for your OS/arch):
+
+| Platform | Asset | Install |
+| :--- | :--- | :--- |
+| Linux x86_64 (Intel/AMD) | `autopsy-x86_64-unknown-linux-gnu` | `chmod +x autopsy-* && ./autopsy-*` — **chmod is required**: GitHub strips the execute bit on raw downloads |
+| Linux ARM64 | `autopsy-aarch64-unknown-linux-gnu` | same as above |
+| Linux any distro, no install | `synevid-vX.Y.Z-linux-x86_64.AppImage` / `-aarch64.AppImage` | `chmod +x *.AppImage && ./synevid-*.AppImage` |
+| Debian / Ubuntu | `synevid_0.1.0_amd64.deb` / `_arm64.deb` | `sudo dpkg -i synevid_*.deb` (permissions set by package — no chmod needed) |
+| Fedora / RHEL / openSUSE | `synevid-0.1.0-1.x86_64.rpm` / `-1.aarch64.rpm` | `sudo dnf install ./synevid-*.rpm` |
+| macOS Apple Silicon | `autopsy-aarch64-apple-darwin` | `chmod +x autopsy-* && ./autopsy-*` |
+| macOS Intel | `autopsy-x86_64-apple-darwin` | same as above |
+| Windows x86_64 | `autopsy-x86_64-pc-windows-msvc.exe` | double-click or run in terminal — no chmod concept on Windows |
+| Windows ARM64 | `autopsy-aarch64-pc-windows-msvc.exe` | same |
+
+> **Verify before running** (recommended): every release ships `SHA256SUMS.txt` and `SHA512SUMS.txt` plus cosign signatures and SLSA provenance. Check with `sha256sum -c SHA256SUMS.txt` (Linux/macOS) or `Get-FileHash` (Windows). Or skip all of this and use the one-line installer above — it downloads, verifies the checksum, restores `+x`, and wires everything automatically.
+
 - **Update:** re-run the same one-liner (or `install.sh --update` / `install.ps1 -Update`). Idempotent and takes seconds. Releases are refreshed from every green `main` post-merge run and `v*` tag. No silent auto-update by design — SynEvid never phones home.
 - **Inspect / remove:** `install.sh --check` · `install.sh --uninstall` (or `install.ps1 -Check` · `install.ps1 -Uninstall` on Windows).
 - **Knobs:** `SYNEVID_PREFIX=~/.local` · `SYNEVID_LIBC=musl` (`--musl`) · `AUTOPSY_SKIP_HOSTS=1` · `AUTOPSY_SKIP_MCP=1` · `AUTOPSY_SKIP_BUILD=1` · `SYNEVID_NO_PATH=1` · `SYNEVID_STRICT=1` (require checksum verification).
@@ -758,8 +775,12 @@ Synevid enforces strict, verifiable evidence documentation for every subsystem a
 
 Licensed under the Apache License, Version 2.0 (the "License"). You may obtain a copy of the License at [`LICENSE`](LICENSE) or at [http://www.apache.org/licenses/LICENSE-2.0](http://www.apache.org/licenses/LICENSE-2.0).
 
-#   C I   t r i g g e r  
- #   C I   t r i g g e r  
- #   t r i g g e r   c i  
- #   t r i g g e r   c i  
+#   C I   t r i g g e r 
+ 
+ #   C I   t r i g g e r 
+ 
+ #   t r i g g e r   c i 
+ 
+ #   t r i g g e r   c i 
+ 
  

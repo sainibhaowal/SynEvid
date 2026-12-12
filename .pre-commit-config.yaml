@@ -45,7 +45,7 @@ repos:
     hooks:
       - id: validate-schemas
         name: validate JSON schemas
-        entry: python3 scripts/validate-schemas.py
+        entry: python3 scripts/verify/validate-schemas.py
         language: system
         files: \.(json|schema\.json)$
         pass_filenames: false
@@ -173,7 +173,7 @@ repos:
     hooks:
       - id: license-headers
         name: Check license headers
-        entry: python3 scripts/check-license-headers.py
+        entry: python3 scripts/verify/check-license-headers.py
         language: system
         pass_filenames: false
         always_run: true

@@ -1,0 +1,117 @@
+# Release Artifacts Reference
+
+Every file published to a GitHub Release by `.github/workflows/release.yml`, what it is, which platforms it covers, and how users install it.
+
+The workflow is **manual**: Actions → Release → Run workflow → enter the tag (e.g. `v0.8.0`). It builds natively on real hardware for each architecture (no cross-compilation), signs everything, and attaches all assets to the release created by `release-please`.
+
+---
+
+## 1. Raw CLI binaries
+
+Single `autopsy` executable per platform. **Linux/macOS raw downloads lose the execute bit** (GitHub limitation) — users must `chmod +x` or use the installer/package formats below.
+
+| Asset name | Platform | Arch | Format |
+|---|---|---|---|
+| `autopsy-x86_64-unknown-linux-gnu` | Linux (glibc) | x86_64 | ELF |
+| `autopsy-aarch64-unknown-linux-gnu` | Linux (glibc) | ARM64 | ELF |
+| `autopsy-x86_64-unknown-linux-musl` | Linux (static musl) | x86_64 | ELF, fully static |
+| `autopsy-aarch64-unknown-linux-musl` | Linux (static musl) | ARM64 | ELF, fully static |
+| `autopsy-x86_64-pc-windows-msvc.exe` | Windows | x86_64 | PE |
+| `autopsy-aarch64-pc-windows-msvc.exe` | Windows | ARM64 | PE |
+| `autopsy-x86_64-apple-darwin` | macOS | Intel | Mach-O |
+| `autopsy-aarch64-apple-darwin` | macOS | Apple Silicon | Mach-O |
+| `autopsy-universal-apple-darwin` | macOS | Universal (lipo x86_64+arm64) | Mach-O fat binary |
+
+**Install:** `chmod +x <file> && ./<file>` (Linux/macOS) · run directly (Windows).
+
+---
+
+## 2. Linux packages
+
+Built per gnu/musl × x86_64/aarch64 matrix legs.
+
+| Asset | Format | Installs to | Install command |
+|---|---|---|---|
+| `synevid_<ver>_amd64.deb` | Debian package | `/usr/bin/autopsy`, docs, hooks | `sudo dpkg -i` / `sudo apt install ./` |
+| `synevid_<ver>_arm64.deb` | Debian package (ARM) | same | same |
+| `synevid-<ver>-1.x86_64.rpm` | RPM package | same | `sudo dnf install` / `sudo rpm -i` |
+| `synevid-<ver>-1.aarch64.rpm` | RPM package (ARM) | same | same |
+| `synevid-v<ver>-linux-x86_64.AppImage` | AppImage (glibc) | portable, no install | `chmod +x && ./` |
+| `synevid-v<ver>-linux-aarch64.AppImage` | AppImage (glibc, ARM) | portable | same |
+| `synevid-v<ver>-linux-x86_64-musl.AppImage` | AppImage (static) | portable, Alpine-safe | same |
+| `synevid-v<ver>-linux-aarch64-musl.AppImage` | AppImage (static, ARM) | portable | same |
+
+Notes:
+- `.deb`/`.rpm` are only built for **gnu** targets (musl legs skip them — `build-linux-packages.sh` exits early for non-gnu triples).
+- AppImages are built for all four Linux legs.
+- Packages include `autopsy`, optional `synevid-lsp`, MCP server files, agent hooks, and docs when present in the build output.
+
+---
+
+## 3. Windows packages
+
+| Asset | Contents | Install |
+|---|---|---|
+| `synevid-v<ver>-windows-x86_64-portable.zip` | `autopsy.exe` at zip root | unzip → run `autopsy.exe` |
+| `synevid-v<ver>-windows-aarch64-portable.zip` | `autopsy.exe` at zip root (ARM) | same |
+
+The raw `.exe` assets remain available for direct download. MSI installers are **not** produced (requires a WiX `wix/` config — not present in the repo).
+
+---
+
+## 4. macOS installers
+
+Each macOS leg builds an `autopsy.app` bundle (`Contents/MacOS/autopsy` + `Info.plist`, bundle ID `com.synevid.autopsy`, min macOS 12.0), ad-hoc `codesign`s it, then produces:
+
+| Asset | Format | Install |
+|---|---|---|
+| `synevid-v<ver>-macos-x86_64.dmg` | DMG disk image with `autopsy.app` + `/Applications` symlink | open dmg → drag app to Applications |
+| `synevid-v<ver>-macos-aarch64.dmg` | same, Apple Silicon | same |
+| `autopsy-x86_64-apple-darwin.pkg` | component pkg → installs `autopsy.app` to `/Applications` | `sudo installer -pkg ... -target /` |
+| `autopsy-aarch64-apple-darwin.pkg` | same, Apple Silicon | same |
+| `synevid-v<ver>-macos-universal.zip` | zipped `autopsy-universal-apple-darwin` | unzip → `chmod +x` → run |
+
+**Gatekeeper note:** ad-hoc signing prevents "damaged app" errors but first launch may show "unidentified developer" — bypass via right-click → Open, or `xattr -dr com.apple.quarantine`. Full notarization requires a paid Apple Developer account (`notarytool` + stapling — not configured).
+
+---
+
+## 5. Package-manager manifests
+
+Generated in `publish-release` with **real per-release SHA-256 hashes and version baked in**:
+
+| Asset | Consumer | Contents |
+|---|---|---|
+| `synevid.rb` | Homebrew (`brew install`) | Formula pointing at raw `autopsy-<triple>` assets with correct sha256 per OS/arch |
+| `synevid.scoop.json` | Scoop | Manifest for Windows x64 + arm64 portable zips, with `autoupdate` URLs |
+| `sainibhaowal.SynEvid.yaml` | WinGet | Manifest with x64 + arm64 zip installers, `InstallerSha256` per arch |
+
+These are **release assets for reference/submission** — publishing to Homebrew taps, Scoop extras, and winget-pkgs is a separate manual PR process on those repositories.
+
+---
+
+## 6. Security & provenance assets
+
+| Asset | Generated by | Purpose |
+|---|---|---|
+| `SHA256SUMS.txt` | `generate-checksums.sh` | `sha256sum -c` verification of every file in `dist/` |
+| `SHA512SUMS.txt` | same | SHA-512 checksums |
+| `*.sig` | `sign-artifacts.sh` | cosign keyless signatures |
+| `*.sbom.json` / `*.spdx.json` | `generate-sbom.sh` | Software Bill of Materials |
+| `provenance-*.json` | `generate-provenance.sh` + `attest-build-provenance` | SLSA build provenance attestation |
+
+The one-line installers (`scripts/install.sh`, `scripts/install.ps1`) download `releases/latest/download/autopsy-<triple>[.exe]`, verify against `SHA256SUMS.txt` (fatal on mismatch), restore the execute bit, install to `~/.local/bin`, configure PATH, and wire agent hosts.
+
+---
+
+## Build matrix summary
+
+| Job | Runners | Targets |
+|---|---|---|
+| `build-linux` | ubuntu-latest, ubuntu-24.04-arm | gnu ×2, musl ×2 |
+| `build-windows` | windows-latest, windows-11-arm | msvc ×2 |
+| `build-macos` | macos-13, macos-14 | x86_64, aarch64 |
+| `build-macos-universal` | macos-14 | lipo merge of both |
+| `publish-release` | ubuntu-latest | merge, manifests, SBOM, checksums, cosign, provenance, gh-release |
+| `rollback` | ubuntu-latest | on failure: delete release/tag, revert changelog |
+
+All jobs check out `env.RELEASE_TAG` (the tag ref), so artifacts are built from the tagged commit — never from a moving branch.

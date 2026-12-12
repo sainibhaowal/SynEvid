@@ -40,7 +40,7 @@ $RepoSlug = if ($env:SYNEVID_REPO) { $env:SYNEVID_REPO } else { "sainibhaowal/Sy
 $Prefix = if ($env:SYNEVID_PREFIX) { $env:SYNEVID_PREFIX } else { Join-Path $HOME ".local" }
 $BinDir = Join-Path $Prefix "bin"
 $ShareDir = Join-Path $Prefix "share\synevid"
-$AssetName = "autopsy-x86_64-pc-windows-msvc.zip"
+$AssetName = "autopsy-x86_64-pc-windows-msvc.exe"
 
 function Show-Usage {
     Write-Output @"
@@ -296,21 +296,10 @@ if ($env:AUTOPSY_SKIP_BUILD -eq "1") {
                 exit 2
             }
 
-            $outDir = Join-Path $tmpDir "out"
-            Expand-Archive -Path $zipPath -DestinationPath $outDir -Force
-            $foundExe = Get-ChildItem -Path $outDir -Recurse -Filter "autopsy.exe" | Select-Object -First 1
-            if ($foundExe) {
-                $rootDir = $foundExe.Directory.FullName
-                foreach ($binName in @("autopsy.exe", "synevid-lsp.exe", "synevid-ui.exe")) {
-                    $srcBin = Join-Path $rootDir $binName
-                    if (Test-Path $srcBin) {
-                        Copy-Item -Force $srcBin (Join-Path $BinDir $binName)
-                    }
-                }
-                Install-ExtrasFromDir $rootDir
-                $installed = $true
-                Write-Output "installed prebuilt release for windows-x86_64"
-            }
+            # Raw binary asset: the downloaded file IS autopsy.exe (no archive).
+            Copy-Item -Force $zipPath (Join-Path $BinDir "autopsy.exe")
+            $installed = $true
+            Write-Output "installed prebuilt release for windows-x86_64"
         }
     } finally {
         Remove-Item -Recurse -Force $tmpDir -ErrorAction SilentlyContinue

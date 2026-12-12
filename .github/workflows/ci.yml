@@ -122,7 +122,7 @@ jobs:
       - name: Install cargo-llvm-cov
         run: cargo install cargo-llvm-cov --locked
       - name: Run coverage
-        run: bash scripts/run-coverage.sh
+        run: bash scripts/coverage/run-coverage.sh
       - name: Upload coverage report
         uses: actions/upload-artifact@v4
         with:
@@ -148,7 +148,7 @@ jobs:
             target
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
       - name: Run benchmarks
-        run: bash scripts/run-benchmarks.sh
+        run: bash scripts/benchmarks/run-benchmarks.sh
 
   rust-test:
     name: Tests (${{ matrix.os }})
@@ -260,7 +260,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: bash scripts/verify-arch-boundaries.sh
+      - run: bash scripts/verify/verify-arch-boundaries.sh
 
   verify-determinism:
     name: Determinism Verification
@@ -271,7 +271,7 @@ jobs:
         with:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
-      - run: bash scripts/verify-determinism.sh
+      - run: bash scripts/verify/verify-determinism.sh
 
   changelog-validation:
     name: Changelog Validation
