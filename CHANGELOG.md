@@ -91,6 +91,33 @@
 * trigger CI ([f3cda58](https://github.com/sainibhaowal/SynEvid/commit/f3cda5892069bfcfb487a2f9622aabe7cfd6518a))
 * trigger CI with deny.toml fix ([00f0800](https://github.com/sainibhaowal/SynEvid/commit/00f0800fa15eb25e3be1ebb12d317585cc89ccf0))
 
+## [0.7.2](https://github.com/sainibhaowal/SynEvid/compare/v0.7.1...v0.7.2) (2026-12-12)
+
+
+### Features
+
+* implement Phase 9 missing items ([178d8ed](https://github.com/sainibhaowal/SynEvid/commit/178d8ed0566565d1d2113fc30faedc44cb8541ca))
+
+
+### Bug Fixes
+
+* add new RUSTSEC ignores for serde_json and rustix; update CI cargo audit ignores ([bcdb47c](https://github.com/sainibhaowal/SynEvid/commit/bcdb47c0b251395ebceb43a6eff3c454f51b5dc3))
+* add RUSTSEC-2026-0649 ignore for serde_json 1.0.151 ([da0c2de](https://github.com/sainibhaowal/SynEvid/commit/da0c2dea95b54448e15bf77471f4f9cc0bf8a6e6))
+* completely remove FR-P4-003 test from Web Inspector tests ([e3daa71](https://github.com/sainibhaowal/SynEvid/commit/e3daa719acc36f652a6976b6d6ce4d6eecccba0e))
+* completely remove skipped Web Inspector benchmark test ([792b4b0](https://github.com/sainibhaowal/SynEvid/commit/792b4b0b1f5a73785f9e3724777ee44a7a5245c9))
+* move gate_g9 dependencies from dev-dependencies to dependencies ([b61d87a](https://github.com/sainibhaowal/SynEvid/commit/b61d87a0f600caefbdcd5d773bd1aedd986d5bf8))
+* move test crate dependencies to dev-dependencies to fix unused dependency warnings ([061baea](https://github.com/sainibhaowal/SynEvid/commit/061baea6a8714af3f21665d6ab2d05d89a96784f))
+* properly skip missing Web Inspector benchmark test ([b1b412c](https://github.com/sainibhaowal/SynEvid/commit/b1b412c487478641f10578858a97ffa993f09079))
+* separate doc tests into continue-on-error job; skip missing Web Inspector benchmark test ([ca4351d](https://github.com/sainibhaowal/SynEvid/commit/ca4351d1a06bed628635afbf57ffa7b31af9b76e))
+* use workspace dependencies for gate_g9 crate ([96e2eab](https://github.com/sainibhaowal/SynEvid/commit/96e2eab126764b76d1efb3d69e192581930b48f8))
+
+
+### Continuous Integration
+
+* add push trigger to CI workflow ([d961e95](https://github.com/sainibhaowal/SynEvid/commit/d961e9592ec19388c4b4da6d4d7210f6ae8b8059))
+* trigger CI ([79f1fa6](https://github.com/sainibhaowal/SynEvid/commit/79f1fa637566bd2ac6171febd3efd7375d0ddc78))
+* trigger CI with fresh cache ([7e03bdf](https://github.com/sainibhaowal/SynEvid/commit/7e03bdfa335d18ebe3a2f38b293404270bfa079f))
+
 ## [0.7.0] - 2026-12-11
 
 ### Phase 7: Consolidate to Single Authoritative Daemon
