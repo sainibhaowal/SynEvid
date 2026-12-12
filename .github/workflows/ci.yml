@@ -309,6 +309,7 @@ jobs:
     if: github.event.pull_request.user.login != 'github-actions[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    needs: build-release
     steps:
       - uses: actions/checkout@v4
         with:
@@ -317,6 +318,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: 'apps/mcp-server/package-lock.json'
+      - uses: actions/download-artifact@v4
+        with:
+          name: autopsy-Linux
+          path: target/release
+      - uses: actions/download-artifact@v4
+        with:
+          name: synevid-ui-Linux
+          path: target/release
+      - name: Make binaries executable
+        run: chmod +x target/release/autopsy* target/release/synevid-ui*
+      - name: Install MCP server dependencies
+        run: cd apps/mcp-server && npm ci --prefer-offline --no-audit
       - uses: actions/cache@v4
         with:
           path: |

@@ -112,7 +112,7 @@ less is `PARTIAL` and listed under *Known gaps*. This matrix being complete
 | No source-text assertions as behavioral proof | PARTIAL | Gate G9 check scans Rust `tests/` crates; Node source-contract suites (`apps/web-inspector/test/*`) are contract tests and are **not** counted as behavioral proof anywhere in this matrix |
 | No mock-only gates | COVERED | Gate G9 scans test crates for mock frameworks (none found 2026-12-13) |
 | No single-run benchmark claims | PARTIAL | `scripts/benchmarks/run-benchmarks.sh` uses `cargo bench` (Criterion multi-sample by design) but defines no benches yet — CI benchmarks job is currently a no-op (see Known gaps) |
-| No hidden skipped tests | PARTIAL | Gate G9 enumerates `#[ignore]`/`test.skip`; allowlisted explicit skips: `tests/chaos/src/truncate_git_pack.rs` (flaky pack creation on CI) and Electron packaged smoke (`apps/desktop-electron/test/smoke.test.js`, requires `SYNEVID_PACKAGED_APP`) |
+| No hidden skipped tests | PARTIAL | Gate G9 enumerates `#[ignore]`/`test.skip`; allowlisted explicit skips: `tests/chaos/src/truncate_git_pack.rs` (flaky pack creation on CI), Electron packaged smoke (`apps/desktop-electron/test/smoke.test.js`, requires `SYNEVID_PACKAGED_APP`), Electron soap/stress fake scaffolds (`apps/desktop-electron/test/{soap,stress}.test.js`, see Known gaps #10) |
 
 ## Known gaps
 
@@ -125,3 +125,4 @@ less is `PARTIAL` and listed under *Known gaps*. This matrix being complete
 7. **Playwright 16-project matrix** not run per-PR (chromium project in CI; full matrix documented local command `make test-web-e2e-all-browsers`).
 8. **Golden envelopes** are builder-generated synthetic envelopes (real bincode-JSON, receipt-verifying), not captured daemon outputs. Bincode encoding of `serde_json::Value` payloads is unsupported upstream (`EvidenceEnvelope::to_bytes` fails), so goldens store JSON serialization — documented deviation from §12 `envelope.bin` (bincode).
 9. **`GROUND_TRUTH.bincode` per fixture** (§4.1): present only where a golden counterpart exists (minimal, impact_add_function, verify_*); other fixtures carry expectations in `MANIFEST.json`. Bincode limitation above applies.
+10. **Electron SOAP/Stress suites were fake** (invented `:3001` SOAP endpoints, nonexistent `dist/` app, bare `electron` spawn) — converted 2026-12-13 to explicit documented skips in `apps/desktop-electron/test/{soap,stress}.test.js`. Real coverage: `tests/soap` + `tests/stress` (Rust). Missing `scripts/run-desktop.{ps1,bat}` launchers (FR-P5-001) were created.

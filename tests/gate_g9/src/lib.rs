@@ -427,7 +427,15 @@ impl GateG9Checklist {
         // Explicit allowlist (visible in code + behavioral matrix):
         // - truncate_git_pack: flaky pack creation on CI (documented in-file)
         // - Electron packaged smoke: requires SYNEVID_PACKAGED_APP artifact
-        let allow: &[&str] = &["truncate_git_pack.rs", "smoke.test.js"];
+        // - Electron soap/stress: fake scaffolds converted to explicit skips
+        //   2026-12-13 (invented :3001 endpoints / dist/ app never existed);
+        //   real coverage in tests/soap + tests/stress Rust suites
+        let allow: &[&str] = &[
+            "truncate_git_pack.rs",
+            "smoke.test.js",
+            "soap.test.js",
+            "stress.test.js",
+        ];
         let mut offenders = Vec::new();
         for file in walk_files(&root.join("tests"), "rs") {
             // This crate's own `gate_g9_all_checks_pass` #[ignore] is the
