@@ -23,7 +23,7 @@
   "draft": false,
   "include-component-in-tag": false,
   "include-v-in-tag": true,
-  "versioning": "conventional-commits",
+  "versioning": "default",
   "extra-files": [
     "Cargo.toml"
   ],
