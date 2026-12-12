@@ -1,9 +1,9 @@
 //! Schema Validation Tests
 //! Validates all public JSON schemas against their specifications
- 
+
 #![allow(dead_code)]
 #![allow(unused_imports)]
- 
+
 use jsonschema::JSONSchema;
 use serde_json::Value;
 use std::fs;

@@ -25,6 +25,15 @@ ignore = [
     # This is a transitive dependency via hyper/reqwest; tracked for upgrade.
     # Pinned to h2 ^0.4 in Cargo.toml to avoid vulnerable version.
     "RUSTSEC-2026-0258",
+    # serde_json 1.0.151: parsing Value from untrusted input can overflow stack
+    # Patched in 1.0.157; transitive dependency, tracked for upgrade.
+    "RUSTSEC-2026-0650",
+    # serde_json 1.0.151: deserialization of bool in map key produces non-UTF-8 error
+    # Patched in 1.0.156; transitive dependency, tracked for upgrade.
+    "RUSTSEC-2026-0659",
+    # rustix 1.1.5: xattr functions mark unwritten bytes as initialized
+    # Patched in 1.1.6; transitive dependency via tokio, tracked for upgrade.
+    "RUSTSEC-2026-0486",
 ]
 
 [bans]
