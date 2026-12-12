@@ -39,7 +39,7 @@
     "@eslint/js": "^9.39.5",
     "@types/node": "^20.14.0",
     "esbuild": "^0.28.2",
-    "eslint": "^9.39.5",
+    "eslint": "^10.16.0",
     "globals": "^17.13.0",
     "typescript": "^5.9.0",
     "typescript-eslint": "^8.71.1"
