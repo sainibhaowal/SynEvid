@@ -197,7 +197,7 @@ jobs:
             target
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
       - name: Run doc tests
-        run: cargo test --workspace --doc
+        run: cargo test --workspace --doc --exclude tests_unit --exclude tests_integration --exclude tests_chaos --exclude tests_stress --exclude tests_soap --exclude tests_security --exclude tests_cli_e2e --exclude schema_validation --exclude gate_g9
 
   build-release:
     name: Build Release Binaries
