@@ -1,13 +1,13 @@
 //! Chaos and falsification tests
 
 mod corrupt_sqlite;
-mod truncate_git_pack;
 mod delete_referenced_objects;
-mod kill_daemon_during_scan;
+mod dirty_worktree;
 mod disconnect_during_replay;
-mod expire_auth;
-mod modify_during_analysis;
 mod dynamic_imports;
 mod exceed_budget;
-mod dirty_worktree;
+mod expire_auth;
+mod kill_daemon_during_scan;
+mod modify_during_analysis;
 mod read_only_permissions;
+mod truncate_git_pack;

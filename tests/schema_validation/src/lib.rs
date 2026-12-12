@@ -1,10 +1,13 @@
 //! Schema Validation Tests
 //! Validates all public JSON schemas against their specifications
-
-use std::fs;
-use std::path::PathBuf;
+ 
+#![allow(dead_code)]
+#![allow(unused_imports)]
+ 
 use jsonschema::JSONSchema;
 use serde_json::Value;
+use std::fs;
+use std::path::PathBuf;
 
 fn compile_schema(schema: &Value) -> JSONSchema {
     JSONSchema::compile(schema).expect("Failed to compile schema")
@@ -118,7 +121,11 @@ fn test_all_golden_results_match_schema() {
 
                 let receipt: Value = serde_json::from_str(&content).expect("Invalid receipt JSON");
 
-                assert_valid(&compiled, &receipt, &format!("Golden result {}", entry.file_name().to_string_lossy()));
+                assert_valid(
+                    &compiled,
+                    &receipt,
+                    &format!("Golden result {}", entry.file_name().to_string_lossy()),
+                );
             }
         }
     }

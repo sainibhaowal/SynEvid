@@ -5,7 +5,7 @@ edition = "2021"
 rust-version = "1.90"
 publish = false
 
-[dependencies]
+[dev-dependencies]
 anyhow = { workspace = true }
 blake3 = { workspace = true }
 tempfile = { workspace = true }

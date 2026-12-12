@@ -1,10 +1,10 @@
 //! verify-receipt - Evidence Receipt Verification Tool
 //! Verifies that evidence receipt digests match their envelopes
 
+use autopsy_envelope::EvidenceEnvelope;
 use std::env;
 use std::fs;
 use std::process;
-use autopsy_envelope::EvidenceEnvelope;
 
 fn main() {
     let args: Vec<String> = env::args().collect();

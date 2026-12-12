@@ -1,11 +1,11 @@
 //! Integration tests for the complete SynEvid system
 
-mod repo_lifecycle;
-mod git_integration;
-mod daemon_lifecycle;
-mod impact_analysis;
-mod verify_engine;
-mod session_timeline;
-mod evidence_receipts;
-mod storage_bounds;
 mod cross_client;
+mod daemon_lifecycle;
+mod evidence_receipts;
+mod git_integration;
+mod impact_analysis;
+mod repo_lifecycle;
+mod session_timeline;
+mod storage_bounds;
+mod verify_engine;

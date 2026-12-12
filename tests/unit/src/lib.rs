@@ -1,5 +1,9 @@
 //! Unit tests for all Rust crates
 
+#![allow(unused_imports)]
+#![allow(dead_code)]
+#![allow(unused_crate_dependencies)]
+
 //! Unit tests for all Rust crates
 
 mod catalog_tests;

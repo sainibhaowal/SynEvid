@@ -189,7 +189,10 @@ fn test_isolated_working_tree_status_and_diff() {
 }
 
 #[test]
-#[cfg_attr(target_os = "macos", ignore = "macOS temp dir path handling differs; Git index operations fail")]
+#[cfg_attr(
+    target_os = "macos",
+    ignore = "macOS temp dir path handling differs; Git index operations fail"
+)]
 fn test_isolated_branch_tag_and_undo() {
     let repo_root = create_isolated_test_repo();
     let manager = GitMutationManager::new(&repo_root);

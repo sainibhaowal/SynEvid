@@ -1,6 +1,6 @@
 //! SOAP test: Request/response envelope validation
 
-use autopsy_envelope::{Verdict, CoverageState, EnvelopeBuilder};
+use autopsy_envelope::{CoverageState, EnvelopeBuilder, Verdict};
 use serde_json::json;
 
 #[tokio::test]
@@ -11,7 +11,7 @@ async fn test_soap_envelope_creation() {
         .payload(json!({ "soap:action": "GetBaseline", "result": "ok" }))
         .build()
         .unwrap();
-    
+
     assert_eq!(envelope.verdict, Verdict::Pass);
 }
 
@@ -23,10 +23,10 @@ async fn test_soap_envelope_json_serialization() {
         .payload(json!({ "envelope": "data" }))
         .build()
         .unwrap();
-    
+
     // Test JSON serialization round-trip (bincode doesn't support serde_json::Value payload)
     let json = serde_json::to_string(&envelope).unwrap();
     let decoded: autopsy_envelope::EvidenceEnvelope = serde_json::from_str(&json).unwrap();
-    
+
     assert_eq!(decoded.verdict, Verdict::Pass);
 }

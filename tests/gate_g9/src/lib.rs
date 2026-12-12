@@ -1,3 +1,5 @@
+#![allow(unused_crate_dependencies)]
+
 use anyhow::Result;
 
 pub struct GateG9Checklist {
@@ -17,26 +19,146 @@ impl GateG9Checklist {
     pub fn new() -> Self {
         Self {
             checks: vec![
-                GateCheck { id: 1, name: "unit_tests_pass", description: "All unit tests pass (`cargo test --lib`)", passed: false, evidence: None },
-                GateCheck { id: 2, name: "integration_tests_pass", description: "All integration tests pass (`cargo test --test integration`)", passed: false, evidence: None },
-                GateCheck { id: 3, name: "chaos_tests_pass", description: "All chaos tests pass (`cargo test --test chaos`)", passed: false, evidence: None },
-                GateCheck { id: 4, name: "stress_tests_pass", description: "All stress tests pass (`cargo test --test stress`)", passed: false, evidence: None },
-                GateCheck { id: 5, name: "soap_tests_pass", description: "All SOAP tests pass (`cargo test --test soap`)", passed: false, evidence: None },
-                GateCheck { id: 6, name: "security_tests_pass", description: "All security tests pass (`cargo test --test security`)", passed: false, evidence: None },
-                GateCheck { id: 7, name: "cli_e2e_tests_pass", description: "All CLI E2E tests pass (`cargo test --test cli-e2e`)", passed: false, evidence: None },
-                GateCheck { id: 8, name: "playwright_tests_pass", description: "All Playwright tests pass (`npx playwright test`)", passed: false, evidence: None },
-                GateCheck { id: 9, name: "electron_tests_pass", description: "All Electron tests pass (`npm test` in desktop-electron)", passed: false, evidence: None },
-                GateCheck { id: 10, name: "determinism_verified", description: "Determinism verified (`./scripts/verify/verify-determinism.sh`)", passed: false, evidence: None },
-                GateCheck { id: 11, name: "arch_boundaries_verified", description: "Architecture boundaries verified (`./scripts/verify/verify-arch-boundaries.sh`)", passed: false, evidence: None },
-                GateCheck { id: 11, name: "schema_validation_passed", description: "Schema validation passes (`cargo test --test schema_validation`)", passed: false, evidence: None },
-                GateCheck { id: 13, name: "mcp_tests_pass", description: "MCP tests pass (`cd apps/mcp-server && cargo test`)", passed: false, evidence: None },
-                GateCheck { id: 14, name: "install_test_pass", description: "Install test passes (`bash scripts/tests/test-install.sh`)", passed: false, evidence: None },
-                GateCheck { id: 15, name: "pre_commit_hooks_pass", description: "Pre-commit hooks pass (`pre-commit run --all-files`)", passed: false, evidence: None },
-                GateCheck { id: 16, name: "coverage_thresholds_met", description: "Coverage thresholds met (line ≥95%, branch ≥90%)", passed: false, evidence: None },
-                GateCheck { id: 17, name: "behavioral_coverage_100", description: "Behavioral scenario coverage matrix 100% covered", passed: false, evidence: None },
-                GateCheck { id: 18, name: "evidence_bundles_produced", description: "All failures produce inspectable evidence bundles", passed: false, evidence: None },
-                GateCheck { id: 19, name: "no_source_assertions", description: "No source-text assertions counted as behavioral proof", passed: false, evidence: None },
-                GateCheck { id: 20, name: "no_mock_only_gates", description: "No mock-only green gates", passed: false, evidence: None },
+                GateCheck {
+                    id: 1,
+                    name: "unit_tests_pass",
+                    description: "All unit tests pass (`cargo test --lib`)",
+                    passed: false,
+                    evidence: None,
+                },
+                GateCheck {
+                    id: 2,
+                    name: "integration_tests_pass",
+                    description: "All integration tests pass (`cargo test --test integration`)",
+                    passed: false,
+                    evidence: None,
+                },
+                GateCheck {
+                    id: 3,
+                    name: "chaos_tests_pass",
+                    description: "All chaos tests pass (`cargo test --test chaos`)",
+                    passed: false,
+                    evidence: None,
+                },
+                GateCheck {
+                    id: 4,
+                    name: "stress_tests_pass",
+                    description: "All stress tests pass (`cargo test --test stress`)",
+                    passed: false,
+                    evidence: None,
+                },
+                GateCheck {
+                    id: 5,
+                    name: "soap_tests_pass",
+                    description: "All SOAP tests pass (`cargo test --test soap`)",
+                    passed: false,
+                    evidence: None,
+                },
+                GateCheck {
+                    id: 6,
+                    name: "security_tests_pass",
+                    description: "All security tests pass (`cargo test --test security`)",
+                    passed: false,
+                    evidence: None,
+                },
+                GateCheck {
+                    id: 7,
+                    name: "cli_e2e_tests_pass",
+                    description: "All CLI E2E tests pass (`cargo test --test cli-e2e`)",
+                    passed: false,
+                    evidence: None,
+                },
+                GateCheck {
+                    id: 8,
+                    name: "playwright_tests_pass",
+                    description: "All Playwright tests pass (`npx playwright test`)",
+                    passed: false,
+                    evidence: None,
+                },
+                GateCheck {
+                    id: 9,
+                    name: "electron_tests_pass",
+                    description: "All Electron tests pass (`npm test` in desktop-electron)",
+                    passed: false,
+                    evidence: None,
+                },
+                GateCheck {
+                    id: 10,
+                    name: "determinism_verified",
+                    description: "Determinism verified (`./scripts/verify/verify-determinism.sh`)",
+                    passed: false,
+                    evidence: None,
+                },
+                GateCheck {
+                    id: 11,
+                    name: "arch_boundaries_verified",
+                    description: "Architecture boundaries verified (`./scripts/verify/verify-arch-boundaries.sh`)",
+                    passed: false,
+                    evidence: None,
+                },
+                GateCheck {
+                    id: 11,
+                    name: "schema_validation_passed",
+                    description: "Schema validation passes (`cargo test --test schema_validation`)",
+                    passed: false,
+                    evidence: None,
+                },
+                GateCheck {
+                    id: 13,
+                    name: "mcp_tests_pass",
+                    description: "MCP tests pass (`cd apps/mcp-server && cargo test`)",
+                    passed: false,
+                    evidence: None,
+                },
+                GateCheck {
+                    id: 14,
+                    name: "install_test_pass",
+                    description: "Install test passes (`bash scripts/tests/test-install.sh`)",
+                    passed: false,
+                    evidence: None,
+                },
+                GateCheck {
+                    id: 15,
+                    name: "pre_commit_hooks_pass",
+                    description: "Pre-commit hooks pass (`pre-commit run --all-files`)",
+                    passed: false,
+                    evidence: None,
+                },
+                GateCheck {
+                    id: 16,
+                    name: "coverage_thresholds_met",
+                    description: "Coverage thresholds met (line ≥95%, branch ≥90%)",
+                    passed: false,
+                    evidence: None,
+                },
+                GateCheck {
+                    id: 17,
+                    name: "behavioral_coverage_100",
+                    description: "Behavioral scenario coverage matrix 100% covered",
+                    passed: false,
+                    evidence: None,
+                },
+                GateCheck {
+                    id: 18,
+                    name: "evidence_bundles_produced",
+                    description: "All failures produce inspectable evidence bundles",
+                    passed: false,
+                    evidence: None,
+                },
+                GateCheck {
+                    id: 19,
+                    name: "no_source_assertions",
+                    description: "No source-text assertions counted as behavioral proof",
+                    passed: false,
+                    evidence: None,
+                },
+                GateCheck {
+                    id: 20,
+                    name: "no_mock_only_gates",
+                    description: "No mock-only green gates",
+                    passed: false,
+                    evidence: None,
+                },
             ],
         }
     }
@@ -54,7 +176,10 @@ impl GateG9Checklist {
             }
         }
         self.print_summary();
-        anyhow::ensure!(self.checks.iter().all(|c| c.passed), "Some G9 checks failed");
+        anyhow::ensure!(
+            self.checks.iter().all(|c| c.passed),
+            "Some G9 checks failed"
+        );
         Ok(())
     }
 
@@ -71,8 +196,12 @@ impl GateG9Checklist {
             9 => self.check_command("cd apps/desktop-electron && npm test"),
             10 => self.check_command("bash scripts/verify/verify-determinism.sh"),
             11 => self.check_command("bash scripts/verify/verify-arch-boundaries.sh"),
-            12 => self.check_command("cargo test --workspace --test schema_validation -- --nocapture"),
-            13 => self.check_command("cd apps/mcp-server && cargo test --all-targets --all-features"),
+            12 => {
+                self.check_command("cargo test --workspace --test schema_validation -- --nocapture")
+            }
+            13 => {
+                self.check_command("cd apps/mcp-server && cargo test --all-targets --all-features")
+            }
             14 => self.check_command("bash scripts/tests/test-install.sh"),
             15 => self.check_command("pre-commit run --all-files"),
             16 => self.check_coverage_thresholds(),
@@ -94,13 +223,25 @@ impl GateG9Checklist {
 
     fn check_coverage_thresholds(&self) -> Result<bool> {
         let output = std::process::Command::new("cargo")
-            .args(["llvm-cov", "--workspace", "--lib", "--lcov", "--output-path", "lcov.info"])
+            .args([
+                "llvm-cov",
+                "--workspace",
+                "--lib",
+                "--lcov",
+                "--output-path",
+                "lcov.info",
+            ])
             .output()?;
         if !output.status.success() {
             return Ok(false);
         }
         let output = std::process::Command::new("python3")
-            .args(["scripts/coverage/check-coverage.py", "lcov.info", "95", "90"])
+            .args([
+                "scripts/coverage/check-coverage.py",
+                "lcov.info",
+                "95",
+                "90",
+            ])
             .output()?;
         Ok(output.status.success())
     }
@@ -137,6 +278,12 @@ impl GateG9Checklist {
         let passed = self.checks.iter().filter(|c| c.passed).count();
         let total = self.checks.len();
         println!("\n  {} / {} checks passed", passed, total);
+    }
+}
+
+impl Default for GateG9Checklist {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

@@ -1,6 +1,6 @@
 //! Integration test: BLAKE3 digest round-trips
 
-use autopsy_envelope::{EvidenceEnvelope, Verdict, CoverageState, EnvelopeBuilder};
+use autopsy_envelope::{CoverageState, EnvelopeBuilder, EvidenceEnvelope, Verdict};
 use serde_json::json;
 
 #[tokio::test]
@@ -11,7 +11,7 @@ async fn test_envelope_digest_verification() {
         .payload(json!({ "test": "data" }))
         .build()
         .unwrap();
-    
+
     // Test that envelope has correct properties
     assert_eq!(envelope.verdict, Verdict::Pass);
     assert_eq!(envelope.coverage_state, CoverageState::Verified);
@@ -26,10 +26,10 @@ async fn test_envelope_roundtrip() {
         .payload(json!({ "key": "value" }))
         .build()
         .unwrap();
-    
+
     // Test JSON serialization round-trip (bincode doesn't support serde_json::Value payload)
     let json = serde_json::to_string(&envelope).unwrap();
     let decoded: EvidenceEnvelope = serde_json::from_str(&json).unwrap();
-    
+
     assert_eq!(decoded.verdict, Verdict::Pass);
 }
