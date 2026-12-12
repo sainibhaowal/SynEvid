@@ -14,12 +14,12 @@ test('VS Code extension manifest declares all commands, views, and activation ev
   assert.equal(pkg.version, '0.6.0');
   const commandIds = pkg.contributes.commands.map((c) => c.command);
   for (const id of [
-    'synevid.init',
-    'synevid.verify',
-    'synevid.impactAtCursor',
-    'synevid.showForensicReport',
-    'synevid.doctor',
-    'synevid.refreshTrajectory',
+    'synvid.connect',
+    'synvid.verify',
+    'synvid.impact',
+    'synvid.showEvidence',
+    'synvid.doctor',
+    'synvid.baseline',
   ]) {
     assert.ok(commandIds.includes(id), `missing command ${id}`);
   }
