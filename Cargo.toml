@@ -44,6 +44,7 @@ members = [
     "tests/security",
     "tests/cli-e2e",
     "tests/schema_validation",
+    "tests/gate_g9",
     # Experimental research prototypes (isolated from core v0.1 engine surface)
     "experimental/autopsy-hidden-coupling",
     "experimental/autopsy-incidents",

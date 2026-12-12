@@ -371,6 +371,10 @@ test-determinism-100:
 	cargo test --workspace snapshot_id_100_runs_determinism -- --nocapture
 	SYNEVID_FULL_HISTORY_DETERMINISM=1 cargo test -p autopsy-cli --test step44_cli_extensions gate_a_history_report_is_byte_identical_across_one_hundred_runs -- --exact --nocapture
 
+# ===== GATE G9 =====
+gate-g9:
+	cargo test -p gate_g9 -- --nocapture
+
 # ===== ARCHITECTURE BOUNDARIES =====
 check-arch:
 	./scripts/verify/verify-arch-boundaries.sh
