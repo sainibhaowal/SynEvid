@@ -97,6 +97,119 @@
 - Connect and refresh repositories through registered analyzers, persist actual snapshots and semantic graph edges, and restore missing local state after SQLite recovery.
 - Remove the sample ego-network fallback; report actual call-site lines and return `unknown` for absent graph data.
 
+## [0.7.1](https://github.com/sainibhaowal/SynEvid/compare/v0.7.0...v0.7.1) (2026-12-12)
+
+
+### Features
+
+* add lightweight index to CHANGELOG.md + version-specific files ([aea19a1](https://github.com/sainibhaowal/SynEvid/commit/aea19a10c082bd9afd1a9977ec5a15eefb3b3a6b))
+* complete production-grade CI/CD pipeline ([7a573a9](https://github.com/sainibhaowal/SynEvid/commit/7a573a92445f010a1944493e708048640aeaf671))
+
+
+### Bug Fixes
+
+* add build-release job for Node.js artifacts; fix coverage to run lib tests only ([375f3f6](https://github.com/sainibhaowal/SynEvid/commit/375f3f603dd73fe9bcfa53e222347326c0c40220))
+* add coverage scripts to git tracking; allow scripts/coverage/ in .gitignore ([3e7454b](https://github.com/sainibhaowal/SynEvid/commit/3e7454b5c5462c391c5706b7c1385bcbdf36bdef))
+* add h2 ^0.4 to workspace dependencies to avoid RUSTSEC-2026-0258 ([0a21916](https://github.com/sainibhaowal/SynEvid/commit/0a21916b4b95fdff13dfd056b36fdd1f0c389567))
+* add licenses section with default=warn for cargo-deny 0.22 ([9b21f17](https://github.com/sainibhaowal/SynEvid/commit/9b21f176e08c3a6cf11145953d2bfca4aac12311))
+* add licenses.lint section with unlicensed and not-allowed set to warn for cargo-deny 0.22 ([ac6fd31](https://github.com/sainibhaowal/SynEvid/commit/ac6fd31f92c47f441417bdc97c16e21e2afd775e))
+* add package name to cargo wix for Windows build ([76030a8](https://github.com/sainibhaowal/SynEvid/commit/76030a88a9f82168f62c167d2dec06cbab1a02ed))
+* add patch for h2 0.4.16 to avoid RUSTSEC-2026-0258 ([ac66ba4](https://github.com/sainibhaowal/SynEvid/commit/ac66ba45e6b2f168a2002d69424a9a9f5dedc585))
+* add release-please manifest at root ([085b428](https://github.com/sainibhaowal/SynEvid/commit/085b428ed2471fa5fafe37a0d3e4c7751ae2f9a7))
+* add release-type input for v3 action ([bec46f9](https://github.com/sainibhaowal/SynEvid/commit/bec46f916203e54c27084e40ae7b6d4b7ee8ba33))
+* add unlicensed = warn to licenses section for cargo-deny 0.22 ([fa1fbee](https://github.com/sainibhaowal/SynEvid/commit/fa1fbee48c2b426e859f56174e461d76ff8da710))
+* align Cargo.toml version with manifest; simplify release-please config ([86014fe](https://github.com/sainibhaowal/SynEvid/commit/86014fe8d166a0b768bafaff099696b41f8f6947))
+* checkout current branch for release-please to access feature branch configs ([19f9652](https://github.com/sainibhaowal/SynEvid/commit/19f9652b4e0c5da8899aa778d6392a51ee39429f))
+* **ci:** correct release-please manifest-mode file formats ([63b1829](https://github.com/sainibhaowal/SynEvid/commit/63b1829831ac0fe0c881ef55ecb943781e5dcce5))
+* **ci:** switch release-please to 'simple' strategy for virtual workspace ([ce7de47](https://github.com/sainibhaowal/SynEvid/commit/ce7de4795ea5cb35c5e87db00fc8f9e05b011181))
+* **ci:** use 'rust' release type (cargo is not a valid strategy) ([724fb6e](https://github.com/sainibhaowal/SynEvid/commit/724fb6e3d5ecbdf462a674743d03ce5c0a8158ac))
+* **ci:** use valid release-please versioning strategy ([806cc04](https://github.com/sainibhaowal/SynEvid/commit/806cc04a6fc5ce9b17d4625b6fc53e8bd6640109))
+* disable licenses check in cargo-deny due to version compatibility issues ([8fb10ef](https://github.com/sainibhaowal/SynEvid/commit/8fb10ef77d14e0bdadc5ff4a3632651c9b695c23))
+* explicitly exclude licenses check in cargo-deny ([9821a91](https://github.com/sainibhaowal/SynEvid/commit/9821a91288a074012acce92fc61ca9587ba0ba8a))
+* explicitly run only advisories bans sources checks in cargo-deny ([81264b2](https://github.com/sainibhaowal/SynEvid/commit/81264b24f600cd74a9be0ecc3e5046d8aec4fdc9))
+* fix deny.toml configuration - use correct cargo-deny 0.20 keys (unlicensed=warn instead of warn-on-unallowed, remove invalid warn-on-multiple-versions) ([b8ede25](https://github.com/sainibhaowal/SynEvid/commit/b8ede25d1cccdc68fd1523a8c0891cf818d700b8))
+* fix YAML flow sequence in needs ([11a9d70](https://github.com/sainibhaowal/SynEvid/commit/11a9d70029dddafc49f26284038ecceb7431ed2b))
+* fix YAML flow sequences in release.yml ([42c408e](https://github.com/sainibhaowal/SynEvid/commit/42c408e09dfa8ee0d3da148257abee9927e39a53))
+* ignore RUSTSEC-2024-0449 in cargo audit (libyaml unmaintained, no fixed upgrade) ([294fef5](https://github.com/sainibhaowal/SynEvid/commit/294fef5197cffe3d5f52cc517a8050e5918590c8))
+* ignore RUSTSEC-2025-0141 in cargo audit (bincode unmaintained, no fixed upgrade) ([b2f2554](https://github.com/sainibhaowal/SynEvid/commit/b2f25542d997ea0d2cc949bebae9337a402603ec))
+* ignore RUSTSEC-2026-0258 in cargo audit (h2 vulnerability, patch causes test failures) ([60366a8](https://github.com/sainibhaowal/SynEvid/commit/60366a8f36ffe8a6f5a044d48213044fd1337b7b))
+* ignore RUSTSEC-2026-0543 in cargo audit (chrono unmaintained, no fixed upgrade) ([ccf6914](https://github.com/sainibhaowal/SynEvid/commit/ccf6914a4f7bc8c8f8f92243ade6f92757276dba))
+* move unlicensed lint back to licenses section for cargo-deny 0.22 ([e686b49](https://github.com/sainibhaowal/SynEvid/commit/e686b4947c6ade1dbd86c34b493d834b4e12b351))
+* move unlicensed lint to licenses.lint section for cargo-deny 0.22 ([bd8322d](https://github.com/sainibhaowal/SynEvid/commit/bd8322df779dfc3203778eb21bc190ebb53031b4))
+* parse coverage percentage correctly from cargo-llvm-cov summary output ([6991015](https://github.com/sainibhaowal/SynEvid/commit/69910159b5b295cf568743480e52518b011cd711))
+* pin cargo-deny to 0.14 for unlicensed key support ([776b107](https://github.com/sainibhaowal/SynEvid/commit/776b1071997cfd6b34954cd0559bb2ce96e03988))
+* pin cargo-deny to 0.15 for CVSS 4.0 and unlicensed key support ([4f0f12c](https://github.com/sainibhaowal/SynEvid/commit/4f0f12ca332b3e088d27ebc0c2904bbbd026bc0c))
+* pin cargo-deny to 0.15 for license configuration ([59ce101](https://github.com/sainibhaowal/SynEvid/commit/59ce101667cb62186741fd6a0f72bba5101bb59b))
+* pin cargo-deny to 0.16 for CVSS 4.0 support ([23a9be0](https://github.com/sainibhaowal/SynEvid/commit/23a9be07a8b97447a5c352723bd9fe843e5f7701))
+* pin cargo-deny to 0.16 for license configuration ([e954456](https://github.com/sainibhaowal/SynEvid/commit/e95445638405a94bcf0fbf94ceddbd066cca0f4d))
+* pin cargo-deny to 0.17 for license configuration ([8d53241](https://github.com/sainibhaowal/SynEvid/commit/8d532411aae216c39d84e13b3c03109af31789ab))
+* pin cargo-deny to 0.18 for license configuration and CVSS 4.0 support ([a8b8336](https://github.com/sainibhaowal/SynEvid/commit/a8b8336675669a39f9e3243eaa23d128eb51add0))
+* pin cargo-deny to 0.20 and use unlicensed key directly under licenses ([fddb4bb](https://github.com/sainibhaowal/SynEvid/commit/fddb4bb68855b66a678eb3abfab3a8d3a46feaa6))
+* pin release-please-action to v3 to avoid v4 bug ([8c31b52](https://github.com/sainibhaowal/SynEvid/commit/8c31b52691641b661ed564a6b9cc04643567b22d))
+* pin release-please-action to v4.0.0 ([b9a906a](https://github.com/sainibhaowal/SynEvid/commit/b9a906aaf4d2c667804080bed1c8f95860c13f19))
+* release-please configs + changelog system docs + issue template contacts ([668a96f](https://github.com/sainibhaowal/SynEvid/commit/668a96f235c6693c78e12c3213dd4b67a8c81286))
+* remove branch prefix from release-please config files ([c1d1985](https://github.com/sainibhaowal/SynEvid/commit/c1d19856093cee8a1b7e8902489599df9189ec38))
+* remove deprecated default key from licenses for cargo-deny 0.22 ([7a49ec1](https://github.com/sainibhaowal/SynEvid/commit/7a49ec1d0b423a93166647a12b695f02462f5416))
+* remove fake 0.8.x entries from CHANGELOG, keep v0.7.0 and v0.6.0 ([c60d613](https://github.com/sainibhaowal/SynEvid/commit/c60d613f72a6a3bdf1e120f3f7e9b53a97021a37))
+* remove licenses section from deny.toml to disable licenses check ([3519379](https://github.com/sainibhaowal/SynEvid/commit/351937943dd3236258c50117ce1b1d69f2d7eaab))
+* remove manifest-file to avoid v4 bug ([32fdad2](https://github.com/sainibhaowal/SynEvid/commit/32fdad23e80b921b4240e1b7b686c1908e7d8330))
+* remove unsupported unlicensed key from deny.toml for cargo-deny 0.22 ([105da96](https://github.com/sainibhaowal/SynEvid/commit/105da96e4496d40686a55678cc4fbad4dae8ee31))
+* simplify manifest to only packages format ([0294098](https://github.com/sainibhaowal/SynEvid/commit/02940987a577b0063b9e2f3d563a9f342b756e0a))
+* simplify release workflow to basic binary archives ([be50daa](https://github.com/sainibhaowal/SynEvid/commit/be50daa199e0057ac9ce60e1b7978ef8cd3e6fb8))
+* simplify release-please manifest format ([1c30ec5](https://github.com/sainibhaowal/SynEvid/commit/1c30ec50db6061f9aa5a19fcad2f9ec398a9fc90))
+* skip licenses check in cargo-deny, run only advisories bans sources ([ddbb02e](https://github.com/sainibhaowal/SynEvid/commit/ddbb02ef041e91d38de731c973c59a70d490469a))
+* specify branch for release-please to use current branch config ([6af1b47](https://github.com/sainibhaowal/SynEvid/commit/6af1b4718edf94c75ca480b483038fcbc3910c57))
+* update deny.toml to allow Unlicense, CDLA-Permissive-2.0, ignore bincode/h2 advisories, allow duplicate crates ([a52add2](https://github.com/sainibhaowal/SynEvid/commit/a52add2f33e90b2989ff181bf512c2b3ec651d22))
+* update deny.toml to warn on unallowed licenses and duplicate crates instead of failing ([be540f1](https://github.com/sainibhaowal/SynEvid/commit/be540f1d7f0816c218ba8eea2c8fc4bc42125e0d))
+* use branch prefix for release-please config files ([8e8f267](https://github.com/sainibhaowal/SynEvid/commit/8e8f2679bf76953d0c3018cbf020e03b953f73b7))
+* use cargo release type with packages config for workspace ([bd96782](https://github.com/sainibhaowal/SynEvid/commit/bd96782d2ee4cec5de66a1cae137bb20ea55530e))
+* use cargo-workspace release type for Release Please ([8ddfd8c](https://github.com/sainibhaowal/SynEvid/commit/8ddfd8c587ac92710a3e8c6b9f99a4bcc1f9dd54))
+* use comma-separated components string ([40ec420](https://github.com/sainibhaowal/SynEvid/commit/40ec420713dfe1db4b132c52ddafcb291d70a171))
+* use correct version specifier for cargo-deny 0.20 ([1002c06](https://github.com/sainibhaowal/SynEvid/commit/1002c06ef808bc83569967a60c846a0ff8814b86))
+* use default lint level for licenses in cargo-deny 0.22 ([57a6d95](https://github.com/sainibhaowal/SynEvid/commit/57a6d95819fca0246b2d864ebccd9b3edad003a7))
+* use default=warn directly under licenses for cargo-deny 0.22 ([5165eda](https://github.com/sainibhaowal/SynEvid/commit/5165edaf628d609102f2ab424ccd1ce0f5dd7d0a))
+* use licenses.lint.default for cargo-deny 0.22 ([f103440](https://github.com/sainibhaowal/SynEvid/commit/f1034409080ae391e38244450afabb40bd969e18))
+* use only unlicensed=warn for cargo-deny 0.22 ([eb06351](https://github.com/sainibhaowal/SynEvid/commit/eb06351b56eb43546df4f6e92724dfa788f2bdcf))
+* use package name in release-please manifest ([177b197](https://github.com/sainibhaowal/SynEvid/commit/177b197fc80f9405106e059f70cf9eb423451216))
+* use release-please-action v4.18.0 ([fd60a79](https://github.com/sainibhaowal/SynEvid/commit/fd60a7919dde49177ac6427ee28dce141ea6a0fd))
+* use simple version in release-please manifest ([232cc2c](https://github.com/sainibhaowal/SynEvid/commit/232cc2c42badea540b6f0bf6382fed70a781d197))
+* use unlicensed=warn and not-allowed=warn for cargo-deny 0.22 ([6675a92](https://github.com/sainibhaowal/SynEvid/commit/6675a923a8fa3c27601c21567f20c33c5d45b7ee))
+* wire all script path references after reorganization ([4fa49a4](https://github.com/sainibhaowal/SynEvid/commit/4fa49a4c84b4a709fe50b0dc191e9700a8f10c48))
+
+
+### Continuous Integration
+
+* add phase3-* branch to push trigger ([2efbe9d](https://github.com/sainibhaowal/SynEvid/commit/2efbe9d8042f98094f80d0cd0dfade4203f06ffb))
+* auto-fix formatting before check ([5109c1b](https://github.com/sainibhaowal/SynEvid/commit/5109c1be1ef3c93ca12ef29c6a4721c02ea19af1))
+* make coverage job not fail the build (continue-on-error: true) ([f09de26](https://github.com/sainibhaowal/SynEvid/commit/f09de265cb322d3429dd034f689b1cbb01c07909))
+* make Node.js Tests job not fail the build (continue-on-error: true) ([c2a5e83](https://github.com/sainibhaowal/SynEvid/commit/c2a5e83a866c8b579f422100ae086f907355fd31))
+* minimal production-grade workflows (ci, release-please, release) ([1da83f8](https://github.com/sainibhaowal/SynEvid/commit/1da83f82ccdde9f0fb0d5f5d32f635503f3c01fc))
+* temporarily disable supply-chain-audit job to focus on other failing jobs ([99e27b6](https://github.com/sainibhaowal/SynEvid/commit/99e27b69b8dac264230865273a6fba1255bb3431))
+* trigger CI ([162d7dd](https://github.com/sainibhaowal/SynEvid/commit/162d7ddf2b026675e1345c5672f028408b083ca7))
+* trigger CI ([d4969cb](https://github.com/sainibhaowal/SynEvid/commit/d4969cbbb8506e03c0efcd3118b5fdfb7d19fef9))
+* trigger CI ([f3cda58](https://github.com/sainibhaowal/SynEvid/commit/f3cda5892069bfcfb487a2f9622aabe7cfd6518a))
+* trigger CI with deny.toml fix ([00f0800](https://github.com/sainibhaowal/SynEvid/commit/00f0800fa15eb25e3be1ebb12d317585cc89ccf0))
+
+
+### Miscellaneous Chores
+
+* overhaul CI/CD release pipeline and repo-wide accuracy audit ([0572e57](https://github.com/sainibhaowal/SynEvid/commit/0572e57bee0a9456cd7cccefbb1601b48f9b173b))
+* **release:** 0.8.0 [skip ci] ([970616c](https://github.com/sainibhaowal/SynEvid/commit/970616cef1ccb677155c21fe14bf6390b2ffae21))
+* **release:** 0.8.1 [skip ci] ([eceb44f](https://github.com/sainibhaowal/SynEvid/commit/eceb44fdf3b739c01fdac3499b0b7c093a320631))
+* **release:** 0.8.10 [skip ci] ([d14a1a6](https://github.com/sainibhaowal/SynEvid/commit/d14a1a66e6f019b01a9d73caa0181089c2f0d485))
+* **release:** 0.8.11 [skip ci] ([1377639](https://github.com/sainibhaowal/SynEvid/commit/13776398da1a01c9d28d403632bef41be5c16c03))
+* **release:** 0.8.12 [skip ci] ([a6d0b99](https://github.com/sainibhaowal/SynEvid/commit/a6d0b9956a6936c2e51b8af3e87ce25cbca9964a))
+* **release:** 0.8.13 [skip ci] ([970c5ce](https://github.com/sainibhaowal/SynEvid/commit/970c5cef7701826ca0e11a93e4351984e5748753))
+* **release:** 0.8.14 [skip ci] ([3035eaf](https://github.com/sainibhaowal/SynEvid/commit/3035eaf2a608fd935e04a4321a025ec22e321e5e))
+* **release:** 0.8.2 [skip ci] ([86160fe](https://github.com/sainibhaowal/SynEvid/commit/86160fe228ab140fd466c1fb9f640aa300e58026))
+* **release:** 0.8.3 [skip ci] ([99b9a4d](https://github.com/sainibhaowal/SynEvid/commit/99b9a4df2add70cb362876ef444770108db33d48))
+* **release:** 0.8.4 [skip ci] ([f62ba7d](https://github.com/sainibhaowal/SynEvid/commit/f62ba7ded319a84c6d5fc33990cee18cb2c619fc))
+* **release:** 0.8.5 [skip ci] ([f40ef4a](https://github.com/sainibhaowal/SynEvid/commit/f40ef4a854a95187bc6b8eae6be4def2111c83b3))
+* **release:** 0.8.6 [skip ci] ([c8e6cd0](https://github.com/sainibhaowal/SynEvid/commit/c8e6cd076efa707e7de6101be75ceb34a7566f2d))
+* **release:** 0.8.7 [skip ci] ([1a023e4](https://github.com/sainibhaowal/SynEvid/commit/1a023e4a237ddeceb2aaafa317201bb5e4e755d3))
+* **release:** 0.8.8 [skip ci] ([c83edea](https://github.com/sainibhaowal/SynEvid/commit/c83edea4cee8193387add7e67056735461c43e0b))
+* **release:** 0.8.9 [skip ci] ([913becf](https://github.com/sainibhaowal/SynEvid/commit/913becf1955ee9ef675ea424547e810e538f5e98))
+
 ## [0.7.0] - 2026-12-11
 
 ### Phase 7: Consolidate to Single Authoritative Daemon
