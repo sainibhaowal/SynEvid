@@ -3316,4 +3316,52 @@ mod tests {
         assert_eq!(app.selected_tab, 1, "Tab press handled before quit");
         let _ = fs::remove_dir_all(&root);
     }
+
+    #[test]
+    fn mouse_click_bounds_digits_and_unknown_keys() {
+        let mut app = make_test_app();
+        let click = |app: &mut TuiApp, column: u16, row: u16| {
+            app.on_mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column,
+                row,
+                modifiers: KeyModifiers::NONE,
+            });
+        };
+        // Findings click beyond the list: selection unchanged.
+        app.selected_tab = 1;
+        app.findings_selected = 1;
+        click(&mut app, 10, 99);
+        assert_eq!(app.findings_selected, 1);
+        // Runs click beyond the list: unchanged.
+        app.selected_tab = 3;
+        app.runs_selected = 1;
+        click(&mut app, 10, 99);
+        assert_eq!(app.runs_selected, 1);
+        // Runs click within bounds selects.
+        click(&mut app, 10, 7);
+        assert_eq!(app.runs_selected, 0);
+        // Scroll-up wraps trajectory selection to the last run.
+        app.on_key(KeyCode::Up);
+        assert_eq!(app.runs_selected, 1);
+
+        // Digit keys 3 and 4 select their tabs.
+        app.on_key(KeyCode::Char('3'));
+        assert_eq!(app.selected_tab, 2);
+        app.on_key(KeyCode::Char('4'));
+        assert_eq!(app.selected_tab, 3);
+        // Unknown keys are no-ops in normal mode.
+        let before = (app.selected_tab, app.should_quit);
+        app.on_key(KeyCode::F(1));
+        app.on_key(KeyCode::Home);
+        assert_eq!((app.selected_tab, app.should_quit), before);
+        // Non-left mouse buttons are consumed without effect.
+        app.on_mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Right),
+            column: 10,
+            row: 4,
+            modifiers: KeyModifiers::NONE,
+        });
+        assert_eq!(app.selected_tab, 3);
+    }
 }

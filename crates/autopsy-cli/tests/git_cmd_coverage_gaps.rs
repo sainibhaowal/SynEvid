@@ -444,3 +444,42 @@ fn git_mutation_error_branches_and_merge_json() {
         "merge json"
     );
 }
+
+#[test]
+fn git_diff_drifted_contracts_and_duplicate_tag() {
+    let repo = init_repo("diff-drift");
+    write(
+        &repo,
+        "api.json",
+        "{\"openapi\":\"3.1.0\",\"info\":{\"title\":\"t\",\"version\":\"1\"},\"paths\":{\"/a\":{\"get\":{\"responses\":{\"200\":{\"description\":\"ok\"}}}},\"/b\":{\"get\":{\"responses\":{\"200\":{\"description\":\"ok\"}}}}}}",
+    );
+    commit_all(&repo, "c1", 1_700_000_000);
+    let c1 = git(&repo, &["rev-parse", "HEAD"], None);
+    write(
+        &repo,
+        "api.json",
+        "{\"openapi\":\"3.1.0\",\"info\":{\"title\":\"t\",\"version\":\"1\"},\"paths\":{\"/a\":{\"get\":{\"responses\":{\"200\":{\"description\":\"ok\"}}}}}}",
+    );
+    commit_all(&repo, "c2", 1_700_001_000);
+    let c2 = git(&repo, &["rev-parse", "HEAD"], None);
+
+    assert_eq!(
+        run(&repo, &["git", "diff", "--base", &c1, "--head", &c2]),
+        0,
+        "range diff over a changed contract document"
+    );
+
+    // Duplicate tag creation and deleting a missing tag: measured engine
+    // behavior asserted loosely (clean exit or clean error, never panic).
+    assert_eq!(run(&repo, &["git", "tag", "vdup"]), 0, "first tag creates");
+    let dup = run(&repo, &["git", "tag", "vdup"]);
+    assert!(
+        dup == 0 || dup == 3,
+        "duplicate tag is a clean outcome, got {dup}"
+    );
+    let del = run(&repo, &["git", "tag", "never-existed", "--delete"]);
+    assert!(
+        del == 0 || del == 3,
+        "deleting a missing tag is a clean outcome, got {del}"
+    );
+}

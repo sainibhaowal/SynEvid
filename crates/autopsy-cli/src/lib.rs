@@ -5289,4 +5289,72 @@ mod coverage_gap_unit_tests {
             .content_hash = "changed".to_string();
         assert_ne!(resolution_context_digest(&changed), digest);
     }
+
+    #[test]
+    fn store_file_artifacts_put_failure_is_storage_error() {
+        let root = temp_root("store-put-fails");
+        std::fs::write(root.join("src/lib.rs"), "pub fn f() {}\n").unwrap();
+        let snapshot = scan_repository(&root, &AutopsyConfig::default(), ANALYZER_VERSION, None)
+            .expect("scan");
+        // Open with a valid cache dir, then swap it for a regular file so
+        // put_file_artifact fails at the filesystem layer.
+        let storage = StorageEngine::open(
+            root.join("s.db"),
+            StorageOptions {
+                use_wal: false,
+                cache_dir: Some(root.join("cache")),
+            },
+        )
+        .expect("storage opens");
+        std::fs::remove_dir_all(root.join("cache")).unwrap();
+        std::fs::write(root.join("cache"), "i am a file").unwrap();
+
+        let locals = BTreeMap::from([(
+            "src/lib.rs".to_string(),
+            FileLocalAnalysis {
+                symbols: Vec::new(),
+                contracts: Vec::new(),
+                coverage: CoverageState::Verified,
+                unsupported: Vec::new(),
+                parsed: None,
+            },
+        )]);
+        let registry = PluginRegistry::new();
+        let err = store_file_artifacts(
+            &storage,
+            &snapshot,
+            &locals,
+            &BTreeMap::new(),
+            &registry,
+            &root,
+        )
+        .expect_err("put into a file-blocked cache must error");
+        assert!(err.to_string().contains("Storage error"), "{err}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn read_worktree_file_unreadable_is_io_error() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = temp_root("canonical-unreadable");
+        let content = b"pub fn f() {}\n";
+        std::fs::write(root.join("src/lib.rs"), content).unwrap();
+        let hash = blake3::hash(content).to_hex().to_string();
+        std::fs::set_permissions(
+            root.join("src/lib.rs"),
+            std::fs::Permissions::from_mode(0o000),
+        )
+        .unwrap();
+        let err = read_worktree_file_canonical(&root, "src/lib.rs", "rust", &hash, 10_000)
+            .err()
+            .expect("unreadable file must error");
+        assert!(err.to_string().contains("I/O error"), "{err}");
+        std::fs::set_permissions(
+            root.join("src/lib.rs"),
+            std::fs::Permissions::from_mode(0o644),
+        )
+        .unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

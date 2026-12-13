@@ -96,8 +96,7 @@ impl serde::Serialize for BadSerialize {
 #[test]
 fn outcome_verdict_mapping_and_serialize_error() {
     let err = extensions::Outcome::new(0, &BadSerialize, "t".to_string(), "cmd", "0.6.0")
-        .err()
-        .expect("unserializable report must error");
+        .expect_err("unserializable report must error");
     assert!(err.to_string().contains("not serializable"), "{err}");
 
     for (exit, verdict, coverage) in [
@@ -129,8 +128,7 @@ fn outcome_verdict_mapping_and_serialize_error() {
         outcome.print(OutputFormat::Json).unwrap();
         let sarif = outcome
             .print(OutputFormat::Sarif)
-            .err()
-            .expect("sarif refused");
+            .expect_err("sarif refused");
         assert!(sarif.to_string().contains("sarif"), "{sarif}");
     }
 }
@@ -142,8 +140,7 @@ fn git_dir_pointer_variants_via_temporal() {
     fs::write(bad.join(".git"), [0xff_u8, 0xfe]).unwrap();
     let cli = cli_for(&bad, &[]);
     let err = extensions::temporal(&cli, None, 100, false)
-        .err()
-        .expect("invalid-utf8 gitdir pointer must error");
+        .expect_err("invalid-utf8 gitdir pointer must error");
     assert!(err.to_string().contains(".git"), "{err}");
 
     // Relative gitdir pointer + absolute commondir.
@@ -178,8 +175,7 @@ fn test_select_walk_skips_and_lcov_errors() {
     let missing = scratch("select-missing-base").join("nope");
     let cli = cli_for(&missing, &[]);
     let err = extensions::test_select(&cli, &["src/a.ts".to_string()], &[], false, false)
-        .err()
-        .expect("missing root must error");
+        .expect_err("missing root must error");
     assert!(err.to_string().contains("nope"), "{err}");
 
     // Repository with a binary (non-UTF-8) file and a file below the walk
@@ -222,8 +218,7 @@ fn test_select_walk_skips_and_lcov_errors() {
         false,
         false,
     )
-    .err()
-    .expect("malformed lcov must error");
+    .expect_err("malformed lcov must error");
     assert!(err.to_string().contains("bad.lcov"), "{err}");
 
     // Valid lcov is accepted and merged.
@@ -258,12 +253,12 @@ fn temporal_and_lineage_store_open_and_corrupt_history_errors() {
     // Measured semantics: GitObjectStore::open is lazy (it stores the path);
     // a bogus gitdir fails at HEAD resolution, not at open.
     let err = extensions::lineage(&cli, &LineageArgs::default())
-        .err()
-        .expect("bogus gitdir must fail lineage");
+        .expect_err("bogus gitdir must fail lineage");
     assert!(err.to_string().contains("does not resolve"), "{err}");
     // Temporal treats an unresolvable HEAD as an empty history (exit 4),
     // unlike lineage which errors — measured asymmetry, asserted as-is.
-    let outcome = extensions::temporal(&cli, None, 100, false).expect("temporal empty-history outcome");
+    let outcome =
+        extensions::temporal(&cli, None, 100, false).expect("temporal empty-history outcome");
     assert_eq!(outcome.exit_code, 4, "{}", outcome.text);
 
     // Corrupt history: parent commit object deleted -> temporal build error.
@@ -274,9 +269,7 @@ fn temporal_and_lineage_store_open_and_corrupt_history_errors() {
     let c2 = commit_all(&repo, "c2", 1_700_001_000);
     delete_loose_object(&repo, &c1);
     let cli = cli_for(&repo, &[]);
-    let err = extensions::temporal(&cli, None, 100, false)
-        .err()
-        .expect("corrupt history must error");
+    let err = extensions::temporal(&cli, None, 100, false).expect_err("corrupt history must error");
     assert!(
         err.to_string().contains("history could not be replayed"),
         "{err}"
@@ -288,9 +281,7 @@ fn temporal_and_lineage_store_open_and_corrupt_history_errors() {
         to: Some(c2),
         ..Default::default()
     };
-    let err = extensions::lineage(&cli, &args)
-        .err()
-        .expect("missing first parent must error");
+    let err = extensions::lineage(&cli, &args).expect_err("missing first parent must error");
     assert!(err.to_string().contains("first parent"), "{err}");
 }
 
@@ -299,7 +290,7 @@ fn lineage_revision_resolution_matrix() {
     let repo = init_repo("lineage-resolve");
     write(&repo, "a.txt", "hello world\n");
     write(&repo, "b.txt", "second file\n");
-    let c1 = commit_all(&repo, "c1", 1_700_000_000);
+    let _c1 = commit_all(&repo, "c1", 1_700_000_000);
     git(&repo, &["tag", "v1"], None);
     write(&repo, "a.txt", "hello brave new world\n");
     let _c2 = commit_all(&repo, "c2", 1_700_001_000);
@@ -322,21 +313,19 @@ fn lineage_revision_resolution_matrix() {
     assert!(lineage_from("v1").is_ok(), "bare tag resolves");
 
     // Tilde overflow parse error names the expression.
-    let e = lineage_from("HEAD~99999999999999999999999")
-        .err()
-        .expect("overflow must error");
+    let e = lineage_from("HEAD~99999999999999999999999").expect_err("overflow must error");
     assert!(
         e.to_string().contains("HEAD~99999999999999999999999"),
         "{e}"
     );
 
     // Empty base before ~.
-    let e = lineage_from("~2").err().expect("empty base must error");
+    let e = lineage_from("~2").expect_err("empty base must error");
     assert!(e.to_string().contains("no revision name"), "{e}");
 
     // Full zero id: parses, missing object is a hard error naming it.
     let zero = "0".repeat(40);
-    let e = lineage_from(&zero).err().expect("zero id must error");
+    let e = lineage_from(&zero).expect_err("zero id must error");
     assert!(e.to_string().contains(&zero), "{e}");
 
     // Tree-tagged refs resolve to a non-commit object.
@@ -344,16 +333,12 @@ fn lineage_revision_resolution_matrix() {
         to: Some("treetag".to_string()),
         ..Default::default()
     };
-    let e = extensions::lineage(&cli, &args)
-        .err()
-        .expect("tree as `to` must error");
+    let e = extensions::lineage(&cli, &args).expect_err("tree as `to` must error");
     assert!(
         e.to_string().contains("could not be read as a commit"),
         "{e}"
     );
-    let e = lineage_from("treetag")
-        .err()
-        .expect("tree as `from` must error");
+    let e = lineage_from("treetag").expect_err("tree as `from` must error");
     assert!(
         e.to_string().contains("could not be read as a commit"),
         "{e}"
@@ -497,9 +482,8 @@ fn lineage_gitlink_blob_and_tree_corruption() {
         .to_string();
     delete_loose_object(&repo2, &blob_sha);
     let cli = cli_for(&repo2, &[]);
-    let err = extensions::lineage(&cli, &LineageArgs::default())
-        .err()
-        .expect("missing blob must error");
+    let err =
+        extensions::lineage(&cli, &LineageArgs::default()).expect_err("missing blob must error");
     assert!(err.to_string().contains("a.txt"), "{err}");
 
     // Missing tree object in the `to` revision.
@@ -509,9 +493,8 @@ fn lineage_gitlink_blob_and_tree_corruption() {
     let tree = git(&repo3, &["rev-parse", "HEAD^{tree}"], None);
     delete_loose_object(&repo3, &tree);
     let cli = cli_for(&repo3, &[]);
-    let err = extensions::lineage(&cli, &LineageArgs::default())
-        .err()
-        .expect("missing tree must error");
+    let err =
+        extensions::lineage(&cli, &LineageArgs::default()).expect_err("missing tree must error");
     assert!(err.to_string().contains("could not be enumerated"), "{err}");
 }
 
@@ -618,8 +601,7 @@ fn contract_dist_protocols_errors_and_breaking() {
         None,
         false,
     )
-    .err()
-    .expect("non-openapi from must error");
+    .expect_err("non-openapi from must error");
     assert!(e.to_string().contains("empty.json"), "{e}");
     let e = extensions::contract_dist(
         &root.join("a.json"),
@@ -628,8 +610,7 @@ fn contract_dist_protocols_errors_and_breaking() {
         None,
         false,
     )
-    .err()
-    .expect("non-openapi to must error");
+    .expect_err("non-openapi to must error");
     assert!(e.to_string().contains("empty.json"), "{e}");
 
     // Missing input file.
@@ -640,8 +621,7 @@ fn contract_dist_protocols_errors_and_breaking() {
         None,
         false,
     )
-    .err()
-    .expect("missing from must error");
+    .expect_err("missing from must error");
     assert!(e.to_string().contains("could not be read"), "{e}");
 
     // YAML documents parse through the format-sniffing path.
@@ -702,9 +682,7 @@ fn telemetry_salt_and_surface_validation() {
     let salt64 = "a".repeat(64);
 
     // No salt at all.
-    let e = extensions::telemetry(&traces, &TelemetryArgs::default())
-        .err()
-        .expect("salt required");
+    let e = extensions::telemetry(&traces, &TelemetryArgs::default()).expect_err("salt required");
     assert!(e.to_string().contains("salt is required"), "{e}");
 
     // Both salt forms.
@@ -715,9 +693,7 @@ fn telemetry_salt_and_surface_validation() {
         salt_file: Some(salt_file.clone()),
         ..Default::default()
     };
-    let e = extensions::telemetry(&traces, &args)
-        .err()
-        .expect("both salts rejected");
+    let e = extensions::telemetry(&traces, &args).expect_err("both salts rejected");
     assert!(e.to_string().contains("not both"), "{e}");
 
     // Salt via file (with trailing newline) works.
@@ -734,9 +710,7 @@ fn telemetry_salt_and_surface_validation() {
         salt_file: Some(root.join("no-salt.txt")),
         ..Default::default()
     };
-    let e = extensions::telemetry(&traces, &args)
-        .err()
-        .expect("missing salt file errors");
+    let e = extensions::telemetry(&traces, &args).expect_err("missing salt file errors");
     assert!(e.to_string().contains("no-salt.txt"), "{e}");
     write(&root, "garbage.json", "not traces");
     let args = TelemetryArgs {
@@ -752,9 +726,7 @@ fn telemetry_salt_and_surface_validation() {
         surface: Some(root.join("surface-bad.json")),
         ..Default::default()
     };
-    let e = extensions::telemetry(&traces, &args)
-        .err()
-        .expect("bad surface JSON errors");
+    let e = extensions::telemetry(&traces, &args).expect_err("bad surface JSON errors");
     assert!(e.to_string().contains("not valid JSON"), "{e}");
 
     write(&root, "surface.json", "{\"routes\":[],\"symbols\":[]}");
@@ -764,9 +736,7 @@ fn telemetry_salt_and_surface_validation() {
         windows: 0,
         ..Default::default()
     };
-    let e = extensions::telemetry(&traces, &args)
-        .err()
-        .expect("zero windows rejected");
+    let e = extensions::telemetry(&traces, &args).expect_err("zero windows rejected");
     assert!(e.to_string().contains("--windows"), "{e}");
 
     let args = TelemetryArgs {
@@ -828,8 +798,7 @@ fn cochange_empty_strict_many_edges_and_corrupt() {
     commit_all(&corrupt, "c2", 1_700_001_000);
     delete_loose_object(&corrupt, &c1);
     let e = extensions::cochange(&corrupt, 315_360_000, 100, 100, 2, false)
-        .err()
-        .expect("corrupt history must error");
+        .expect_err("corrupt history must error");
     assert!(e.to_string().contains("could not be mined"), "{e}");
 }
 
@@ -881,8 +850,7 @@ fn catalog_and_blast_radius_branches() {
 
     // Unusable reference shapes are errors.
     let e = extensions::blast_radius(&cli, "a:b:c:d:e", None, None, false)
-        .err()
-        .expect("over-segmented name is not a catalog reference");
+        .expect_err("over-segmented name is not a catalog reference");
     assert!(
         e.to_string().contains("not a usable component reference"),
         "{e}"
@@ -907,4 +875,205 @@ fn persist_outcome_direct_contract() {
         root.join(".autopsy/storage.db").is_file(),
         "storage created by persist"
     );
+}
+
+#[test]
+fn commondir_invalid_utf8_and_contract_format_inference() {
+    // commondir file with invalid UTF-8: git_dir resolution errors.
+    let base = scratch("commondir-utf8");
+    let wt_git = base.join("wt");
+    fs::create_dir_all(&wt_git).unwrap();
+    fs::write(wt_git.join("commondir"), [0xff_u8, 0xfe]).unwrap();
+    fs::write(base.join(".git"), format!("gitdir: {}\n", wt_git.display())).unwrap();
+    let cli = cli_for(&base, &[]);
+    let err = extensions::temporal(&cli, None, 100, false)
+        .expect_err("invalid-utf8 commondir must error");
+    assert!(err.to_string().contains("commondir"), "{err}");
+
+    // Contract documents: inferred (.txt) and upper-case (.JSON) formats.
+    let root = scratch("contract-formats");
+    write(&root, "a.txt", OPENAPI_V1);
+    write(&root, "b.JSON", OPENAPI_V1);
+    let inferred = extensions::contract_dist(
+        &root.join("a.txt"),
+        &root.join("a.txt"),
+        ContractProtocol::Openapi,
+        None,
+        false,
+    )
+    .expect("inferred-format openapi diff builds");
+    assert_eq!(inferred.exit_code, 0, "{}", inferred.text);
+    let upper = extensions::contract_dist(
+        &root.join("b.JSON"),
+        &root.join("b.JSON"),
+        ContractProtocol::Openapi,
+        None,
+        false,
+    )
+    .expect("upper-case extension openapi diff builds");
+    assert_eq!(upper.exit_code, 0, "{}", upper.text);
+
+    // AsyncAPI parse errors name the offending document (from and to).
+    let e = extensions::contract_dist(
+        &root.join("b.JSON"),
+        &root.join("b.JSON"),
+        ContractProtocol::Asyncapi,
+        None,
+        false,
+    )
+    .expect_err("openapi doc as asyncapi from must error");
+    assert!(e.to_string().contains("b.JSON"), "{e}");
+
+    write(&root, "async.json", ASYNCAPI_MIN);
+    let e = extensions::contract_dist(
+        &root.join("async.json"),
+        &root.join("b.JSON"),
+        ContractProtocol::Asyncapi,
+        None,
+        false,
+    )
+    .expect_err("openapi doc as asyncapi to must error");
+    assert!(e.to_string().contains("b.JSON"), "{e}");
+
+    // Pact provider parse error names the provider document.
+    write(&root, "pact.json", PACT_MIN);
+    let e = extensions::contract_dist(
+        &root.join("pact.json"),
+        &root.join("async.json"),
+        ContractProtocol::Pact,
+        None,
+        false,
+    )
+    .expect_err("asyncapi doc as pact provider must error");
+    assert!(e.to_string().contains("async.json"), "{e}");
+}
+
+#[test]
+fn telemetry_topology_static_dispatch_and_insufficient_evidence() {
+    let root = scratch("telemetry-topology2");
+    write(&root, "traces.json", TRACES);
+    write(&root, "surface.json", "{\"routes\":[],\"symbols\":[]}");
+    let salt64 = "a".repeat(64);
+
+    // Static dispatch + complete observation asserted, 1 window observed
+    // of 3 required: insufficient-evidence notes are emitted.
+    let args = TelemetryArgs {
+        salt_hex: Some(salt64.clone()),
+        surface: Some(root.join("surface.json")),
+        windows: 3,
+        complete_observation: true,
+        dispatch_static: true,
+        ..Default::default()
+    };
+    let outcome = extensions::telemetry(&root.join("traces.json"), &args).expect("topology builds");
+    assert!(
+        outcome.text.contains("telemetry (topology)"),
+        "{}",
+        outcome.text
+    );
+    assert!(
+        outcome.text.contains("insufficient evidence") || outcome.exit_code == 4,
+        "window shortfall must surface: {}",
+        outcome.text
+    );
+
+    // Strict mode over the same partial topology: unsupported.
+    let args = TelemetryArgs {
+        salt_hex: Some(salt64),
+        surface: Some(root.join("surface.json")),
+        windows: 3,
+        strict: true,
+        ..Default::default()
+    };
+    let outcome =
+        extensions::telemetry(&root.join("traces.json"), &args).expect("strict topology builds");
+    assert_eq!(outcome.exit_code, 4, "{}", outcome.text);
+}
+
+#[test]
+fn temporal_gitlink_journal_and_lineage_walk_error() {
+    // Gitlink entry in history: temporal journal still builds.
+    let repo = two_file_repo("temporal-gitlink");
+    let c1 = git(&repo, &["rev-parse", "HEAD"], None);
+    git(
+        &repo,
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("160000,{c1},submod"),
+        ],
+        None,
+    );
+    git(&repo, &["commit", "-m", "add gitlink"], Some(1_700_001_000));
+    let cli = cli_for(&repo, &[]);
+    // Measured engine limitation: TreeExtractor tries to read the gitlink
+    // target as a blob, so journal replay fails on submodule entries.
+    let err = extensions::temporal(&cli, None, 100, false)
+        .expect_err("gitlink journal replay must error");
+    assert!(err.to_string().contains("could not be replayed"), "{err}");
+
+    // First-parent walk past a deleted middle commit: resolve_revision
+    // reads each stepped commit, so HEAD~2 fails naming the expression.
+    let repo2 = init_repo("lineage-walk-missing");
+    write(&repo2, "a.txt", "v1\n");
+    let c1 = commit_all(&repo2, "c1", 1_700_000_000);
+    write(&repo2, "a.txt", "v2\n");
+    commit_all(&repo2, "c2", 1_700_001_000);
+    write(&repo2, "a.txt", "v3\n");
+    commit_all(&repo2, "c3", 1_700_002_000);
+    delete_loose_object(&repo2, &c1);
+    let cli = cli_for(&repo2, &[]);
+    let args = LineageArgs {
+        from: Some("HEAD~2".to_string()),
+        ..Default::default()
+    };
+    let e = extensions::lineage(&cli, &args).expect_err("walk into a deleted commit must error");
+    assert!(e.to_string().contains("HEAD~2"), "{e}");
+}
+
+#[test]
+fn catalog_refused_doc_strict_and_blast_strict() {
+    let root = scratch("catalog-strict");
+    write(&root, "bad.yaml", "foo: bar\n");
+    write(
+        &root,
+        "catalog-info.yaml",
+        "apiVersion: backstage.io/v1alpha1\nkind: Component\nmetadata:\n  name: checkout\nspec:\n  type: service\n  owner: group:default/team-payments\n  dependsOn:\n    - component:default/ghost-dep\n",
+    );
+    let cli = cli_for(&root, &[]);
+
+    // Refused document degrades catalog coverage to Partial; strict -> 4.
+    let strict = extensions::catalog(&cli, None, None, true).expect("catalog builds");
+    assert_eq!(strict.exit_code, 4, "{}", strict.text);
+    assert!(strict.text.contains("coverage Partial"), "{}", strict.text);
+
+    // Blast radius over an unresolved dependency is Partial; strict -> 4.
+    let radius = extensions::blast_radius(&cli, "component:default/checkout", None, None, true)
+        .expect("blast builds");
+    assert_eq!(radius.exit_code, 4, "{}", radius.text);
+}
+
+#[test]
+fn discover_walk_symlink_and_unreadable_entries() {
+    let root = scratch("select-symlink");
+    write(
+        &root,
+        "src/a.ts",
+        "export function a(): number { return 1; }\n",
+    );
+    write(
+        &root,
+        "src/a.test.ts",
+        "import { describe, it, expect } from 'vitest';\nimport { a } from './a';\ndescribe('a', () => { it('works', () => { expect(a()).toBe(1); }); });\n",
+    );
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(root.join("src/a.ts"), root.join("src/link.ts")).unwrap();
+    #[cfg(windows)]
+    let _ = std::os::windows::fs::symlink_file(root.join("src/a.ts"), root.join("src/link.ts"));
+
+    let cli = cli_for(&root, &[]);
+    let outcome = extensions::test_select(&cli, &["src/a.ts".to_string()], &[], false, false)
+        .expect("selection builds with a symlink present");
+    assert_eq!(outcome.exit_code, 0, "{}", outcome.text);
 }

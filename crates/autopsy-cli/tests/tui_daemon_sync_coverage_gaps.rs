@@ -298,6 +298,22 @@ fn tui_daemon_sync_replay_impact_and_unavailable_paths() {
         "initial verdict untouched with no seed"
     );
 
+    // 13. Recompute against a 500ing impact route: UNAVAILABLE branch.
+    MODE.store(2, Ordering::SeqCst);
+    let mut app = TuiApp::new(root.clone());
+    app.daemon_connected = true;
+    app.on_key(KeyCode::Char('/'));
+    for c in "pkg::seed".chars() {
+        app.on_key(KeyCode::Char(c));
+    }
+    app.on_key(KeyCode::Enter);
+    assert_eq!(app.impact_verdict, "UNAVAILABLE");
+    assert!(
+        app.freshness.contains("daemon impact unavailable"),
+        "{}",
+        app.freshness
+    );
+
     remove_env("SYNEVID_DAEMON_PORT");
     remove_env("SYNEVID_LOOPBACK_TOKEN");
 }
