@@ -9,7 +9,7 @@ use autopsy_contracts_distributed::{
     parse_pact, xref_pact_against_provider,
 };
 use autopsy_domain::CoverageState;
-use serde_json::{Value, json};
+use serde_json::json;
 
 fn doc(text: &str) -> SpecDocument {
     SpecDocument::parse("spec.json", text, DocFormat::Json).expect("valid doc")
