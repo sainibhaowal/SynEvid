@@ -242,6 +242,33 @@ fn package_only_and_comment_only_files_get_package_symbols() {
 }
 
 #[test]
+fn enum_constant_annotations_extract() {
+    // Enum constants carry annotations as direct children (not via a
+    // modifiers node) in tree-sitter-java.
+    let root = scratch("java-enum-ann");
+    let adapter = JavaAdapter::with_root_dir(&root);
+    let source = "\
+package com.example;
+
+public enum State {
+    @Deprecated
+    OLD,
+    NEW
+}
+";
+    let symbols = symbols_of(&adapter, &root, "State.java", source);
+    assert!(
+        symbols.iter().any(|s| s.qualified_name.contains("State")),
+        "enum extracted: {:?}",
+        symbols
+            .iter()
+            .map(|s| &s.qualified_name)
+            .collect::<Vec<_>>()
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
 fn extends_implements_and_constructor_edges() {
     let root = scratch("java-extends-ctor");
     let adapter = JavaAdapter::with_root_dir(&root);

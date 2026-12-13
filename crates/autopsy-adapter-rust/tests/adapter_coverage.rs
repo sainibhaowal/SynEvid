@@ -303,6 +303,21 @@ fn helper(x: u32) -> u32 { x }
 }
 
 #[test]
+fn proc_macro_emit_site_is_generated_code_construct() {
+    let root = scratch("rs-proc-macro");
+    let adapter = RustAdapter::with_root_dir(&root);
+    let source = "#[proc_macro_derive(HelloWorld)]\npub fn derive_hello(_item: proc_macro::TokenStream) -> proc_macro::TokenStream {\n    proc_macro::TokenStream::new()\n}\n";
+    let parsed = parse(&adapter, &root, "src/lib.rs", source);
+    assert!(
+        parsed.dynamic_constructs.iter().any(|d| d
+            .description
+            .contains("procedural macro emit site (proc_macro_derive)")),
+        "proc-macro emit site disclosed: {:?}",
+        parsed.dynamic_constructs
+    );
+}
+
+#[test]
 fn subscript_callee_falls_back_to_honest_name_level() {
     let root = scratch("rs-subscript-call");
     let adapter = RustAdapter::with_root_dir(&root);
