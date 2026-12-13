@@ -1,0 +1,420 @@
+//! Fault-injection arms for `DashboardServer` handlers (llvm-cov
+//! all-targets: the storage-error envelopes that WAL-tolerant file
+//! corruption cannot reach — dropping individual tables through the
+//! engine's own connection surfaces them deterministically).
+
+use serde_json::{Value, json};
+use std::fs;
+use std::net::TcpStream;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+use synevid_ui::server::DashboardServer;
+
+static NEXT: AtomicUsize = AtomicUsize::new(0);
+
+fn scratch(name: &str) -> PathBuf {
+    let id = NEXT.fetch_add(1, Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!(
+        "synevid-ui-faults-{}-{id}-{name}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("scratch");
+    dir
+}
+
+fn write(root: &Path, rel: &str, content: &str) {
+    let path = root.join(rel);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, content).unwrap();
+}
+
+fn git(repo: &Path, args: &[&str]) {
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(repo)
+        .output()
+        .expect("git runnable");
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+fn j(s: &str) -> Value {
+    serde_json::from_str(s).unwrap_or_else(|e| panic!("handler returned non-JSON ({e}): {s}"))
+}
+
+fn canonical(p: &Path) -> String {
+    let c = p
+        .canonicalize()
+        .unwrap()
+        .to_string_lossy()
+        .replace('\\', "/");
+    c.strip_prefix("//?/").unwrap_or(&c).to_string()
+}
+
+fn project_repo(name: &str) -> PathBuf {
+    let repo = scratch(name);
+    git(&repo, &["init", "-b", "main"]);
+    git(&repo, &["config", "user.name", "Test User"]);
+    git(&repo, &["config", "user.email", "test@test.com"]);
+    git(&repo, &["config", "commit.gpgsign", "false"]);
+    write(
+        &repo,
+        "src/main.ts",
+        "import { helper } from './util';\nexport function entryPoint(): number { return helper() + 1; }\n",
+    );
+    write(
+        &repo,
+        "src/util.ts",
+        "export function helper(): number { return 41; }\n",
+    );
+    write(
+        &repo,
+        "package.json",
+        "{\"name\":\"demo\",\"version\":\"1.0.0\"}",
+    );
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-m", "c1"]);
+    repo
+}
+
+fn connected(name: &str) -> (DashboardServer, PathBuf, String, String) {
+    let repo = project_repo(name);
+    let data_root = scratch(&format!("{name}-data"));
+    let server = DashboardServer::new_managed_runtime(data_root, "127.0.0.1".to_string(), 0);
+    let connected =
+        j(&server.handle_connect_repo(&json!({"root_path": canonical(&repo)}).to_string()));
+    let repo_id = connected["repo_id"].as_str().expect("repo_id").to_string();
+    let snapshot_id = {
+        let repos = server.connected_repos.lock().unwrap();
+        repos[&repo_id].latest_snap_id.clone().expect("snapshot")
+    };
+    (server, repo, repo_id, snapshot_id)
+}
+
+fn drop_repo_table(server: &DashboardServer, table: &str) {
+    let engine = server.get_storage_for_active_repo().expect("repo storage");
+    let conn = engine.raw_connection();
+    let guard = conn.lock().unwrap();
+    guard
+        .execute(&format!("DROP TABLE {table}"), [])
+        .expect("drop table");
+}
+
+fn drop_daemon_table(server: &DashboardServer, table: &str) {
+    let guard = server.storage.lock().unwrap();
+    let engine = guard.as_ref().expect("daemon storage");
+    let conn = engine.raw_connection();
+    let conn_guard = conn.lock().unwrap();
+    conn_guard
+        .execute(&format!("DROP TABLE {table}"), [])
+        .expect("drop daemon table");
+}
+
+fn exec_on_repo(server: &DashboardServer, sql: &str) {
+    let engine = server.get_storage_for_active_repo().expect("repo storage");
+    let conn = engine.raw_connection();
+    let guard = conn.lock().unwrap();
+    guard.execute(sql, []).expect("exec on repo storage");
+}
+
+#[test]
+fn analytics_storage_failure_envelopes() {
+    // graph_rows fails -> ERR-ANALYTICS-500
+    let (server, _repo, _id, _snap) = connected("fault-graph");
+    drop_repo_table(&server, "graph_nodes");
+    let report = j(&server.handle_analytics_report(""));
+    assert_eq!(report["error_code"], "ERR-ANALYTICS-500", "{report}");
+
+    // static findings persist fails -> ERR-ANALYTICS-STATIC-FINDING-PERSIST
+    let (server, _repo, _id, _snap) = connected("fault-static");
+    drop_repo_table(&server, "static_findings");
+    let report = j(&server.handle_analytics_report(""));
+    assert_eq!(
+        report["error_code"], "ERR-ANALYTICS-STATIC-FINDING-PERSIST",
+        "{report}"
+    );
+
+    // runtime windows read fails -> ERR-ANALYTICS-RUNTIME-READ
+    let (server, _repo, _id, _snap) = connected("fault-runtime");
+    drop_repo_table(&server, "runtime_observation_windows");
+    let report = j(&server.handle_analytics_report(""));
+    assert_eq!(
+        report["error_code"], "ERR-ANALYTICS-RUNTIME-READ",
+        "{report}"
+    );
+}
+
+#[test]
+fn ai_cache_storage_failure_arms() {
+    let body = |extra: Value| {
+        let mut b = json!({
+            "session_id": "ai-fault",
+            "query_kind": "callers",
+            "symbol": "src/util.ts#fn:helper"
+        });
+        if let Value::Object(m) = extra {
+            b.as_object_mut().unwrap().extend(m);
+        }
+        b.to_string()
+    };
+
+    // graph unavailable (graph_nodes dropped)
+    let (server, _r, _id, snap) = connected("fault-ai-graph");
+    drop_repo_table(&server, "graph_nodes");
+    let r = j(&server.handle_ai_cache_query(&body(json!({"snapshot_id": snap}))));
+    assert!(
+        r["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("graph is unavailable")),
+        "{r}"
+    );
+
+    // NOTE: the ego-query failure arm (7707) has no black-box trigger:
+    // ego and graph_rows select identical columns, so any schema fault
+    // breaks graph_rows first. Documented gap, not covered here.
+
+    // working-cache persist fails (ai_working_cache dropped)
+    let (server, _r, _id, _snap) = connected("fault-ai-cache");
+    drop_repo_table(&server, "ai_working_cache");
+    let r = j(&server.handle_ai_cache_query(&body(json!({}))));
+    assert!(
+        r["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("Unable to persist")),
+        "{r}"
+    );
+}
+
+#[test]
+fn forensic_storage_failure_arms() {
+    // Ledger unavailable on timeline.
+    let (server, _r, _id, _snap) = connected("fault-ledger");
+    let started = j(
+        &server.handle_forensic_sessions_start(&json!({"session_id": "sess-fault"}).to_string())
+    );
+    assert_eq!(started["status"], "ACTIVE", "{started}");
+    drop_repo_table(&server, "ai_session_ledger");
+    let timeline = j(&server.handle_forensic_timeline("?session_id=sess-fault"));
+    assert!(
+        timeline["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("ledger unavailable")),
+        "{timeline}"
+    );
+
+    // Trajectory persist fails on event record.
+    let (server, _r, _id, _snap) = connected("fault-trajectory");
+    let started =
+        j(&server
+            .handle_forensic_sessions_start(&json!({"session_id": "sess-fault2"}).to_string()));
+    assert_eq!(started["status"], "ACTIVE", "{started}");
+    drop_repo_table(&server, "trajectory_events");
+    let recorded = j(&server.handle_forensic_event_record(
+        &json!({
+            "event_type": "note.added",
+            "summary": "will fail to persist",
+            "evidence": {}
+        })
+        .to_string(),
+    ));
+    assert!(
+        recorded["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("failed to persist")),
+        "{recorded}"
+    );
+}
+
+#[test]
+fn connect_switch_remove_storage_failure_envelopes() {
+    // Connect: index ok, central register fails (repositories dropped).
+    let repo = project_repo("fault-connect");
+    let data_root = scratch("fault-connect-data");
+    let server = DashboardServer::new_managed_runtime(data_root, "127.0.0.1".to_string(), 0);
+    drop_daemon_table(&server, "repositories");
+    let connect =
+        j(&server.handle_connect_repo(&json!({"root_path": canonical(&repo)}).to_string()));
+    assert_eq!(connect["error_code"], "ERR-STORAGE-102", "{connect}");
+
+    // Switch: register into central fails the same way.
+    let (server, _r, repo_id, _snap) = connected("fault-switch");
+    drop_daemon_table(&server, "repositories");
+    let switched = j(&server.handle_switch_repo(&json!({"repo_id": repo_id}).to_string()));
+    assert_eq!(switched["error_code"], "ERR-STORAGE-102", "{switched}");
+
+    // Switch reindex fails (snapshots table dropped in repo storage).
+    let (server, _r, repo_id, _snap) = connected("fault-switch-index");
+    {
+        let mut repos = server.connected_repos.lock().unwrap();
+        repos.get_mut(&repo_id).unwrap().latest_snap_id = None;
+    }
+    drop_repo_table(&server, "snapshots");
+    let switched = j(&server.handle_switch_repo(&json!({"repo_id": repo_id}).to_string()));
+    assert_eq!(switched["error_code"], "ERR-INDEX-001", "{switched}");
+
+    // Remove: central delete fails.
+    let (server, _r, repo_id, _snap) = connected("fault-remove-central");
+    drop_daemon_table(&server, "repositories");
+    let removed = j(&server.handle_remove_repo(&json!({"repo_id": repo_id}).to_string()));
+    assert_eq!(removed["error_code"], "ERR-STORAGE-103", "{removed}");
+
+    // Remove: repo-local delete fails (central intact).
+    let (server, _r, repo_id, _snap) = connected("fault-remove-local");
+    drop_repo_table(&server, "repositories");
+    let removed = j(&server.handle_remove_repo(&json!({"repo_id": repo_id}).to_string()));
+    assert_eq!(removed["error_code"], "ERR-STORAGE-103", "{removed}");
+}
+
+#[test]
+fn otlp_window_persist_failure_envelope() {
+    // SAFETY: only this test in this binary touches SYNEVID_TELEMETRY_SALT.
+    let prev = std::env::var("SYNEVID_TELEMETRY_SALT").ok();
+    unsafe {
+        std::env::set_var("SYNEVID_TELEMETRY_SALT", "ef".repeat(32));
+    }
+    let (server, _r, _id, snap) = connected("fault-otlp");
+    drop_repo_table(&server, "runtime_observation_windows");
+    let body = json!({
+        "snapshot_id": snap,
+        "otlp_export": {
+            "resourceSpans": [{
+                "resource": {},
+                "scopeSpans": [{
+                    "scope": {},
+                    "spans": [{
+                        "traceId": "0123456789abcdef0123456789abcdef",
+                        "spanId": "0123456789abcdef",
+                        "name": "helper",
+                        "startTimeUnixNano": "1700000000000000000",
+                        "endTimeUnixNano": "1700000001000000000"
+                    }]
+                }]
+            }]
+        }
+    })
+    .to_string();
+    let r = j(&server.handle_otlp_ingest(&body));
+    assert_eq!(r["error_code"], "ERR-ANALYTICS-OTLP-PERSIST", "{r}");
+    unsafe {
+        match &prev {
+            Some(v) => std::env::set_var("SYNEVID_TELEMETRY_SALT", v),
+            None => std::env::remove_var("SYNEVID_TELEMETRY_SALT"),
+        }
+    }
+}
+
+fn wait_for_event(server: &DashboardServer, needle: &str, budget: Duration) -> bool {
+    let deadline = Instant::now() + budget;
+    loop {
+        let poll = server.handle_live_poll("/api/v1/live/poll?since_seq=0");
+        if poll.contains(needle) {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+fn start_watcher_server(name: &str) -> (DashboardServer, PathBuf, u16) {
+    let repo = project_repo(name);
+    let data_root = scratch(&format!("{name}-data"));
+    let port = 29000
+        + ((std::process::id() % 1500) as u16)
+        + (NEXT.fetch_add(1, Ordering::SeqCst) as u16) * 7 % 900;
+    let server = DashboardServer::new_managed_runtime(data_root, "127.0.0.1".to_string(), port);
+    let direct = server.clone();
+    std::thread::spawn(move || {
+        let _ = server.run();
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if TcpStream::connect(("127.0.0.1", port)).is_ok() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "watcher server never listened");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    (direct, repo, port)
+}
+
+#[test]
+fn watcher_git_head_register_failure_broadcasts() {
+    let (server, repo, _port) = start_watcher_server("watcher-regfail");
+    let connected =
+        j(&server.handle_connect_repo(&json!({"root_path": canonical(&repo)}).to_string()));
+    assert!(connected["repo_id"].is_string(), "{connected}");
+    std::thread::sleep(Duration::from_millis(800));
+
+    // Break repo-local persistence, then commit: refresh_active_git_head
+    // must broadcast the register failure instead of claiming success.
+    drop_repo_table(&server, "repositories");
+    write(
+        &repo,
+        "src/util.ts",
+        "export function helper(): number { return 42; }\n",
+    );
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-m", "trigger head refresh"]);
+
+    assert!(
+        wait_for_event(&server, "error.raised", Duration::from_secs(20)),
+        "git_head_persist failure broadcast"
+    );
+}
+
+#[test]
+fn watcher_refresh_storage_and_index_failures_broadcast() {
+    // (a) repository_storage itself fails: cache cleared + DB file
+    //     replaced with garbage bytes so reopening fails.
+    let (server, repo, _port) = start_watcher_server("watcher-storefail");
+    let connected =
+        j(&server.handle_connect_repo(&json!({"root_path": canonical(&repo)}).to_string()));
+    assert!(connected["repo_id"].is_string(), "{connected}");
+    std::thread::sleep(Duration::from_millis(800));
+
+    {
+        let mut cache = server.repository_storage_cache.lock().unwrap();
+        cache.clear();
+    }
+    // A directory where the DB file was: even the corruption-recovery
+    // open path cannot proceed (garbage bytes would simply be recovered).
+    let db_path = repo.join(".autopsy/storage.db");
+    let _ = fs::remove_file(&db_path);
+    let _ = fs::remove_file(repo.join(".autopsy/storage.db-wal"));
+    let _ = fs::remove_file(repo.join(".autopsy/storage.db-shm"));
+    fs::create_dir_all(&db_path).unwrap();
+    write(
+        &repo,
+        "src/util.ts",
+        "export function helper(): number { return 43; }\n",
+    );
+    assert!(
+        wait_for_event(&server, "repo.index_failed", Duration::from_secs(20)),
+        "repository_storage failure broadcast"
+    );
+
+    // (b) storage opens but indexing fails (snapshots table dropped).
+    let (server, repo, _port) = start_watcher_server("watcher-indexfail");
+    let connected =
+        j(&server.handle_connect_repo(&json!({"root_path": canonical(&repo)}).to_string()));
+    assert!(connected["repo_id"].is_string(), "{connected}");
+    std::thread::sleep(Duration::from_millis(800));
+    drop_repo_table(&server, "snapshots");
+    write(
+        &repo,
+        "src/util.ts",
+        "export function helper(): number { return 44; }\n",
+    );
+    assert!(
+        wait_for_event(&server, "repo.index_failed", Duration::from_secs(20)),
+        "repository_index failure broadcast"
+    );
+}
