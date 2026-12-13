@@ -67,7 +67,10 @@
   --border-strong: #cbd5e1;
   --text-primary: #0f172a;
   --text-secondary: #334155;
-  --text-muted: #64748b;
+  /* WCAG AA: #64748b failed 4.5:1 on --background/--card-elevated for small
+     text (axe color-contrast, Playwright a11y spec). #475569 passes on
+     #f1f5f9/#f8fafc/#ffffff. */
+  --text-muted: #475569;
   --node-verified: #0c4a6e;
   --node-damaged: #991b1b;
   --node-impacted: #7c2d12;
@@ -97,7 +100,10 @@ html.dark {
   --border-strong: rgba(255, 255, 255, 0.16);
   --text-primary: #f8fafc;
   --text-secondary: #94a3b8;
-  --text-muted: #64748b;
+  /* WCAG AA on dark backgrounds (#090a0f/#181b24): #64748b was ~3.9:1.
+     #94a3b8 passes >=4.5:1 (equals --text-secondary; hierarchy tradeoff
+     accepted for a11y compliance). */
+  --text-muted: #94a3b8;
   --node-verified: #38bdf8;
   --node-damaged: #fca5a5;
   --node-impacted: #fbbf24;

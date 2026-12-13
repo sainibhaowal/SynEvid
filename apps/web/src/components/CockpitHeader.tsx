@@ -100,6 +100,7 @@ export default function CockpitHeader({
             );
             return (
               <select
+                aria-label="Active repository"
                 value={activeRepoId}
                 onChange={(e) => onSelectRepo(e.target.value)}
                 disabled={userRepos.length === 0}

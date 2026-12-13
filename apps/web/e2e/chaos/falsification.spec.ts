@@ -7,7 +7,7 @@ test.describe('Chaos & Falsification Tests', () => {
   
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('load');
   });
 
   test.describe('Database Corruption Scenarios', () => {
@@ -158,7 +158,7 @@ test.describe('Chaos & Falsification Tests', () => {
       await page.waitForSelector('[data-testid="baseline-complete"]', { timeout: 30000 });
       
       await page.goto('/graph');
-      await page.waitForLoadState('networkidle');
+      await page.waitForLoadState('load');
       
       // Find nodes with unknown coverage
       const unknownNodes = page.locator('[data-testid="coverage-unknown"]');
@@ -188,7 +188,7 @@ test.describe('Chaos & Falsification Tests', () => {
       });
       
       await page.goto('/graph');
-      await page.waitForLoadState('networkidle');
+      await page.waitForLoadState('load');
       
       // Trigger layout computation
       await page.selectOption('select[name="layout"]', 'force-directed');
@@ -276,7 +276,7 @@ test.describe('Chaos & Falsification Tests', () => {
       );
       
       await Promise.all(pages.map(p => p.goto('/')));
-      await Promise.all(pages.map(p => p.waitForLoadState('networkidle')));
+      await Promise.all(pages.map(p => p.waitForLoadState('load')));
       
       const repos = ['minimal', 'rust_lib', 'ts_monorepo'];
       await Promise.all(pages.map((p, i) => p.selectOption('select[name="repository"]', repos[i])));

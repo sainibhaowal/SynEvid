@@ -318,6 +318,7 @@ export default function ForensicTrajectorySection({
             <div className="text-[var(--text-muted)] text-[10px] uppercase font-bold">Active Forensic Session</div>
             <div className="flex items-center justify-between mt-1">
               <select
+                aria-label="Active forensic session"
                 value={activeSessionId}
                 onChange={(e) => handleSessionChange(e.target.value)}
                 className="bg-transparent text-[var(--text-primary)] font-bold text-xs outline-none cursor-pointer w-full truncate"

@@ -1256,6 +1256,7 @@ export function GitGalaxySection({ onTimeTravelFrame, onNavigateUniverse }: GitG
             <div className="p-3 border-t border-[var(--border-subtle)] bg-[var(--card-elevated)] space-y-2 shrink-0">
               <div className="flex items-center space-x-2">
                 <select
+                  aria-label="Commit type"
                   value={commitType}
                   onChange={(e) => setCommitType(e.target.value)}
                   className="px-2 py-1.5 rounded-lg text-xs font-mono font-bold bg-[var(--card)] border border-[var(--border-subtle)] text-violet-400 focus:outline-none"
@@ -1428,6 +1429,7 @@ export function GitGalaxySection({ onTimeTravelFrame, onNavigateUniverse }: GitG
             <div className="p-3 border-b border-[var(--border-subtle)] bg-[var(--card-elevated)] flex items-center space-x-2 shrink-0">
               <span className="text-[11px] text-[var(--text-muted)] shrink-0">Merge into {galaxy?.active_branch}:</span>
               <select
+                aria-label="Source branch to merge"
                 value={mergeSourceBranch}
                 onChange={(e) => setMergeSourceBranch(e.target.value)}
                 className="flex-1 px-2.5 py-1 rounded-lg text-xs font-mono bg-[var(--card)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none"

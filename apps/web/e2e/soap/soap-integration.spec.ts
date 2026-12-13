@@ -7,13 +7,13 @@ test.describe('SOAP Protocol Integration', () => {
   
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('load');
   });
 
   test.describe('SOAP Envelope Validation', () => {
     test('valid SOAP 1.1 request/response round-trip', async ({ page }) => {
       await page.goto('/api/soap');
-      await page.waitForLoadState('networkidle');
+      await page.waitForLoadState('load');
       
       const soapRequest = `<?xml version="1.0" encoding="UTF-8"?>
 <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">

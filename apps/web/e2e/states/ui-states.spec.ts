@@ -26,7 +26,7 @@ test.describe('UI States - 14 Application States', () => {
   
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('load');
   });
 
   test.describe('State: Initializing', () => {

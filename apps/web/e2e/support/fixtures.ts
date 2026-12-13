@@ -54,7 +54,7 @@ export const test = base.extend<TestFixtures>({
   // Page with initialized state
   pageWithState: async ({ page, daemon }, use) => {
     await page.goto('/');
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('load');
     
     // Inject test helpers
     await page.addInitScript(() => {
@@ -157,7 +157,7 @@ export async function runVerify(page: Page): Promise<void> {
 
 export async function runImpactAnalysis(page: Page, symbol: string): Promise<void> {
   await page.goto('/impact');
-  await page.waitForLoadState('networkidle');
+  await page.waitForLoadState('load');
   await page.fill('input[name="symbol-search"]', symbol);
   await page.click('button:has-text("Analyze")');
   await page.waitForSelector('[data-testid="blast-radius"]', { timeout: 30000 });

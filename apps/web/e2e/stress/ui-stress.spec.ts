@@ -7,7 +7,7 @@ test.describe('UI Stress Tests', () => {
   
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('load');
   });
 
   test('1000 rapid clicks on scan button does not crash', async ({ page }) => {
@@ -51,7 +51,7 @@ test.describe('UI Stress Tests', () => {
 
   test('rapid graph pan/zoom does not cause frame drops', async ({ page }) => {
     await page.goto('/graph');
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('load');
     
     const canvas = page.locator('canvas');
     const frames: number[] = [];
@@ -94,7 +94,7 @@ test.describe('UI Stress Tests', () => {
     );
     
     await Promise.all(pages.map(p => p.goto('/')));
-    await Promise.all(pages.map(p => p.waitForLoadState('networkidle')));
+    await Promise.all(pages.map(p => p.waitForLoadState('load')));
     
     // Switch repositories on all pages concurrently
     await Promise.all(pages.map((p, i) => 
@@ -156,7 +156,7 @@ test.describe('UI Stress Tests', () => {
     await page.waitForSelector('[data-testid="baseline-complete"]', { timeout: 60000 });
     
     await page.goto('/impact');
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('load');
     
     const startTime = Date.now();
     await page.fill('input[name="symbol-search"]', 'main');

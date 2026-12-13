@@ -11,7 +11,7 @@ test.describe('Accessibility - WCAG 2.1 AA Compliance', () => {
   
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('load');
   });
 
   test('homepage has no critical accessibility violations', async ({ page }) => {
@@ -116,7 +116,7 @@ test.describe('Accessibility - WCAG 2.1 AA Compliance', () => {
 
   test('graph canvas has accessible name and description', async ({ page }) => {
     await page.goto('/graph');
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('load');
     const canvas = page.locator('canvas');
     await expect(canvas).toHaveAttribute('aria-label');
     await expect(canvas).toHaveAttribute('aria-describedby');
@@ -124,7 +124,7 @@ test.describe('Accessibility - WCAG 2.1 AA Compliance', () => {
 
   test('impact analysis results are screen reader navigable', async ({ page }) => {
     await page.goto('/impact');
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('load');
     const results = page.locator('[role="list"], ul, ol');
     await expect(results.first()).toBeVisible();
   });
@@ -153,7 +153,7 @@ test.describe('Accessibility - WCAG 2.1 AA Compliance', () => {
 
   test('data tables have proper headers and scope', async ({ page }) => {
     await page.goto('/sessions');
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('load');
     const table = page.locator('table');
     if (await table.count() > 0) {
       const headers = table.locator('th[scope="col"], th[scope="row"]');

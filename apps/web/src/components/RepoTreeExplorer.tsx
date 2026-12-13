@@ -584,17 +584,21 @@ export default function RepoTreeExplorer({
 
         <div
           ref={treeViewportRef}
-          role="tree"
-          aria-label="Repository files and folders"
           onScroll={(event) => setTreeScrollTop(event.currentTarget.scrollTop)}
           className="min-h-0 flex-1 overflow-y-auto"
         >
           {visibleRows.length === 0 ? (
+            // No tree role here: role="tree" requires treeitem children
+            // (axe aria-required-children). Loading/empty states stay plain.
             <div className="p-4 text-center text-xs text-[var(--text-muted)] italic">
               {searchQuery ? 'No matching files or folders found' : 'Scanning repository structure...'}
             </div>
           ) : (
-            <div style={{ height: visibleRows.length * TREE_ROW_HEIGHT, position: 'relative' }}>
+            <div
+              role="tree"
+              aria-label="Repository files and folders"
+              style={{ height: visibleRows.length * TREE_ROW_HEIGHT, position: 'relative' }}
+            >
               {windowedRows.map(({ node, depth }, index) => (
                 <div
                   key={node.id}

@@ -7,7 +7,7 @@ test.describe('System Stress Tests', () => {
   
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('load');
   });
 
   test('memory usage stays bounded during extended operation', async ({ page }) => {
@@ -42,7 +42,7 @@ test.describe('System Stress Tests', () => {
 
   test('CPU usage remains reasonable during graph rendering', async ({ page }) => {
     await page.goto('/graph');
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('load');
     
     const cpuSamples: number[] = [];
     
@@ -86,7 +86,7 @@ test.describe('System Stress Tests', () => {
     );
     
     await Promise.all(webPages.map(p => p.goto('/')));
-    await Promise.all(webPages.map(p => p.waitForLoadState('networkidle')));
+    await Promise.all(webPages.map(p => p.waitForLoadState('load')));
     
     // All select different repositories and scan
     const repos = ['minimal', 'rust_lib', 'ts_monorepo', 'python_pkg', 'go_module'];
@@ -171,7 +171,7 @@ test.describe('System Stress Tests', () => {
     });
     
     await page.reload();
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('load');
     
     // Should recover gracefully with defaults
     await expect(page.locator('[data-testid="empty-state"]')).toBeVisible();

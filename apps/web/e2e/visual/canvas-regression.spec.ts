@@ -11,7 +11,7 @@ test.describe('Visual Regression - Canvas Rendering', () => {
   
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('load');
   });
 
   test.describe('Graph Canvas - Baseline Snapshots', () => {
@@ -23,7 +23,7 @@ test.describe('Visual Regression - Canvas Rendering', () => {
         await page.click('button:has-text("Create Baseline")');
         await page.waitForSelector('[data-testid="baseline-complete"]', { timeout: 30000 });
         await page.goto('/graph');
-        await page.waitForLoadState('networkidle');
+        await page.waitForLoadState('load');
         
         // Wait for canvas to render
         await page.waitForTimeout(1000);
@@ -41,7 +41,7 @@ test.describe('Visual Regression - Canvas Rendering', () => {
     for (const layout of LAYOUTS) {
       test(`force-directed layout renders correctly for ${layout}`, async ({ page }) => {
         await page.goto('/graph');
-        await page.waitForLoadState('networkidle');
+        await page.waitForLoadState('load');
         await page.selectOption('select[name="layout"]', layout);
         await page.waitForTimeout(2000); // Wait for layout to settle
         
@@ -58,7 +58,7 @@ test.describe('Visual Regression - Canvas Rendering', () => {
     for (const theme of THEMES) {
       test(`graph renders correctly in ${theme} theme`, async ({ page }) => {
         await page.goto('/graph');
-        await page.waitForLoadState('networkidle');
+        await page.waitForLoadState('load');
         
         if (theme === 'dark') {
           await page.evaluate(() => document.documentElement.classList.add('dark'));
@@ -88,7 +88,7 @@ test.describe('Visual Regression - Canvas Rendering', () => {
       await page.click('button:has-text("Create Baseline")');
       await page.waitForSelector('[data-testid="baseline-complete"]', { timeout: 30000 });
       await page.goto('/graph');
-      await page.waitForLoadState('networkidle');
+      await page.waitForLoadState('load');
       await page.waitForTimeout(1000);
       
       const canvas = page.locator('canvas');
@@ -105,7 +105,7 @@ test.describe('Visual Regression - Canvas Rendering', () => {
       await page.click('button:has-text("Create Baseline")');
       await page.waitForSelector('[data-testid="baseline-complete"]', { timeout: 30000 });
       await page.goto('/graph');
-      await page.waitForLoadState('networkidle');
+      await page.waitForLoadState('load');
       await page.waitForTimeout(1000);
       
       const canvas = page.locator('canvas');
@@ -122,7 +122,7 @@ test.describe('Visual Regression - Canvas Rendering', () => {
       await page.click('button:has-text("Create Baseline")');
       await page.waitForSelector('[data-testid="baseline-complete"]', { timeout: 30000 });
       await page.goto('/graph');
-      await page.waitForLoadState('networkidle');
+      await page.waitForLoadState('load');
       await page.fill('input[placeholder="Search symbols..."]', 'main');
       await page.waitForTimeout(500);
       
@@ -140,7 +140,7 @@ test.describe('Visual Regression - Canvas Rendering', () => {
       await page.click('button:has-text("Create Baseline")');
       await page.waitForSelector('[data-testid="baseline-complete"]', { timeout: 30000 });
       await page.goto('/graph');
-      await page.waitForLoadState('networkidle');
+      await page.waitForLoadState('load');
       await page.waitForTimeout(1000);
       
       const canvas = page.locator('canvas');
@@ -162,7 +162,7 @@ test.describe('Visual Regression - Canvas Rendering', () => {
       await page.click('button:has-text("Create Baseline")');
       await page.waitForSelector('[data-testid="baseline-complete"]', { timeout: 30000 });
       await page.goto('/impact');
-      await page.waitForLoadState('networkidle');
+      await page.waitForLoadState('load');
       await page.fill('input[name="symbol-search"]', 'calculateTotal');
       await page.click('button:has-text("Analyze")');
       await page.waitForSelector('[data-testid="blast-radius"]');
@@ -177,7 +177,7 @@ test.describe('Visual Regression - Canvas Rendering', () => {
 
     test('impact depth visualization renders correctly', async ({ page }) => {
       await page.goto('/impact');
-      await page.waitForLoadState('networkidle');
+      await page.waitForLoadState('load');
       await page.fill('input[name="symbol-search"]', 'main');
       await page.click('button:has-text("Analyze")');
       await page.waitForSelector('[data-testid="blast-radius"]');
@@ -298,7 +298,7 @@ test.describe('Visual Regression - Canvas Rendering', () => {
 
     test('graph layout transition', async ({ page }) => {
       await page.goto('/graph');
-      await page.waitForLoadState('networkidle');
+      await page.waitForLoadState('load');
       await page.selectOption('select[name="layout"]', 'hierarchical');
       await page.waitForTimeout(100); // Capture mid-transition
       

@@ -7,7 +7,7 @@ test.describe('User Interactions and Workflows', () => {
   
   test.beforeEach(async ({ page }) => {
     await page.goto('/');
-    await page.waitForLoadState('networkidle');
+    await page.waitForLoadState('load');
   });
 
   test.describe('Repository Selection Workflow', () => {
@@ -44,7 +44,7 @@ test.describe('User Interactions and Workflows', () => {
   test.describe('Graph Canvas Interactions', () => {
     test('pan and zoom graph canvas', async ({ page }) => {
       await page.goto('/graph');
-      await page.waitForLoadState('networkidle');
+      await page.waitForLoadState('load');
       const canvas = page.locator('canvas');
       await canvas.hover();
       await page.mouse.wheel(0, -100); // Zoom in
@@ -56,7 +56,7 @@ test.describe('User Interactions and Workflows', () => {
 
     test('click node shows symbol details panel', async ({ page }) => {
       await page.goto('/graph');
-      await page.waitForLoadState('networkidle');
+      await page.waitForLoadState('load');
       const canvas = page.locator('canvas');
       await canvas.click({ position: { x: 200, y: 200 } });
       await expect(page.locator('[data-testid="symbol-details"]')).toBeVisible();
@@ -64,7 +64,7 @@ test.describe('User Interactions and Workflows', () => {
 
     test('double-click node navigates to source', async ({ page }) => {
       await page.goto('/graph');
-      await page.waitForLoadState('networkidle');
+      await page.waitForLoadState('load');
       const canvas = page.locator('canvas');
       await canvas.dblclick({ position: { x: 200, y: 200 } });
       await expect(page.locator('[data-testid="source-view"]')).toBeVisible();
@@ -72,14 +72,14 @@ test.describe('User Interactions and Workflows', () => {
 
     test('search highlights matching nodes', async ({ page }) => {
       await page.goto('/graph');
-      await page.waitForLoadState('networkidle');
+      await page.waitForLoadState('load');
       await page.fill('input[placeholder="Search symbols..."]', 'main');
       await expect(page.locator('[data-testid="highlighted-node"]')).toBeVisible();
     });
 
     test('filter by language toggles node visibility', async ({ page }) => {
       await page.goto('/graph');
-      await page.waitForLoadState('networkidle');
+      await page.waitForLoadState('load');
       await page.check('input[value="Rust"]');
       await page.uncheck('input[value="TypeScript"]');
       await expect(page.locator('[data-testid="filtered-nodes"]')).toBeVisible();
@@ -87,7 +87,7 @@ test.describe('User Interactions and Workflows', () => {
 
     test('layout algorithm selector changes graph arrangement', async ({ page }) => {
       await page.goto('/graph');
-      await page.waitForLoadState('networkidle');
+      await page.waitForLoadState('load');
       await page.selectOption('select[name="layout"]', 'force-directed');
       await page.selectOption('select[name="layout"]', 'hierarchical');
       await page.selectOption('select[name="layout"]', 'circular');
@@ -97,7 +97,7 @@ test.describe('User Interactions and Workflows', () => {
   test.describe('Impact Analysis Interactions', () => {
     test('select symbol shows blast radius', async ({ page }) => {
       await page.goto('/impact');
-      await page.waitForLoadState('networkidle');
+      await page.waitForLoadState('load');
       await page.fill('input[name="symbol-search"]', 'calculateTotal');
       await page.click('button:has-text("Analyze")');
       await expect(page.locator('[data-testid="blast-radius"]')).toBeVisible();
@@ -105,7 +105,7 @@ test.describe('User Interactions and Workflows', () => {
 
     test('depth slider adjusts traversal depth', async ({ page }) => {
       await page.goto('/impact');
-      await page.waitForLoadState('networkidle');
+      await page.waitForLoadState('load');
       await page.fill('input[name="symbol-search"]', 'calculateTotal');
       await page.click('button:has-text("Analyze")');
       await page.waitForSelector('[data-testid="blast-radius"]');
@@ -115,7 +115,7 @@ test.describe('User Interactions and Workflows', () => {
 
     test('export impact report as JSON', async ({ page }) => {
       await page.goto('/impact');
-      await page.waitForLoadState('networkidle');
+      await page.waitForLoadState('load');
       await page.fill('input[name="symbol-search"]', 'calculateTotal');
       await page.click('button:has-text("Analyze")');
       await page.waitForSelector('[data-testid="blast-radius"]');
@@ -127,7 +127,7 @@ test.describe('User Interactions and Workflows', () => {
 
     test('export impact report as SARIF', async ({ page }) => {
       await page.goto('/impact');
-      await page.waitForLoadState('networkidle');
+      await page.waitForLoadState('load');
       await page.fill('input[name="symbol-search"]', 'calculateTotal');
       await page.click('button:has-text("Analyze")');
       await page.waitForSelector('[data-testid="blast-radius"]');
