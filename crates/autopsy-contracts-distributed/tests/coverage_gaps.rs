@@ -181,7 +181,8 @@ fn pointer_walks_arrays_objects_and_escapes() {
     assert_eq!(d.pointer(""), Some(&d.root));
     assert_eq!(
         d.pointer("/"),
-        Some(&d.root).filter(|_| false).or(d.pointer("/"))
+        Some(&d.root),
+        "'/' resolves to the document root"
     );
 }
 
