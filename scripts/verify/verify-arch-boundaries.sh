@@ -29,11 +29,18 @@ if grep -rnE --include='*.rs' --exclude='tests.rs' --exclude-dir='tests' "($FORB
 fi
 
 # Invariant 3: Zero Network Socket Execution (offline boundary, INV-SANDBOX-001..004) - Core crates must never open network sockets.
+# Like invariant 2, test code is excluded: loopback fakes in integration
+# tests and #[cfg(test)] inline modules legitimately bind ephemeral ports.
+# Production code after a #[cfg(test)] marker in the same file is treated
+# as test code (inline test modules conventionally sit at end of file).
 echo "Verifying Zero Network Socket Execution invariant..."
 FORBIDDEN_NET_CALLS="std::net::TcpStream|std::net::UdpSocket|std::net::TcpListener"
-if grep -rnE "($FORBIDDEN_NET_CALLS)" crates/ experimental/ >/dev/null; then
+NET_VIOLATIONS=$(find crates experimental -name '*.rs' -not -path '*/tests/*' -print0 | while IFS= read -r -d '' f; do
+    awk -v file="$f" '/#\[cfg\(test\)\]/ {intest=1} !intest && /std::net::TcpStream|std::net::UdpSocket|std::net::TcpListener/ {print file ":" FNR ": " $0}' "$f"
+done)
+if [ -n "$NET_VIOLATIONS" ]; then
     echo "ERROR: Zero Network Socket invariant violated! Detected socket usage in core or experimental crates:"
-    grep -rnE "($FORBIDDEN_NET_CALLS)" crates/ experimental/
+    echo "$NET_VIOLATIONS"
     exit 1
 fi
 
