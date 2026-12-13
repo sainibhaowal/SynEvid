@@ -1658,10 +1658,15 @@ impl TypeScriptAdapter {
                 return Some(candidates[0].clone());
             }
 
-            // Cross-module barrel file / re-export chain traversal (up to 8 hops)
+            // Cross-module barrel file / re-export chain traversal (up to 8 hops).
+            // Candidates accumulate across EVERY re-export target: returning
+            // the first uniquely-matching module in scan order would silently
+            // guess when a barrel re-exports the same name from two modules
+            // (found by adapter round-2 tests, 2026-12-13).
             let mut visited_modules = BTreeSet::new();
             visited_modules.insert(module.to_string());
             let mut pending_modules = vec![module.to_string()];
+            let mut chain_candidates: Vec<SymbolId> = Vec::new();
 
             while let Some(current_mod) = pending_modules.pop() {
                 if visited_modules.len() > 8 {
@@ -1693,22 +1698,25 @@ impl TypeScriptAdapter {
                                 && visited_modules.insert(re_resolved.clone())
                             {
                                 let target_prefix = format!("{}::", re_resolved);
-                                let mut mod_candidates: Vec<&SymbolId> = symbol_index
+                                let mod_candidates: Vec<&SymbolId> = symbol_index
                                     .range(target_prefix.clone()..)
                                     .take_while(|(qname, _)| qname.starts_with(&target_prefix))
                                     .filter(|(qname, _)| short_name(qname) == name)
                                     .map(|(_, id)| id)
                                     .collect();
-                                mod_candidates.sort();
-                                mod_candidates.dedup();
-                                if mod_candidates.len() == 1 {
-                                    return Some(mod_candidates[0].clone());
-                                }
+                                chain_candidates
+                                    .extend(mod_candidates.iter().map(|id| (*id).clone()));
                                 pending_modules.push(re_resolved);
                             }
                         }
                     }
                 }
+            }
+
+            chain_candidates.sort();
+            chain_candidates.dedup();
+            if chain_candidates.len() == 1 {
+                return Some(chain_candidates[0].clone());
             }
 
             // Virtual directory fallback for in-memory or synthetic barrel indexes

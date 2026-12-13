@@ -207,7 +207,7 @@ fn hover_with_duplicate_declarations_sorts_candidates() {
 #[test]
 fn protocol_rejects_non_json_and_non_utf8_bodies() {
     // Syntactically invalid JSON body with a correct frame length.
-    let bad_json = format!("Content-Length: 8\r\n\r\nnot json");
+    let bad_json = "Content-Length: 8\r\n\r\nnot json".to_string();
     let mut cursor = Cursor::new(bad_json.into_bytes());
     let err = read_message(&mut cursor).expect_err("invalid JSON rejected");
     assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
