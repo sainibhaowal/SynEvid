@@ -2605,9 +2605,15 @@ mod tests {
             assert_eq!(app.selected_tab, expected);
         }
         app.on_key(KeyCode::Tab);
-        assert_eq!(app.selected_tab, 0, "Tab wraps from Analytics back to Overview");
+        assert_eq!(
+            app.selected_tab, 0,
+            "Tab wraps from Analytics back to Overview"
+        );
         app.on_key(KeyCode::BackTab);
-        assert_eq!(app.selected_tab, 5, "BackTab from Overview wraps to Analytics");
+        assert_eq!(
+            app.selected_tab, 5,
+            "BackTab from Overview wraps to Analytics"
+        );
         app.on_key(KeyCode::Char('6'));
         assert_eq!(app.selected_tab, 5);
         app.on_key(KeyCode::Char('5'));
@@ -2700,7 +2706,10 @@ mod tests {
             modifiers: KeyModifiers::NONE,
         });
         assert!(app.search_active);
-        assert!(app.input_buffer.is_empty(), "seed bar click clears stale buffer");
+        assert!(
+            app.input_buffer.is_empty(),
+            "seed bar click clears stale buffer"
+        );
     }
 
     #[test]
@@ -2800,13 +2809,14 @@ mod tests {
             app.analytics_report_data = Some(analytics_fixture());
             let text = draw_text(&mut app);
             assert!(text.contains("SYNEVID"), "tab {tab} header renders");
-            assert!(text.contains(needle), "tab {tab} must contain {needle:?}:\n{text}");
+            assert!(
+                text.contains(needle),
+                "tab {tab} must contain {needle:?}:\n{text}"
+            );
         }
         // Empty/fresh app renders every tab without panicking (loading states).
-        let root = std::env::temp_dir().join(format!(
-            "synevid-tui-render-empty-{}",
-            std::process::id()
-        ));
+        let root =
+            std::env::temp_dir().join(format!("synevid-tui-render-empty-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         for tab in 0..=5usize {
@@ -2833,7 +2843,10 @@ mod tests {
             app.analytics_findings_selected = 0;
             let text = draw_text(&mut app);
             assert!(text.contains(needle), "subtab {subtab} lists {needle}");
-            assert!(text.contains("Evidence Detail"), "subtab {subtab} detail pane");
+            assert!(
+                text.contains("Evidence Detail"),
+                "subtab {subtab} detail pane"
+            );
         }
         // Unavailable report state switches the detail title.
         app.analytics_report_status = "UNAVAILABLE".to_string();
@@ -2843,15 +2856,15 @@ mod tests {
         app.analytics_report_status = "UNKNOWN".to_string();
         app.analytics_report_data = None;
         let text = draw_text(&mut app);
-        assert!(text.contains("No analytics report loaded"), "placeholder list");
+        assert!(
+            text.contains("No analytics report loaded"),
+            "placeholder list"
+        );
     }
 
     #[test]
     fn sync_from_daemon_without_server_reports_unavailable() {
-        let root = std::env::temp_dir().join(format!(
-            "synevid-tui-sync-{}",
-            std::process::id()
-        ));
+        let root = std::env::temp_dir().join(format!("synevid-tui-sync-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         let mut app = TuiApp::new(root.clone());
@@ -2864,10 +2877,7 @@ mod tests {
 
     #[test]
     fn load_fast_reads_runs_and_clears_fabricated_state() {
-        let root = std::env::temp_dir().join(format!(
-            "synevid-tui-runs-{}",
-            std::process::id()
-        ));
+        let root = std::env::temp_dir().join(format!("synevid-tui-runs-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         let runs_dir = root.join(".autopsy/runs");
         fs::create_dir_all(&runs_dir).unwrap();
@@ -2880,7 +2890,11 @@ mod tests {
         fs::write(runs_dir.join("notes.txt"), "ignored").unwrap();
 
         let mut app = TuiApp::new(root.clone());
-        assert_eq!(app.runs.len(), 1, "only run1.json loads; latest.json excluded");
+        assert_eq!(
+            app.runs.len(),
+            1,
+            "only run1.json loads; latest.json excluded"
+        );
         assert_eq!(app.runs[0].session_id, "sess-x");
         assert_eq!(app.runs[0].exit_code, 2);
         assert_eq!(app.runs[0].step_count, 2);
@@ -2895,7 +2909,10 @@ mod tests {
             repair_action: String::new(),
         });
         app.load_fast();
-        assert!(app.findings.is_empty(), "load_fast must not invent findings");
+        assert!(
+            app.findings.is_empty(),
+            "load_fast must not invent findings"
+        );
         assert_eq!(app.runs.len(), 1, "runs reload from disk");
         let _ = fs::remove_dir_all(&root);
     }
