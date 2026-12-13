@@ -57,7 +57,7 @@ fn module(memory_decl: &str, alloc_body: &str, eval_body: &str, data: &str) -> V
             (data (i32.const 0) "{escaped}")
         )"#
     );
-    wat::parse_str(&wat.replace("{packed}", &packed.to_string())).expect("wat parses")
+    wat::parse_str(wat.replace("{packed}", &packed.to_string())).expect("wat parses")
 }
 
 const STD_MEMORY: &str = r#"(memory (export "memory") 1 1)"#;
