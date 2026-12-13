@@ -1452,7 +1452,20 @@ impl GitMutationManager {
             .filter(|p| p.is_file() && p.extension().is_none_or(|ext| ext != "index"))
             .collect();
 
-        checkpoints.sort();
+        // Checkpoint filenames are content hashes (blake3 of pre-state), so
+        // lexicographic order is NOT chronological — picking the greatest
+        // filename undoes an essentially random checkpoint (found by
+        // autopsy-cli coverage-gap tests, 2026-12-13: undo after
+        // merge+commit restored the merge checkpoint, not the commit's).
+        // Order by modification time instead, filename as tie-break.
+        checkpoints.sort_by(|a, b| {
+            let modified = |p: &PathBuf| {
+                fs::metadata(p)
+                    .and_then(|m| m.modified())
+                    .unwrap_or(std::time::SystemTime::UNIX_EPOCH)
+            };
+            modified(a).cmp(&modified(b)).then_with(|| a.cmp(b))
+        });
 
         let latest = match checkpoints.pop() {
             Some(p) => p,
