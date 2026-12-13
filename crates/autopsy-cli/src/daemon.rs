@@ -1192,7 +1192,7 @@ pub fn handle_via_daemon(cli: &Cli) -> Result<i32, CliError> {
             print_result(cli, &value)
         }
         Commands::AnalyticsReport {
-            format,
+            report_format,
             compact,
             evidence,
             state,
@@ -1200,7 +1200,7 @@ pub fn handle_via_daemon(cli: &Cli) -> Result<i32, CliError> {
         } => {
             let value = fetch_analytics_report(
                 cli,
-                format,
+                report_format,
                 *compact,
                 *evidence,
                 state.as_deref(),
@@ -1362,8 +1362,10 @@ pub fn handle_via_daemon(cli: &Cli) -> Result<i32, CliError> {
             print_result(cli, &value)
         }
         _ => {
-            // Commands that don't have daemon handlers yet - fall back to local execution
-            crate::execute(cli)
+            // Commands that don't have daemon handlers yet - fall back to local
+            // execution directly (NOT execute(), which would re-enter daemon
+            // dispatch and recurse infinitely now that connect succeeded).
+            crate::execute_local(cli)
         }
     }
 }

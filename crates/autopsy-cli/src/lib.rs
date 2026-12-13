@@ -545,8 +545,14 @@ pub enum Commands {
     Status,
     /// Fetch the shared daemon analytics report for its active repository.
     AnalyticsReport {
-        #[arg(long, default_value = "json")]
-        format: String,
+        // Renamed flag: the global `--format` (OutputFormat, value_enum)
+        // already owns long "format"; reusing it here for a String field
+        // made clap panic on every analytics-report invocation (duplicate
+        // long name / definition-access mismatch) — found by daemon
+        // coverage-gap tests, 2026-12-13. The subcommand never worked, so
+        // `--report-format` breaks no existing usage.
+        #[arg(long = "report-format", id = "analytics_format", default_value = "json")]
+        report_format: String,
         /// Show only compact summary (for MCP/agent consumption)
         #[arg(long)]
         compact: bool,
@@ -1061,22 +1067,30 @@ pub fn execute(cli: &Cli) -> Result<i32, CliError> {
     if !cli.offline {
         return daemon::handle_via_daemon(cli);
     }
+    execute_local(cli)
+}
 
-    // Offline mode - execute locally
+/// Offline/local dispatch, separated so the daemon client's fallback arm
+/// can call it without re-entering daemon dispatch. Previously the
+/// fallback called `execute(cli)` with `offline == false`, recursing
+/// infinitely (connect → default → connect → …) for every command without
+/// a daemon handler whenever the daemon was reachable — found by
+/// coverage-gap tests with a fake daemon, 2026-12-13.
+pub(crate) fn execute_local(cli: &Cli) -> Result<i32, CliError> {
     match &cli.command {
         Commands::Attach { path, display_name } => {
             daemon::handle_attach(cli, path, display_name.as_deref())
         }
         Commands::Status => daemon::handle_status(cli),
         Commands::AnalyticsReport {
-            format,
+            report_format,
             compact,
             evidence,
             state,
             severity,
         } => daemon::handle_analytics_report(
             cli,
-            format,
+            report_format,
             *compact,
             *evidence,
             state.as_deref(),
