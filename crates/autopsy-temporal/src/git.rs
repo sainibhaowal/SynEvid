@@ -1774,7 +1774,7 @@ mod tests {
         let blob_payload = b"raw bytes";
         let blob_oid = compute_object_id("blob", blob_payload);
         write_loose_object(&git_dir, blob_oid, "blob", blob_payload);
-        let mut store2 = GitObjectStore::open(&git_dir).unwrap();
+        let store2 = GitObjectStore::open(&git_dir).unwrap();
         let e = store2.commit(blob_oid).unwrap_err();
         assert!(e.to_string().contains("is a blob"), "{e}");
         let e = store2.tree(commit_oid).unwrap_err();
