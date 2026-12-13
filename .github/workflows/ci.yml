@@ -356,10 +356,15 @@ jobs:
     name: Playwright E2E (chromium)
     if: github.event.pull_request.user.login != 'github-actions[bot]'
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    # Baseline job: specs were previously never run in CI. Failures are
-    # visible here; remove continue-on-error once green. Full 16-project
-    # matrix is a documented local command (make test-web-e2e-all-browsers).
+    timeout-minutes: 45
+    needs: build-release
+    # Baseline job: specs were previously never run in CI. Per-PR scope is
+    # a11y + states/interactions (fast UI correctness); visual/soap/stress/
+    # chaos specs run weekly in playwright-full.yml (full suite hung >25m
+    # per-PR: 43 networkidle waits against a page polling an absent daemon).
+    # The real synevid-ui server is started on :3333 below so specs run
+    # against a live daemon like local runs. Remove continue-on-error once
+    # this scope is green.
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
@@ -370,12 +375,26 @@ jobs:
           node-version: '22'
           cache: 'npm'
           cache-dependency-path: 'apps/web/package-lock.json'
+      - uses: actions/download-artifact@v4
+        with:
+          name: synevid-ui-Linux
+          path: target/release
+      - name: Start synevid-ui daemon on :3333
+        run: |
+          chmod +x target/release/synevid-ui*
+          SYNEVID_LOOPBACK_TOKEN=test-token-123 ./target/release/synevid-ui > daemon.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -sf -H "Authorization: Bearer test-token-123" http://127.0.0.1:3333/api/v1/health > /dev/null; then echo "daemon healthy"; break; fi
+            sleep 2
+          done
+          curl -s -H "Authorization: Bearer test-token-123" http://127.0.0.1:3333/api/v1/health || true
+          echo "--- daemon.log (first 30 lines) ---"; head -30 daemon.log || true
       - name: Install web dependencies
         run: cd apps/web && npm ci --prefer-offline --no-audit
       - name: Install Playwright chromium
         run: cd apps/web && npx playwright install --with-deps chromium
-      - name: Run Playwright (chromium project)
-        run: cd apps/web && npx playwright test --project=chromium --reporter=line
+      - name: Run Playwright (chromium, a11y + states)
+        run: cd apps/web && npx playwright test --project=chromium e2e/a11y e2e/states --reporter=line
       - name: Upload Playwright evidence
         if: always()
         uses: actions/upload-artifact@v4
