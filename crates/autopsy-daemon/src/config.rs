@@ -94,10 +94,21 @@ impl DaemonConfig {
     /// Load configuration from CLI args, environment variables, and config file
     pub fn load() -> anyhow::Result<Self> {
         let args = Args::parse();
+        Self::resolve(&args)
+    }
 
+    /// Merge defaults, `SYNEVID_*` environment, the optional TOML file, and
+    /// already-parsed CLI args, then validate. Split from [`Self::load`] so
+    /// the merge/validation logic is testable without parsing test-harness
+    /// process arguments.
+    fn resolve(args: &Args) -> anyhow::Result<Self> {
+        // NOTE: no `.split("_")` on the env provider — splitting would map
+        // SYNEVID_MAX_BODY_SIZE to the nested key `max.body.size`, so
+        // underscored fields (max_body_size, no_auth, ...) could never be
+        // set from the environment. Found by config unit tests.
         let mut figment = Figment::new()
             .merge(Serialized::defaults(Self::default()))
-            .merge(Env::prefixed("SYNEVID_").split("_"))
+            .merge(Env::prefixed("SYNEVID_"))
             .merge(Toml::file("autopsy-daemon.toml").nested());
 
         // Apply CLI args
@@ -215,11 +226,125 @@ struct Args {
 mod tests {
     use super::*;
 
+    fn args() -> Args {
+        Args {
+            port: 3333,
+            host: "127.0.0.1".to_string(),
+            data_dir: None,
+            repo_root: None,
+            managed_runtime: false,
+            no_auth: false,
+            log_level: "info".to_string(),
+            json_logs: false,
+        }
+    }
+
     #[test]
     fn test_default_config() {
         let config = DaemonConfig::default();
         assert_eq!(config.host, "127.0.0.1");
         assert_eq!(config.port, 3333);
         assert!(!config.no_auth);
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn resolve_defaults_match_daemon_config_default() {
+        let config = DaemonConfig::resolve(&args()).expect("resolve defaults");
+        assert_eq!(config.host, "127.0.0.1");
+        assert_eq!(config.port, 3333);
+        assert!(!config.managed_runtime);
+        assert!(!config.no_auth);
+        assert!(!config.json_logs);
+        assert_eq!(config.log_level, "info");
+        assert_eq!(config.data_dir, default_data_dir());
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn resolve_applies_cli_overrides() {
+        let mut a = args();
+        a.port = 4444;
+        a.host = "0.0.0.0".to_string();
+        a.data_dir = Some(PathBuf::from("/tmp/synevid-data"));
+        a.repo_root = Some(PathBuf::from("/tmp/synevid-repo"));
+        a.managed_runtime = true;
+        a.no_auth = true;
+        a.log_level = "debug".to_string();
+        a.json_logs = true;
+        let config = DaemonConfig::resolve(&a).expect("resolve overrides");
+        assert_eq!(config.port, 4444);
+        assert_eq!(config.host, "0.0.0.0");
+        assert_eq!(config.data_dir, PathBuf::from("/tmp/synevid-data"));
+        assert_eq!(config.repo_root, Some(PathBuf::from("/tmp/synevid-repo")));
+        assert!(config.managed_runtime);
+        assert!(config.no_auth);
+        assert_eq!(config.log_level, "debug");
+        assert!(config.json_logs);
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn resolve_rejects_zero_port() {
+        let mut a = args();
+        a.port = 0;
+        let err = DaemonConfig::resolve(&a).expect_err("port 0 must bail");
+        assert!(err.to_string().contains("Port cannot be 0"), "{err}");
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn resolve_rejects_zero_max_body_size_from_env() {
+        // SAFETY: this is the only test in this binary that mutates
+        // SYNEVID_* env vars; the variable is restored before returning.
+        let prev = std::env::var("SYNEVID_MAX_BODY_SIZE").ok();
+        unsafe {
+            std::env::set_var("SYNEVID_MAX_BODY_SIZE", "0");
+        }
+        let result = DaemonConfig::resolve(&args());
+        unsafe {
+            match &prev {
+                Some(v) => std::env::set_var("SYNEVID_MAX_BODY_SIZE", v),
+                None => std::env::remove_var("SYNEVID_MAX_BODY_SIZE"),
+            }
+        }
+        let err = result.expect_err("max_body_size 0 must bail");
+        assert!(
+            err.to_string().contains("Max body size cannot be 0"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn resolve_rejects_zero_max_connections_from_env() {
+        // SAFETY: see resolve_rejects_zero_max_body_size_from_env.
+        let prev = std::env::var("SYNEVID_MAX_CONNECTIONS").ok();
+        unsafe {
+            std::env::set_var("SYNEVID_MAX_CONNECTIONS", "0");
+        }
+        let result = DaemonConfig::resolve(&args());
+        unsafe {
+            match &prev {
+                Some(v) => std::env::set_var("SYNEVID_MAX_CONNECTIONS", v),
+                None => std::env::remove_var("SYNEVID_MAX_CONNECTIONS"),
+            }
+        }
+        let err = result.expect_err("max_connections 0 must bail");
+        assert!(
+            err.to_string().contains("Max connections cannot be 0"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn timeout_and_socket_helpers() {
+        let config = DaemonConfig::default();
+        assert_eq!(config.read_timeout(), Duration::from_secs(30));
+        assert_eq!(config.write_timeout(), Duration::from_secs(30));
+        assert_eq!(config.idle_timeout(), Duration::from_secs(60));
+        assert_eq!(config.request_timeout(), Duration::from_secs(60));
+        assert_eq!(config.socket_addr().port(), 3333);
+        assert_eq!(config.base_url(), "http://127.0.0.1:3333");
     }
 }
