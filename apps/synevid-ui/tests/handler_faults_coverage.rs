@@ -116,13 +116,6 @@ fn drop_daemon_table(server: &DashboardServer, table: &str) {
         .expect("drop daemon table");
 }
 
-fn exec_on_repo(server: &DashboardServer, sql: &str) {
-    let engine = server.get_storage_for_active_repo().expect("repo storage");
-    let conn = engine.raw_connection();
-    let guard = conn.lock().unwrap();
-    guard.execute(sql, []).expect("exec on repo storage");
-}
-
 #[test]
 fn analytics_storage_failure_envelopes() {
     // graph_rows fails -> ERR-ANALYTICS-500

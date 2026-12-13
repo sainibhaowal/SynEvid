@@ -178,10 +178,10 @@ adapter/catalog/telemetry/storage singles. The gate stays **PARTIAL**.
 
 ## Round 4 (2026-12-13) — closing singles, final verification
 
-Workspace re-measured after rounds 3–4 test additions (llvm-cov,
-`cargo llvm-cov clean --workspace` first): **93.89% lines** (58675 total,
-3585 missed). Per-crate finals: `apps/synevid-ui` 89.30%,
-`autopsy-git-engine` 89.81%, `autopsy-cli` 96.90%,
+Workspace re-measured after rounds 3–5 test additions (llvm-cov,
+`cargo llvm-cov clean --workspace` first): **94.11% lines** (58675 total,
+3456 missed). Per-crate finals: `apps/synevid-ui` 90.35%,
+`autopsy-git-engine` 89.88%, `autopsy-cli` 96.98%,
 `autopsy-contracts-distributed` 94.26%, `autopsy-adapter-typescript`
 91.73%, `autopsy-temporal` 91.81%, `autopsy-daemon` 88.95%,
 `apps/synevid-lsp` 88.88%, `autopsy-adapter-python` 93.17%,
@@ -224,6 +224,6 @@ Gate G9 (`gate_g9_all_checks_pass`, CI skip-list applied, Git Bash on
 PATH): 15 passed, 5 skipped, 1 remaining failure is check 13 (mcp)
 failing only because `apps/mcp-server/node_modules` is not installed in
 this worktree (`tsc` not found) — CI installs dependencies. The 95/90
-gate therefore stays **PARTIAL**: 93.89% lines measured, branch coverage
+gate therefore stays **PARTIAL**: 94.11% lines measured, branch coverage
 still unmeasurable via llvm-cov lcov (0 BRDA records), mutation baseline
 still unmeasured. No fake green.
