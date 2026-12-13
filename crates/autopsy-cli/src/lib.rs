@@ -5028,6 +5028,20 @@ mod coverage_gap_unit_tests {
         let local = analyze_with_adapter(&stub, &ctx, &unit, "pub fn f() {}\n").expect("local");
         assert_eq!(local.coverage, CoverageState::Unsupported);
         assert_eq!(local.unsupported, vec!["Eval".to_string()]);
+
+        // The stub's remaining trait surface (capabilities/discovery and the
+        // edge extractor) is inert by design; pin that contract.
+        assert_eq!(stub.language_id(), "stub");
+        assert_eq!(stub.version(), "0.0.0");
+        assert_eq!(stub.capabilities().language_id, "stub");
+        assert!(!stub.discover(Path::new("src/lib.rs")));
+        let parsed = stub
+            .parse(&ctx, &unit, "pub fn f() {}\n")
+            .expect("stub parse");
+        let edges = stub
+            .extract_edges(&parsed, &BTreeMap::new())
+            .expect("stub edges");
+        assert!(edges.is_empty());
     }
 
     #[test]
