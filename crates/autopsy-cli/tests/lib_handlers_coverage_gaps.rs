@@ -86,13 +86,33 @@ fn offline_browse_commands_symbols_find_edges_map() {
     assert_eq!(run(&repo, &["baseline"]), PASS);
 
     assert_eq!(run(&repo, &["symbols"]), PASS, "symbols list");
-    assert_eq!(run(&repo, &["symbols", "--kind", "function"]), PASS, "symbols kind filter");
-    assert_eq!(run(&repo, &["symbols", "--limit", "1", "--offset", "1"]), PASS, "symbols pagination");
+    assert_eq!(
+        run(&repo, &["symbols", "--kind", "function"]),
+        PASS,
+        "symbols kind filter"
+    );
+    assert_eq!(
+        run(&repo, &["symbols", "--limit", "1", "--offset", "1"]),
+        PASS,
+        "symbols pagination"
+    );
 
     assert_eq!(run(&repo, &["find", "calculate"]), PASS, "find by pattern");
-    assert_eq!(run(&repo, &["find", "calculate", "--name-only"]), PASS, "find name-only");
-    assert_eq!(run(&repo, &["find", "calculate", "--kind", "function"]), PASS, "find kind filter");
-    assert_eq!(run(&repo, &["find", "zzz-no-match"]), PASS, "find with no matches is empty, not error");
+    assert_eq!(
+        run(&repo, &["find", "calculate", "--name-only"]),
+        PASS,
+        "find name-only"
+    );
+    assert_eq!(
+        run(&repo, &["find", "calculate", "--kind", "function"]),
+        PASS,
+        "find kind filter"
+    );
+    assert_eq!(
+        run(&repo, &["find", "zzz-no-match"]),
+        PASS,
+        "find with no matches is empty, not error"
+    );
 
     assert_eq!(
         run(&repo, &["edges", "--source", "calculate"]),
@@ -100,21 +120,44 @@ fn offline_browse_commands_symbols_find_edges_map() {
         "edges by qualified name"
     );
     assert_eq!(
-        run(&repo, &["edges", "--source", "calculate", "--direction", "backward", "--kind", "calls"]),
+        run(
+            &repo,
+            &[
+                "edges",
+                "--source",
+                "calculate",
+                "--direction",
+                "backward",
+                "--kind",
+                "calls"
+            ]
+        ),
         PASS,
         "edges backward calls"
     );
 
     assert_eq!(run(&repo, &["map"]), PASS, "map top-n");
-    assert_eq!(run(&repo, &["map", "--top", "5", "--under", "src"]), PASS, "map under prefix");
+    assert_eq!(
+        run(&repo, &["map", "--top", "5", "--under", "src"]),
+        PASS,
+        "map under prefix"
+    );
 }
 
 #[test]
 fn offline_diff_between_snapshots() {
     let repo = fixture_repo("diff");
     assert_eq!(run(&repo, &["baseline"]), PASS);
-    write(&repo, "src/lib.rs", "pub fn calculate(a: i32, b: i32) -> i32 { a + b + 1 }\npub fn caller() -> i32 { calculate(1, 2) }\n");
-    assert_eq!(run(&repo, &["diff"]), PASS, "diff worktree against baseline");
+    write(
+        &repo,
+        "src/lib.rs",
+        "pub fn calculate(a: i32, b: i32) -> i32 { a + b + 1 }\npub fn caller() -> i32 { calculate(1, 2) }\n",
+    );
+    assert_eq!(
+        run(&repo, &["diff"]),
+        PASS,
+        "diff worktree against baseline"
+    );
 }
 
 #[test]
@@ -135,7 +178,11 @@ fn doctor_and_version_exit_codes() {
 #[test]
 fn explain_unknown_target_is_analysis_error() {
     let repo = fixture_repo("explain");
-    assert_eq!(run(&repo, &["baseline", "--persist"]), PASS, "baseline with persist");
+    assert_eq!(
+        run(&repo, &["baseline", "--persist"]),
+        PASS,
+        "baseline with persist"
+    );
     assert_eq!(
         run(&repo, &["explain", "no-such-target"]),
         ANALYSIS_ERROR,

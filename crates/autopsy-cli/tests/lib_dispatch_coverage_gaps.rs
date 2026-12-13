@@ -36,10 +36,15 @@ fn git(repo: &Path, args: &[&str], ts: Option<i64>) -> String {
     cmd.args(args).current_dir(repo);
     if let Some(ts) = ts {
         let date = format!("@{ts} +0000");
-        cmd.env("GIT_AUTHOR_DATE", &date).env("GIT_COMMITTER_DATE", &date);
+        cmd.env("GIT_AUTHOR_DATE", &date)
+            .env("GIT_COMMITTER_DATE", &date);
     }
     let out = cmd.output().expect("git runnable");
-    assert!(out.status.success(), "git {args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
@@ -60,17 +65,33 @@ fn git_repo(name: &str) -> PathBuf {
     git(&repo, &["config", "user.name", "Test User"], None);
     git(&repo, &["config", "user.email", "test@test.com"], None);
     git(&repo, &["config", "commit.gpgsign", "false"], None);
-    write(&repo, "src/lib.rs", "pub fn calculate(a: i32, b: i32) -> i32 { a + b }\npub fn caller() -> i32 { calculate(1, 2) }\n");
-    write(&repo, "Cargo.toml", "[package]\nname=\"fixture\"\nversion=\"0.1.0\"\nedition=\"2021\"\n");
+    write(
+        &repo,
+        "src/lib.rs",
+        "pub fn calculate(a: i32, b: i32) -> i32 { a + b }\npub fn caller() -> i32 { calculate(1, 2) }\n",
+    );
+    write(
+        &repo,
+        "Cargo.toml",
+        "[package]\nname=\"fixture\"\nversion=\"0.1.0\"\nedition=\"2021\"\n",
+    );
     write(
         &repo,
         "catalog-info.yaml",
         "apiVersion: backstage.io/v1alpha1\nkind: Component\nmetadata:\n  name: checkout\nspec:\n  owner: group:default/team-payments\n",
     );
-    write(&repo, "package.json", "{\"name\":\"demo\",\"version\":\"1.0.0\",\"dependencies\":{\"react\":\"^18.2.0\"}}");
+    write(
+        &repo,
+        "package.json",
+        "{\"name\":\"demo\",\"version\":\"1.0.0\",\"dependencies\":{\"react\":\"^18.2.0\"}}",
+    );
     git(&repo, &["add", "-A"], None);
     git(&repo, &["commit", "-m", "c1"], Some(1_700_000_000));
-    write(&repo, "src/lib.rs", "pub fn calculate(a: i32, b: i32) -> i32 { a + b }\npub fn caller() -> i32 { calculate(1, 2) }\npub fn extra() {}\n");
+    write(
+        &repo,
+        "src/lib.rs",
+        "pub fn calculate(a: i32, b: i32) -> i32 { a + b }\npub fn caller() -> i32 { calculate(1, 2) }\npub fn extra() {}\n",
+    );
     git(&repo, &["add", "-A"], None);
     git(&repo, &["commit", "-m", "c2"], Some(1_700_001_000));
     repo
@@ -98,11 +119,32 @@ const TRACES: &str = "{\"resourceSpans\":[{\"resource\":{\"attributes\":[{\"key\
 fn offline_extension_commands_dispatch() {
     let repo = git_repo("extdispatch");
     assert_eq!(run(&repo, &["temporal"]), 0, "temporal");
-    assert_eq!(run(&repo, &["temporal", "--compact", "--top-k", "2"]), 0, "temporal compact");
-    assert_eq!(run(&repo, &["temporal", "--strict"]), 0, "temporal strict");
-    assert_eq!(run(&repo, &["lineage"]), 0, "lineage default (first parent)");
     assert_eq!(
-        run(&repo, &["lineage", "--from", "HEAD~1", "--to", "HEAD", "--threshold", "0.5", "--margin", "0.1"]),
+        run(&repo, &["temporal", "--compact", "--top-k", "2"]),
+        0,
+        "temporal compact"
+    );
+    assert_eq!(run(&repo, &["temporal", "--strict"]), 0, "temporal strict");
+    assert_eq!(
+        run(&repo, &["lineage"]),
+        0,
+        "lineage default (first parent)"
+    );
+    assert_eq!(
+        run(
+            &repo,
+            &[
+                "lineage",
+                "--from",
+                "HEAD~1",
+                "--to",
+                "HEAD",
+                "--threshold",
+                "0.5",
+                "--margin",
+                "0.1"
+            ]
+        ),
         0,
         "lineage explicit revisions"
     );
@@ -125,12 +167,26 @@ fn offline_extension_commands_dispatch() {
         "contract-dist offline dispatch"
     );
     assert_eq!(
-        run(&repo, &["contract-dist", &a_json, &b_json, "--compact", "--top-k", "3"]),
+        run(
+            &repo,
+            &[
+                "contract-dist",
+                &a_json,
+                &b_json,
+                "--compact",
+                "--top-k",
+                "3"
+            ]
+        ),
         0,
         "contract-dist compact"
     );
 
-    write(&repo, "src/a.test.ts", "import { describe, it, expect } from 'vitest';\nimport { calculate } from './lib';\ndescribe('a', () => { it('works', () => { expect(calculate(1,2)).toBe(3); }); });\n");
+    write(
+        &repo,
+        "src/a.test.ts",
+        "import { describe, it, expect } from 'vitest';\nimport { calculate } from './lib';\ndescribe('a', () => { it('works', () => { expect(calculate(1,2)).toBe(3); }); });\n",
+    );
     assert_eq!(
         run(&repo, &["test-select", "--changed", "src/lib.rs"]),
         0,
@@ -150,9 +206,20 @@ fn offline_extension_commands_dispatch() {
 #[test]
 fn extension_persist_writes_storage_rows() {
     let repo = git_repo("extpersist");
-    assert_eq!(run(&repo, &["--persist", "temporal"]), 0, "temporal persist");
-    assert!(repo.join(".autopsy/storage.db").is_file(), "storage created by persist");
-    assert_eq!(run(&repo, &["--persist", "cochange"]), 0, "cochange persist");
+    assert_eq!(
+        run(&repo, &["--persist", "temporal"]),
+        0,
+        "temporal persist"
+    );
+    assert!(
+        repo.join(".autopsy/storage.db").is_file(),
+        "storage created by persist"
+    );
+    assert_eq!(
+        run(&repo, &["--persist", "cochange"]),
+        0,
+        "cochange persist"
+    );
 }
 
 #[test]
@@ -161,7 +228,13 @@ fn suggestion_emit_on_success_and_failure() {
     let root_s = repo.to_string_lossy().replace('\\', "/");
 
     let ok_args: Vec<String> = [
-        "autopsy", "--offline", "--repo-root", &root_s, "--suggestion", "the fix", "version",
+        "autopsy",
+        "--offline",
+        "--repo-root",
+        &root_s,
+        "--suggestion",
+        "the fix",
+        "version",
     ]
     .iter()
     .map(|s| s.to_string())
@@ -169,8 +242,15 @@ fn suggestion_emit_on_success_and_failure() {
     assert_eq!(run_cli(&ok_args), 0, "version with suggestion");
 
     let fail_args: Vec<String> = [
-        "autopsy", "--offline", "--repo-root", &root_s, "--suggestion", "repair",
-        "impact", "--symbol", "nosuchsymbolxyz",
+        "autopsy",
+        "--offline",
+        "--repo-root",
+        &root_s,
+        "--suggestion",
+        "repair",
+        "impact",
+        "--symbol",
+        "nosuchsymbolxyz",
     ]
     .iter()
     .map(|s| s.to_string())
@@ -178,24 +258,38 @@ fn suggestion_emit_on_success_and_failure() {
     assert_eq!(run_cli(&fail_args), 3, "failing impact with suggestion");
 
     let store: serde_json::Value = serde_json::from_str(
-        &fs::read_to_string(repo.join(".autopsy/suggestions.json")).expect("suggestions store written"),
+        &fs::read_to_string(repo.join(".autopsy/suggestions.json"))
+            .expect("suggestions store written"),
     )
     .unwrap();
     let suggestions = store["suggestions"].as_object().unwrap();
     assert_eq!(suggestions.len(), 2, "both runs recorded: {store}");
-    let commands: Vec<&str> = suggestions.values().filter_map(|v| v["command"].as_str()).collect();
-    assert!(commands.contains(&"version") && commands.contains(&"impact"), "{commands:?}");
+    let commands: Vec<&str> = suggestions
+        .values()
+        .filter_map(|v| v["command"].as_str())
+        .collect();
+    assert!(
+        commands.contains(&"version") && commands.contains(&"impact"),
+        "{commands:?}"
+    );
 }
 
 #[test]
 fn snapshot_id_flows_baseline_impact_symbols_diff() {
     let repo = git_repo("snapflows");
-    assert_eq!(run(&repo, &["baseline", "--persist"]), 0, "baseline persist 1");
+    assert_eq!(
+        run(&repo, &["baseline", "--persist"]),
+        0,
+        "baseline persist 1"
+    );
     let snap1 = latest_snapshot_id(&repo);
     assert!(!snap1.is_empty());
 
     assert_eq!(
-        run(&repo, &["impact", "--symbol", "calculate", "--snapshot-id", &snap1]),
+        run(
+            &repo,
+            &["impact", "--symbol", "calculate", "--snapshot-id", &snap1]
+        ),
         0,
         "impact against stored snapshot"
     );
@@ -210,21 +304,43 @@ fn snapshot_id_flows_baseline_impact_symbols_diff() {
         "verify against baseline snapshot"
     );
 
-    write(&repo, "src/lib.rs", "pub fn calculate(a: i32, b: i32) -> i32 { a + b + 1 }\npub fn caller() -> i32 { calculate(1, 2) }\npub fn extra() {}\n");
-    assert_eq!(run(&repo, &["baseline", "--persist"]), 0, "baseline persist 2");
+    write(
+        &repo,
+        "src/lib.rs",
+        "pub fn calculate(a: i32, b: i32) -> i32 { a + b + 1 }\npub fn caller() -> i32 { calculate(1, 2) }\npub fn extra() {}\n",
+    );
+    assert_eq!(
+        run(&repo, &["baseline", "--persist"]),
+        0,
+        "baseline persist 2"
+    );
     let snap2 = latest_snapshot_id(&repo);
-    assert_ne!(snap1, snap2, "changed content must produce a new snapshot id");
+    assert_ne!(
+        snap1, snap2,
+        "changed content must produce a new snapshot id"
+    );
 
     assert_eq!(
         run(&repo, &["diff", "--before", &snap1, "--after", &snap2]),
         0,
         "diff between stored snapshots"
     );
-    assert_eq!(run(&repo, &["baseline", "--revision", "HEAD"]), 0, "baseline at revision");
+    assert_eq!(
+        run(&repo, &["baseline", "--revision", "HEAD"]),
+        0,
+        "baseline at revision"
+    );
     // Measured semantics: an unknown revision string is used as the snapshot
     // label while the worktree is analyzed (it does not resolve-or-fail).
     assert_eq!(
-        run(&repo, &["baseline", "--revision", "0000000000000000000000000000000000000000"]),
+        run(
+            &repo,
+            &[
+                "baseline",
+                "--revision",
+                "0000000000000000000000000000000000000000"
+            ]
+        ),
         0,
         "baseline with unknown revision label falls back to worktree analysis"
     );
@@ -236,21 +352,42 @@ fn impact_variant_flags_and_verify_invariants_file() {
     assert_eq!(run(&repo, &["baseline"]), 0);
     for tail in [
         vec!["impact", "--symbol", "calculate", "--direction", "backward"],
-        vec!["impact", "--symbol", "calculate", "--direction", "bidirectional"],
+        vec![
+            "impact",
+            "--symbol",
+            "calculate",
+            "--direction",
+            "bidirectional",
+        ],
         vec!["impact", "--symbol", "calculate", "--profile", "callers"],
         vec!["impact", "--symbol", "calculate", "--edge-kinds", "calls"],
-        vec!["impact", "--symbol", "calculate", "--budget", "5", "--max-depth", "1"],
+        vec![
+            "impact",
+            "--symbol",
+            "calculate",
+            "--budget",
+            "5",
+            "--max-depth",
+            "1",
+        ],
         vec!["impact", "--symbol", "calculate", "--symbol", "caller"],
         vec!["impact", "--symbol", "calculate", "--top-k", "3"],
     ] {
         assert_eq!(run(&repo, &tail), 0, "impact variant {tail:?}");
     }
-    assert_eq!(run(&repo, &["verify", "--strict"]), 0, "strict verify on clean fixture");
+    assert_eq!(
+        run(&repo, &["verify", "--strict"]),
+        0,
+        "strict verify on clean fixture"
+    );
 
     assert_eq!(run(&repo, &["init"]), 0, "init to generate invariants file");
     let inv = repo.join(".autopsy/invariants.yml");
     assert_eq!(
-        run(&repo, &["verify", "--invariants-file", &inv.to_string_lossy()]),
+        run(
+            &repo,
+            &["verify", "--invariants-file", &inv.to_string_lossy()]
+        ),
         0,
         "verify with explicit invariants file"
     );
@@ -263,8 +400,13 @@ fn emit_formats_json_and_sarif_for_baseline() {
     let root_s = repo.to_string_lossy().replace('\\', "/");
     for format in ["json", "sarif"] {
         let args: Vec<String> = vec![
-            "autopsy".into(), "--offline".into(), "--repo-root".into(), root_s.clone(),
-            "--format".into(), format.into(), "baseline".into(),
+            "autopsy".into(),
+            "--offline".into(),
+            "--repo-root".into(),
+            root_s.clone(),
+            "--format".into(),
+            format.into(),
+            "baseline".into(),
         ];
         assert_eq!(run_cli(&args), 0, "baseline format {format}");
     }
