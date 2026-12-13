@@ -275,6 +275,119 @@ fn execute_verification(cli: &Cli, changed_files: &[PathBuf]) {
     let _ = out.flush();
 }
 
+/// Handles one watch-mode key press. Returns `true` when the loop should
+/// quit (`q` / Esc / Ctrl-C). Extracted from the loop so the key contract
+/// is testable without a TTY (the loop itself only polls crossterm).
+fn handle_watch_key(
+    key: &event::KeyEvent,
+    cli: &Cli,
+    repo_root: &Path,
+    pending_changes: &mut BTreeSet<PathBuf>,
+) -> Result<bool, CliError> {
+    let mut out = stdout();
+    match key.code {
+        KeyCode::Char('q') | KeyCode::Esc => Ok(true),
+        KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => Ok(true),
+        KeyCode::Char('c') => {
+            let _ = execute!(out, Clear(ClearType::All), cursor::MoveTo(0, 0));
+            print_banner(repo_root);
+            Ok(false)
+        }
+        KeyCode::Char('v') => {
+            pending_changes.clear();
+            execute_verification(cli, &[]);
+            Ok(false)
+        }
+        KeyCode::Char('b') => {
+            let _ = execute!(
+                out,
+                SetForegroundColor(Color::Yellow),
+                Print(format!(
+                    "[{}] 📸 Capturing fresh baseline...\n\r",
+                    current_time_str()
+                )),
+                ResetColor
+            );
+            let _ = out.flush();
+            let config = load_or_default_config(&cli.repo_root)?;
+            let artifacts = build_snapshot_and_graph(&cli.repo_root, &config, None, None)?;
+            let _ = execute!(
+                out,
+                SetForegroundColor(Color::Green),
+                Print(format!(
+                    "  [OK] Baseline captured: {}\n\r\n\r",
+                    artifacts.snapshot.snapshot_id
+                )),
+                ResetColor
+            );
+            let _ = out.flush();
+            Ok(false)
+        }
+        _ => Ok(false),
+    }
+}
+
+/// Drains pending filesystem notifications into the change set, dropping
+/// ignored paths and stamping the debounce clock on each accepted event.
+fn drain_notify_events(
+    rx: &mpsc::Receiver<NotifyEvent>,
+    pending_changes: &mut BTreeSet<PathBuf>,
+    last_change_time: &mut Instant,
+) {
+    while let Ok(notify_event) = rx.try_recv() {
+        for path in notify_event.paths {
+            if !should_ignore_path(&path) {
+                pending_changes.insert(path);
+                *last_change_time = Instant::now();
+            }
+        }
+    }
+}
+
+/// Runs verification once the debounce window has elapsed with pending
+/// changes, handing the accumulated set over (and clearing it).
+fn flush_pending_if_due(
+    cli: &Cli,
+    pending_changes: &mut BTreeSet<PathBuf>,
+    last_change_time: Instant,
+    debounce_dur: Duration,
+) {
+    if !pending_changes.is_empty() && last_change_time.elapsed() >= debounce_dur {
+        let changed_files: Vec<PathBuf> = std::mem::take(pending_changes).into_iter().collect();
+        execute_verification(cli, &changed_files);
+    }
+}
+
+/// The watch loop proper, parameterised over its key source so tests can
+/// script keys instead of needing a TTY. Production passes a crossterm
+/// poll/read closure (40ms poll, as before).
+fn run_watch_loop(
+    cli: &Cli,
+    repo_root: &Path,
+    rx: &mpsc::Receiver<NotifyEvent>,
+    debounce_dur: Duration,
+    next_key: &mut dyn FnMut() -> Option<event::KeyEvent>,
+) -> Result<(), CliError> {
+    let mut pending_changes: BTreeSet<PathBuf> = BTreeSet::new();
+    let mut last_change_time = Instant::now();
+
+    loop {
+        // 1. Check for keyboard input (non-blocking in production).
+        if let Some(key) = next_key() {
+            if handle_watch_key(&key, cli, repo_root, &mut pending_changes)? {
+                break;
+            }
+        }
+
+        // 2. Drain filesystem event notifications.
+        drain_notify_events(rx, &mut pending_changes, &mut last_change_time);
+
+        // 3. Debounced verification of accumulated changes.
+        flush_pending_if_due(cli, &mut pending_changes, last_change_time, debounce_dur);
+    }
+    Ok(())
+}
+
 /// Runs the real-time file watcher loop.
 pub fn run_watch(cli: &Cli, debounce_ms: u64) -> Result<i32, CliError> {
     let repo_root = cli
@@ -307,71 +420,14 @@ pub fn run_watch(cli: &Cli, debounce_ms: u64) -> Result<i32, CliError> {
     execute_verification(cli, &[]);
 
     let debounce_dur = Duration::from_millis(debounce_ms.max(50));
-    let mut pending_changes: BTreeSet<PathBuf> = BTreeSet::new();
-    let mut last_change_time = Instant::now();
-
-    loop {
-        // 1. Check for keyboard input (non-blocking)
-        if event::poll(Duration::from_millis(40)).unwrap_or(false) {
-            if let Ok(TermEvent::Key(key)) = event::read() {
-                match key.code {
-                    KeyCode::Char('q') | KeyCode::Esc => break,
-                    KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => break,
-                    KeyCode::Char('c') => {
-                        let _ = execute!(out, Clear(ClearType::All), cursor::MoveTo(0, 0));
-                        print_banner(&repo_root);
-                    }
-                    KeyCode::Char('v') => {
-                        pending_changes.clear();
-                        execute_verification(cli, &[]);
-                    }
-                    KeyCode::Char('b') => {
-                        let _ = execute!(
-                            out,
-                            SetForegroundColor(Color::Yellow),
-                            Print(format!(
-                                "[{}] 📸 Capturing fresh baseline...\n\r",
-                                current_time_str()
-                            )),
-                            ResetColor
-                        );
-                        let _ = out.flush();
-                        let config = load_or_default_config(&cli.repo_root)?;
-                        let artifacts =
-                            build_snapshot_and_graph(&cli.repo_root, &config, None, None)?;
-                        let _ = execute!(
-                            out,
-                            SetForegroundColor(Color::Green),
-                            Print(format!(
-                                "  [OK] Baseline captured: {}\n\r\n\r",
-                                artifacts.snapshot.snapshot_id
-                            )),
-                            ResetColor
-                        );
-                        let _ = out.flush();
-                    }
-                    _ => {}
-                }
-            }
-        }
-
-        // 2. Drain filesystem event notifications
-        while let Ok(notify_event) = rx.try_recv() {
-            for path in notify_event.paths {
-                if !should_ignore_path(&path) {
-                    pending_changes.insert(path);
-                    last_change_time = Instant::now();
-                }
-            }
-        }
-
-        // 3. If debounce window has passed and we have pending changes, trigger verification
-        if !pending_changes.is_empty() && last_change_time.elapsed() >= debounce_dur {
-            let changed_files: Vec<PathBuf> = pending_changes.into_iter().collect();
-            pending_changes = BTreeSet::new();
-            execute_verification(cli, &changed_files);
-        }
-    }
+    let mut next_key = || match event::poll(Duration::from_millis(40)) {
+        Ok(true) => match event::read() {
+            Ok(TermEvent::Key(key)) => Some(key),
+            _ => None,
+        },
+        _ => None,
+    };
+    run_watch_loop(cli, &repo_root, &rx, debounce_dur, &mut next_key)?;
 
     // Cleanup terminal
     let _ = execute!(out, cursor::Show, ResetColor);
@@ -379,4 +435,273 @@ pub fn run_watch(cli: &Cli, debounce_ms: u64) -> Result<i32, CliError> {
     println!("\nWatch mode stopped.");
 
     Ok(EXIT_PASS)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+    use std::collections::VecDeque;
+    use std::fs;
+
+    fn temp_repo(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "autopsy-cli-watch-unit-{}-{name}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::write(
+            root.join("src/lib.rs"),
+            "pub fn calculate(a: i32, b: i32) -> i32 { a + b }\npub fn caller() -> i32 { calculate(1, 2) }\n",
+        )
+        .unwrap();
+        fs::write(
+            root.join("Cargo.toml"),
+            "[package]\nname = \"fixture\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        )
+        .unwrap();
+        root
+    }
+
+    fn cli_for(root: &Path) -> Cli {
+        Cli::try_parse_from([
+            "autopsy",
+            "--repo-root",
+            &root.to_string_lossy().replace('\\', "/"),
+            "watch",
+        ])
+        .expect("cli parses")
+    }
+
+    fn key(code: KeyCode) -> event::KeyEvent {
+        event::KeyEvent::new(code, KeyModifiers::NONE)
+    }
+
+    #[test]
+    fn should_ignore_path_matrix() {
+        for ignored in [
+            ".git/config.ts",
+            "node_modules/pkg/index.ts",
+            "target/debug/build.rs",
+            ".autopsy/storage.db.rs",
+            ".cache/data.ts",
+            ".idea/workspace.rs",
+            ".vscode/settings.rs",
+            "src/draft.tmp",
+            "src/backup.rs~",
+            "README",
+            "image.png",
+            "src/noext",
+        ] {
+            assert!(
+                should_ignore_path(Path::new(ignored)),
+                "{ignored} must be ignored"
+            );
+        }
+        for kept in [
+            "src/lib.rs",
+            "src/app.ts",
+            "docs/guide.md",
+            "data.json",
+            "conf.toml",
+            "a/b/c.jsx",
+        ] {
+            assert!(!should_ignore_path(Path::new(kept)), "{kept} must be kept");
+        }
+    }
+
+    #[test]
+    fn current_time_str_is_hh_mm_ss() {
+        let s = current_time_str();
+        assert_eq!(s.len(), 8, "{s}");
+        assert_eq!(&s[2..3], ":");
+        assert_eq!(&s[5..6], ":");
+        assert!(
+            s.chars().filter(|c| *c != ':').all(|c| c.is_ascii_digit()),
+            "{s}"
+        );
+    }
+
+    #[test]
+    fn execute_verification_clean_config_error_and_fail_paths() {
+        let root = temp_repo("verify-clean");
+        let cli = cli_for(&root);
+        print_banner(&root);
+        execute_verification(&cli, &[]);
+        execute_verification(&cli, &[root.join("src/lib.rs")]);
+        execute_verification(&cli, &[root.join("src/lib.rs"), root.join("src/other.rs")]);
+
+        // Broken autopsy.toml: config-error branch, no panic.
+        fs::write(root.join("autopsy.toml"), "not [valid toml").unwrap();
+        execute_verification(&cli, &[]);
+        let _ = fs::remove_dir_all(&root);
+
+        // FAIL branch: forbidden-dependency invariant over a graph with edges.
+        let root = temp_repo("verify-fail");
+        fs::create_dir_all(root.join(".autopsy")).unwrap();
+        fs::write(
+            root.join(".autopsy/invariants.yml"),
+            "version: \"0.0.1\"\ninvariants:\n  - id: \"no-any-dep\"\n    kind: \"forbidden_dependency\"\n    description: \"none\"\n    severity: \"error\"\n    scope:\n      source: \"*\"\n      target: \"*\"\n",
+        )
+        .unwrap();
+        let cli = cli_for(&root);
+        execute_verification(&cli, &[]);
+
+        // Invalid invariants file: falls back to the empty default set.
+        fs::write(
+            root.join(".autopsy/invariants.yml"),
+            "invariants: [unclosed\n",
+        )
+        .unwrap();
+        execute_verification(&cli, &[]);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn execute_verification_coverage_words_partial_and_unknown() {
+        // Partial: oversize-skipped file under a tiny cap.
+        let root = temp_repo("verify-partial");
+        fs::write(
+            root.join("autopsy.toml"),
+            "config_version = \"0.0.1\"\n\n[repository]\nroots = [\".\"]\nexclude = []\n\n[analysis]\ndefault_profile = \"pr\"\nmax_traversal_nodes = 1000\nmax_file_bytes = 10\n\n[cache]\ndirectory = \".autopsy/cache\"\n",
+        )
+        .unwrap();
+        let cli = cli_for(&root);
+        execute_verification(&cli, &[]);
+
+        // Unknown: eval() in TypeScript.
+        let root2 = temp_repo("verify-unknown");
+        fs::write(
+            root2.join("src/dyn.ts"),
+            "export function f(x: string): unknown { return eval(x); }\n",
+        )
+        .unwrap();
+        let cli2 = cli_for(&root2);
+        execute_verification(&cli2, &[]);
+
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&root2);
+    }
+
+    #[test]
+    fn handle_watch_key_matrix() {
+        let root = temp_repo("keys");
+        let cli = cli_for(&root);
+        let mut pending: BTreeSet<PathBuf> = BTreeSet::new();
+
+        assert!(handle_watch_key(&key(KeyCode::Char('q')), &cli, &root, &mut pending).unwrap());
+        assert!(handle_watch_key(&key(KeyCode::Esc), &cli, &root, &mut pending).unwrap());
+        let ctrl_c = event::KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+        assert!(handle_watch_key(&ctrl_c, &cli, &root, &mut pending).unwrap());
+
+        assert!(!handle_watch_key(&key(KeyCode::Char('c')), &cli, &root, &mut pending).unwrap());
+        assert!(!handle_watch_key(&key(KeyCode::Char('x')), &cli, &root, &mut pending).unwrap());
+
+        pending.insert(root.join("src/lib.rs"));
+        assert!(!handle_watch_key(&key(KeyCode::Char('v')), &cli, &root, &mut pending).unwrap());
+        assert!(pending.is_empty(), "'v' clears pending changes");
+
+        assert!(!handle_watch_key(&key(KeyCode::Char('b')), &cli, &root, &mut pending).unwrap());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    fn notify_event(paths: Vec<PathBuf>) -> NotifyEvent {
+        NotifyEvent {
+            kind: notify::EventKind::Any,
+            paths,
+            attrs: Default::default(),
+        }
+    }
+
+    #[test]
+    fn drain_and_flush_debounce_contract() {
+        let root = temp_repo("drain");
+        let cli = cli_for(&root);
+        let (tx, rx) = mpsc::channel();
+        tx.send(notify_event(vec![
+            root.join(".git/config.ts"),
+            root.join("src/lib.rs"),
+        ]))
+        .unwrap();
+        tx.send(notify_event(vec![
+            root.join("src/other.rs"),
+            root.join("node_modules/x.ts"),
+        ]))
+        .unwrap();
+
+        let mut pending = BTreeSet::new();
+        let mut last = Instant::now() - Duration::from_secs(60);
+        drain_notify_events(&rx, &mut pending, &mut last);
+        assert_eq!(pending.len(), 2, "ignored paths dropped: {pending:?}");
+        assert!(
+            last > Instant::now() - Duration::from_secs(5),
+            "debounce clock restamped"
+        );
+
+        // Not due: pending survives.
+        flush_pending_if_due(&cli, &mut pending, Instant::now(), Duration::from_secs(60));
+        assert_eq!(pending.len(), 2);
+
+        // Due: flushed (verification runs) and cleared.
+        flush_pending_if_due(
+            &cli,
+            &mut pending,
+            Instant::now() - Duration::from_secs(5),
+            Duration::from_millis(50),
+        );
+        assert!(pending.is_empty());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn run_watch_loop_scripted_keys_and_preloaded_events() {
+        let root = temp_repo("loop");
+        let cli = cli_for(&root);
+        let (tx, rx) = mpsc::channel();
+        tx.send(notify_event(vec![root.join("src/lib.rs")]))
+            .unwrap();
+
+        let mut script: VecDeque<Option<event::KeyEvent>> = VecDeque::from([
+            Some(key(KeyCode::Char('v'))),
+            None, // dwell: lets the preloaded change flush after debounce
+            Some(key(KeyCode::Char('x'))),
+            Some(key(KeyCode::Char('q'))),
+        ]);
+        let mut calls = 0usize;
+        let mut next_key = || {
+            calls += 1;
+            if calls == 2 {
+                std::thread::sleep(Duration::from_millis(80));
+            }
+            script.pop_front().unwrap_or(None)
+        };
+        run_watch_loop(&cli, &root, &rx, Duration::from_millis(50), &mut next_key)
+            .expect("scripted loop exits on q");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn run_watch_missing_root_and_dispatch_error() {
+        let missing =
+            std::env::temp_dir().join(format!("autopsy-cli-watch-missing-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&missing);
+        let cli = cli_for(&missing);
+        assert!(
+            run_watch(&cli, 200).is_err(),
+            "watching a missing root must error"
+        );
+
+        let code = crate::run_cli(&[
+            "autopsy".to_string(),
+            "--offline".to_string(),
+            "--repo-root".to_string(),
+            missing.to_string_lossy().replace('\\', "/"),
+            "watch".to_string(),
+        ]);
+        assert_eq!(
+            code, 3,
+            "watch dispatch on a missing root is an analysis error"
+        );
+    }
 }
