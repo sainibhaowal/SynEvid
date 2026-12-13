@@ -813,24 +813,42 @@ pub fn run_tui(cli: &Cli) -> Result<i32, CliError> {
         .draw(|f| ui(f, &mut app))
         .map_err(|e| CliError::Analysis(e.to_string()))?;
 
+    // 50ms input polling remains responsive; daemon synchronization is
+    // cursor-based and cheap, so replay is visible without rebuilding a
+    // second repository graph in the TUI.
+    let mut next_event = || {
+        if event::poll(Duration::from_millis(50)).map_err(|e| CliError::Analysis(e.to_string()))? {
+            Ok(Some(
+                event::read().map_err(|e| CliError::Analysis(e.to_string()))?,
+            ))
+        } else {
+            Ok(None)
+        }
+    };
+    run_tui_loop(&mut terminal, &mut app, &mut next_event)
+}
+
+/// The TUI event loop, parameterised over backend and event source so it
+/// is testable headlessly (TestBackend + scripted events). Production
+/// passes the crossterm terminal and a 50ms poll/read closure.
+fn run_tui_loop<B: ratatui::backend::Backend>(
+    terminal: &mut Terminal<B>,
+    app: &mut TuiApp,
+    next_event: &mut dyn FnMut() -> Result<Option<Event>, CliError>,
+) -> Result<i32, CliError> {
     loop {
         terminal
-            .draw(|f| ui(f, &mut app))
+            .draw(|f| ui(f, app))
             .map_err(|e| CliError::Analysis(e.to_string()))?;
 
-        // 50ms input polling remains responsive; daemon synchronization is
-        // cursor-based and cheap, so replay is visible without rebuilding a
-        // second repository graph in the TUI.
-        if event::poll(Duration::from_millis(50)).map_err(|e| CliError::Analysis(e.to_string()))? {
-            match event::read().map_err(|e| CliError::Analysis(e.to_string()))? {
-                Event::Key(key) => {
-                    if key.kind == KeyEventKind::Press {
-                        app.on_key(key.code);
-                    }
+        match next_event()? {
+            Some(Event::Key(key)) => {
+                if key.kind == KeyEventKind::Press {
+                    app.on_key(key.code);
                 }
-                Event::Mouse(mouse) => app.on_mouse(mouse),
-                _ => {}
             }
+            Some(Event::Mouse(mouse)) => app.on_mouse(mouse),
+            _ => {}
         }
 
         if !app.sync_from_daemon() {
@@ -2914,6 +2932,388 @@ mod tests {
             "load_fast must not invent findings"
         );
         assert_eq!(app.runs.len(), 1, "runs reload from disk");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    // -- Round-2 coverage gaps (2026-12-13) --------------------------------
+
+    #[test]
+    fn search_esc_cancel_other_keys_ignored_and_backspace() {
+        let mut app = make_test_app();
+        app.on_key(KeyCode::Char('/'));
+        for c in "abc".chars() {
+            app.on_key(KeyCode::Char(c));
+        }
+        app.on_key(KeyCode::Backspace);
+        assert_eq!(app.input_buffer, "ab");
+        // Non-character keys are ignored while searching (buffer intact).
+        app.on_key(KeyCode::Down);
+        app.on_key(KeyCode::Tab);
+        app.on_key(KeyCode::F(1));
+        assert_eq!(app.input_buffer, "ab");
+        assert!(app.search_active);
+        // Esc cancels without touching the seed.
+        let seed_before = app.impact_seed.clone();
+        app.on_key(KeyCode::Esc);
+        assert!(!app.search_active);
+        assert!(app.input_buffer.is_empty());
+        assert_eq!(app.impact_seed, seed_before);
+    }
+
+    #[test]
+    fn refresh_key_and_analytics_unavailable_without_daemon() {
+        // Point the daemon client at a closed port for determinism: bind a
+        // listener, take its port, drop it, then run against the dead port.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let dead_port = listener.local_addr().unwrap().port().to_string();
+        drop(listener);
+        // SAFETY: inline tests in this binary do not read SYNEVID_DAEMON_PORT
+        // concurrently in a way that changes outcomes (sync-failure is the
+        // expected state everywhere here); restored immediately below.
+        unsafe { std::env::set_var("SYNEVID_DAEMON_PORT", &dead_port) };
+
+        let mut app = make_test_app();
+        app.on_key(KeyCode::Char('r'));
+        assert!(
+            !app.daemon_connected,
+            "'r' sync failure leaves offline state"
+        );
+
+        app.on_key(KeyCode::Char('a'));
+        assert_eq!(app.analytics_report_status, "UNAVAILABLE");
+        assert_eq!(app.freshness, "daemon analytics report unavailable");
+
+        unsafe { std::env::remove_var("SYNEVID_DAEMON_PORT") };
+    }
+
+    #[test]
+    fn column_keys_and_enter_noop_on_other_tabs() {
+        let mut app = make_test_app();
+        // Right/l on Blast moves to column 1 and resets selection.
+        app.selected_tab = 2;
+        app.blast_selected = 1;
+        app.on_key(KeyCode::Right);
+        assert_eq!(app.blast_column, 1);
+        assert_eq!(app.blast_selected, 0);
+        app.on_key(KeyCode::Char('h'));
+        assert_eq!(app.blast_column, 0);
+        app.on_key(KeyCode::Char('l'));
+        assert_eq!(app.blast_column, 1);
+        // Left/Right elsewhere are no-ops.
+        app.selected_tab = 0;
+        app.on_key(KeyCode::Right);
+        app.on_key(KeyCode::Left);
+        assert_eq!(app.selected_tab, 0);
+        assert_eq!(app.blast_column, 1, "column untouched off-tab-2");
+        // Enter outside Analytics is a no-op (freshness untouched).
+        let before = app.freshness.clone();
+        app.on_key(KeyCode::Enter);
+        assert_eq!(app.freshness, before);
+        app.selected_tab = 1;
+        app.on_key(KeyCode::Enter);
+        assert_eq!(app.freshness, before);
+    }
+
+    #[test]
+    fn blast_column_mouse_clicks_and_bounds() {
+        let mut app = make_test_app();
+        app.selected_tab = 2;
+        let click = |app: &mut TuiApp, column: u16, row: u16| {
+            app.on_mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column,
+                row,
+                modifiers: KeyModifiers::NONE,
+            });
+        };
+        // Likely column (col < 60), second row.
+        click(&mut app, 10, 11);
+        assert_eq!(app.blast_column, 0);
+        assert_eq!(app.blast_selected, 1);
+        // Possibly column (col >= 60).
+        click(&mut app, 70, 10);
+        assert_eq!(app.blast_column, 1);
+        assert_eq!(app.blast_selected, 0);
+        // Beyond either list: selection unchanged.
+        click(&mut app, 10, 99);
+        assert_eq!(app.blast_selected, 0);
+        click(&mut app, 70, 99);
+        assert_eq!(app.blast_selected, 0);
+    }
+
+    #[test]
+    fn analytics_mouse_all_subtabs_and_bounds() {
+        let mut app = make_test_app();
+        app.selected_tab = 5;
+        app.analytics_report_data = Some(analytics_fixture());
+        let click = |app: &mut TuiApp, column: u16, row: u16| {
+            app.on_mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column,
+                row,
+                modifiers: KeyModifiers::NONE,
+            });
+        };
+        for (subtab, col) in [(1usize, 20u16), (2, 35), (3, 50)] {
+            click(&mut app, col, 6);
+            assert_eq!(app.analytics_tab_selected, subtab);
+            assert_eq!(
+                app.analytics_findings_selected, 0,
+                "subtab switch resets selection"
+            );
+            // First finding row selects index 0 in every sub-tab list.
+            click(&mut app, 15, 10);
+            assert_eq!(app.analytics_findings_selected, 0);
+            // Beyond the single-item lists: unchanged.
+            click(&mut app, 15, 25);
+            assert_eq!(app.analytics_findings_selected, 0);
+        }
+        // Out-of-range sub-tab index: findings clicks are inert.
+        app.analytics_tab_selected = 99;
+        click(&mut app, 15, 10);
+        assert_eq!(app.analytics_findings_selected, 0);
+    }
+
+    #[test]
+    fn scroll_empty_lists_and_column_zero_wrap() {
+        let root =
+            std::env::temp_dir().join(format!("synevid-tui-scroll-empty-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let mut app = TuiApp::new(root.clone());
+        for tab in [1usize, 2, 3] {
+            app.selected_tab = tab;
+            app.on_key(KeyCode::Down);
+            app.on_key(KeyCode::Up);
+            app.on_key(KeyCode::Char('j'));
+            app.on_key(KeyCode::Char('k'));
+        }
+        assert_eq!(app.findings_selected, 0);
+        assert_eq!(app.blast_selected, 0);
+        assert_eq!(app.runs_selected, 0);
+
+        // Column 0 wrap on Blast (make_test_app likely has 2 entries).
+        let mut app = make_test_app();
+        app.selected_tab = 2;
+        app.blast_column = 0;
+        app.on_key(KeyCode::Up);
+        assert_eq!(app.blast_selected, 1, "up wraps to last likely row");
+        app.on_key(KeyCode::Down);
+        assert_eq!(app.blast_selected, 0);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn render_search_footer_invalid_tab_and_connected_overview() {
+        // Search footer shows the live buffer.
+        let mut app = make_test_app();
+        app.search_active = true;
+        app.input_buffer = "myseed".to_string();
+        let text = draw_text(&mut app);
+        assert!(text.contains("SEARCH SEED"), "search footer: {text}");
+        assert!(text.contains("myseed"), "buffer echoed: {text}");
+
+        // Out-of-range tab falls back to the help renderer.
+        let mut app = make_test_app();
+        app.selected_tab = 99;
+        let text = draw_text(&mut app);
+        assert!(text.contains("Navigation"), "help fallback: {text}");
+
+        // Connected overview shows daemon sync line.
+        let mut app = make_test_app();
+        app.selected_tab = 0;
+        app.daemon_connected = true;
+        app.freshness = "replay complete".to_string();
+        app.last_event_seq = 42;
+        let text = draw_text(&mut app);
+        assert!(text.contains("daemon / replay complete / seq 42"), "{text}");
+    }
+
+    #[test]
+    fn render_verify_unknown_badge_and_fail_detail() {
+        let mut app = make_test_app();
+        app.findings[0].status = "UNKNOWN".to_string();
+        app.selected_tab = 1;
+        app.findings_selected = 1; // FAIL item selected: red status in detail
+        let text = draw_text(&mut app);
+        assert!(text.contains("[? UNKNOWN]"), "unknown badge: {text}");
+        assert!(text.contains("FAIL"), "fail detail: {text}");
+    }
+
+    #[test]
+    fn render_blast_column_one_truncated_and_no_selection() {
+        let mut app = make_test_app();
+        app.selected_tab = 2;
+        app.blast_column = 1;
+        app.impact_truncated = true;
+        app.impact_digest = "abcdef0123456789".to_string();
+        app.impact_verdict = "FAIL".to_string();
+        // Taller backend so the provenance inspector's later lines are visible.
+        let text = {
+            let backend = ratatui::backend::TestBackend::new(120, 60);
+            let mut terminal = ratatui::Terminal::new(backend).unwrap();
+            terminal.draw(|f| ui(f, &mut app)).unwrap();
+            terminal
+                .backend()
+                .buffer()
+                .content
+                .iter()
+                .map(|c| c.symbol())
+                .collect::<String>()
+                .replace('\0', " ")
+        };
+        // The provenance pane is Length(5): only its first three evidence
+        // lines are ever visible (later detail lines are constructed but
+        // clipped by the layout) — assert on the visible prefix.
+        assert!(
+            text.contains("FAIL within analyzed scope"),
+            "possibly detail: {text}"
+        );
+        assert!(text.contains("truncated=true"), "{text}");
+
+        // Column 1 with nothing possibly-affected selected.
+        let root =
+            std::env::temp_dir().join(format!("synevid-tui-blast-empty-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let mut app = TuiApp::new(root.clone());
+        app.selected_tab = 2;
+        app.blast_column = 1;
+        let text = draw_text(&mut app);
+        // The "No inferred symbol selected" detail line is constructed but
+        // clipped by the Length(5) pane; assert on the visible evidence.
+        assert!(text.contains("Possibly Affected"), "{text}");
+        assert!(text.contains("truncated=false"), "{text}");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn render_trajectory_fail_run_detail() {
+        let mut app = make_test_app();
+        assert!(!app.runs.is_empty());
+        app.runs[0].exit_code = 2;
+        app.selected_tab = 3;
+        let text = draw_text(&mut app);
+        assert!(text.contains("[FAIL 2]"), "{text}");
+    }
+
+    #[test]
+    fn render_analytics_rich_states_and_missing_lists() {
+        let rich = serde_json::json!({
+            "static_unreferenced": {
+                "status": "ok",
+                "verified_candidates": [
+                    {"qualified_name": "pkg::f1", "stable_id": "id-f1", "file_path": "src/f1.ts", "line": 5, "finding_state": "fail",
+                     "evidence": {"evidence_basis": "static", "coverage_state": "partial", "analysis_method": "graph", "reason": "unused",
+                                  "residual_unknowns": ["r-one", "r-two"],
+                                  "false_positive_controls": [{"category": "test", "description": "covered"}]}},
+                    {"qualified_name": "pkg::f2", "stable_id": "id-f2", "file_path": "src/f2.ts", "line": 6, "finding_state": "warn"},
+                    {"qualified_name": "pkg::f3", "stable_id": "id-f3", "file_path": "src/f3.ts", "line": 7, "finding_state": "mystery"}
+                ]
+            }
+        });
+        let mut app = make_test_app();
+        app.selected_tab = 5;
+        app.analytics_report_data = Some(rich);
+        app.analytics_tab_selected = 0;
+        app.analytics_findings_selected = 0;
+        let text = draw_text(&mut app);
+        assert!(
+            text.contains("[FAIL]") || text.contains("FAIL"),
+            "fail state row: {text}"
+        );
+        assert!(
+            text.contains("RESIDUAL UNKNOWNS"),
+            "residuals in detail: {text}"
+        );
+        assert!(text.contains("r-one"), "{text}");
+        assert!(
+            text.contains("FALSE-POSITIVE CONTROLS"),
+            "controls in detail: {text}"
+        );
+
+        // Selected index past the end: invalid-index detail line.
+        app.analytics_findings_selected = 99;
+        let text = draw_text(&mut app);
+        assert!(text.contains("Invalid finding index"), "{text}");
+
+        // Missing candidate arrays render their empty placeholders.
+        app.analytics_report_data = Some(serde_json::json!({"static_unreferenced": {}}));
+        app.analytics_findings_selected = 0;
+        app.analytics_tab_selected = 0;
+        let text = draw_text(&mut app);
+        assert!(text.contains("No verified candidates"), "{text}");
+        app.analytics_tab_selected = 1;
+        let text = draw_text(&mut app);
+        assert!(text.contains("No unknown candidates"), "{text}");
+    }
+
+    #[test]
+    fn load_runs_skips_invalid_and_reads_guidance_defaults() {
+        let root = std::env::temp_dir().join(format!("synevid-tui-runs2-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let runs_dir = root.join(".autopsy/runs");
+        fs::create_dir_all(&runs_dir).unwrap();
+        fs::write(runs_dir.join("bad.json"), "not json{{").unwrap();
+        fs::write(
+            runs_dir.join("run-ok.json"),
+            "{\"session_id\":\"s-ok\",\"exit_code\":3,\"report_digest\":\"abc\",\"next_agent_guidance\":\"do the thing\"}",
+        )
+        .unwrap();
+
+        let app = TuiApp::new(root.clone());
+        assert_eq!(app.runs.len(), 1, "invalid run file skipped");
+        assert_eq!(app.runs[0].guidance, "do the thing");
+        assert_eq!(
+            app.runs[0].step_count, 1,
+            "missing steps array defaults to 1"
+        );
+        assert_eq!(app.runs[0].digest, "abc");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn run_tui_loop_scripted_events_quits_on_q_press() {
+        use crossterm::event::{KeyEvent, KeyEventKind as KEK};
+        use std::collections::VecDeque;
+        let backend = ratatui::backend::TestBackend::new(80, 24);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        let root = std::env::temp_dir().join(format!("synevid-tui-loop-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let mut app = TuiApp::new(root.clone());
+
+        let press = |code: KeyCode| {
+            Some(Event::Key(KeyEvent {
+                code,
+                modifiers: KeyModifiers::NONE,
+                kind: KEK::Press,
+                state: crossterm::event::KeyEventState::NONE,
+            }))
+        };
+        let mut script: VecDeque<Option<Event>> = VecDeque::from([
+            // Key release of q must NOT quit (only Press counts).
+            Some(Event::Key(KeyEvent {
+                code: KeyCode::Char('q'),
+                modifiers: KeyModifiers::NONE,
+                kind: KEK::Release,
+                state: crossterm::event::KeyEventState::NONE,
+            })),
+            Some(Event::Mouse(MouseEvent {
+                kind: MouseEventKind::ScrollDown,
+                column: 1,
+                row: 1,
+                modifiers: KeyModifiers::NONE,
+            })),
+            Some(Event::Resize(80, 24)),
+            press(KeyCode::Tab),
+            press(KeyCode::Char('q')),
+        ]);
+        let mut next_event = || Ok(script.pop_front().unwrap_or(None));
+        let code = run_tui_loop(&mut terminal, &mut app, &mut next_event).expect("loop runs");
+        assert_eq!(code, EXIT_PASS);
+        assert!(app.should_quit);
+        assert_eq!(app.selected_tab, 1, "Tab press handled before quit");
         let _ = fs::remove_dir_all(&root);
     }
 }

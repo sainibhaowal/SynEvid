@@ -59,21 +59,42 @@ fn start_fake_daemon(canonical_path: &str) -> u16 {
             let request = String::from_utf8_lossy(&buf).into_owned();
             let route = request.lines().next().unwrap_or("").to_string();
             let mode = MODE.load(Ordering::SeqCst);
-            let response = if route.contains("/api/impact") && mode == 2 {
+            let ok = |body: String| format!("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{body}");
+            let response = if route.contains("/api/v1/analytics/report") && mode == 7 {
+                "HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\n\r\n{\"error\":\"boom\"}".to_string()
+            } else if route.contains("/api/v1/analytics/report") {
+                ok(
+                    "{\"report_id\":\"rep-xyz\",\"static_unreferenced\":{\"status\":\"ok\"}}"
+                        .to_string(),
+                )
+            } else if route.contains("/api/impact") && (mode == 2 || mode == 9) {
                 "HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\n\r\n{\"error\":\"boom\"}".to_string()
             } else if route.contains("/api/v1/status") && mode == 1 {
                 "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{}".to_string()
             } else if route.contains("/api/v1/status") {
-                format!(
-                    "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{{\"active_repo_id\":\"r1\",\"canonical_path\":{},\"snapshot_id\":\"snap1\",\"coverage_state\":\"verified\",\"symbol_count\":42,\"edge_count\":88,\"last_event_seq\":9,\"freshness\":\"live\"}}",
+                let freshness = match mode {
+                    3 => ",\"freshness\":\"custom-fresh\"",
+                    4 | 9 => "",
+                    _ => ",\"freshness\":\"live\"",
+                };
+                ok(format!(
+                    "{{\"active_repo_id\":\"r1\",\"canonical_path\":{},\"snapshot_id\":\"snap1\",\"coverage_state\":\"verified\",\"symbol_count\":42,\"edge_count\":88,\"last_event_seq\":9{freshness}}}",
                     serde_json::json!(canonical)
-                )
+                ))
             } else if route.contains("/api/v1/live/poll") {
-                "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"events\":[{\"seq_id\":10},{\"seq_id\":12}]}".to_string()
+                match mode {
+                    3 => ok("{\"events\":[{\"other\":1}]}".to_string()),
+                    4 | 9 => ok("{}".to_string()),
+                    _ => ok("{\"events\":[{\"seq_id\":10},{\"seq_id\":12}]}".to_string()),
+                }
             } else if route.contains("/api/impact") {
-                "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"verdict\":\"pass\",\"coverage_state\":\"verified\",\"impact\":{\"likely_affected\":[\"pkg::a\"],\"possibly_affected\":[\"pkg::b\"],\"entity_meta\":{\"pkg::a\":{\"hops\":2},\"pkg::b\":{\"hops\":5,\"weakest_link\":\"dynamic\"}},\"truncated\":true,\"impact_digest\":\"dig123\",\"query\":{\"direction\":\"forward\",\"profile\":{\"budget\":42}},\"traversal_profile\":\"full\"}}".to_string()
+                match mode {
+                    5 => ok("{\"verdict\":\"pass\",\"coverage_state\":\"partial\"}".to_string()),
+                    6 => ok("{\"verdict\":\"unknown\",\"impact\":{}}".to_string()),
+                    _ => ok("{\"verdict\":\"pass\",\"coverage_state\":\"verified\",\"impact\":{\"likely_affected\":[\"pkg::a\"],\"possibly_affected\":[\"pkg::b\"],\"entity_meta\":{\"pkg::a\":{\"hops\":2},\"pkg::b\":{\"hops\":5,\"weakest_link\":\"dynamic\"}},\"truncated\":true,\"impact_digest\":\"dig123\",\"query\":{\"direction\":\"forward\",\"profile\":{\"budget\":42}},\"traversal_profile\":\"full\"}}".to_string()),
+                }
             } else {
-                "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"status\":\"ok\"}".to_string()
+                ok("{\"status\":\"ok\"}".to_string())
             };
             let _ = stream.write_all(response.as_bytes());
             let _ = stream.flush();
@@ -197,6 +218,85 @@ fn tui_daemon_sync_replay_impact_and_unavailable_paths() {
     app.on_key(KeyCode::Char('/'));
     app.on_key(KeyCode::Enter);
     assert_eq!(app.impact_verdict, verdict_before);
+
+    // 6. Poll events without seq_id: no replay, status freshness wins.
+    MODE.store(3, Ordering::SeqCst);
+    let mut app = TuiApp::new(root.clone());
+    assert!(app.sync_from_daemon(), "sync with seq-less poll events");
+    assert_eq!(app.freshness, "custom-fresh");
+    assert_eq!(app.last_event_seq, 9, "cursor falls back to status cursor");
+
+    // 7. Poll without an events array and status without freshness:
+    //    default freshness label.
+    MODE.store(4, Ordering::SeqCst);
+    let mut app = TuiApp::new(root.clone());
+    assert!(app.sync_from_daemon());
+    assert_eq!(app.freshness, "daemon connected");
+
+    // 8. Impact response without an `impact` object: verdict/coverage
+    //    still applied, lists cleared.
+    MODE.store(5, Ordering::SeqCst);
+    let mut app = TuiApp::new(root.clone());
+    app.impact_seed = "pkg::seed".to_string();
+    assert!(app.sync_from_daemon());
+    assert_eq!(app.impact_verdict, "PASS");
+    assert_eq!(app.impact_coverage, "partial");
+    assert!(app.likely_affected.is_empty());
+    assert_eq!(app.impact_direction, "unknown");
+
+    // 9. Empty impact object: every field falls back to its default.
+    MODE.store(6, Ordering::SeqCst);
+    let mut app = TuiApp::new(root.clone());
+    app.impact_seed = "pkg::seed".to_string();
+    assert!(app.sync_from_daemon());
+    assert_eq!(app.impact_verdict, "UNKNOWN");
+    assert_eq!(app.impact_coverage, "unknown");
+    assert_eq!(app.impact_budget, 0);
+    assert_eq!(app.impact_profile, "unknown");
+
+    // 10. Second sync with no replay, same snapshot, and a digest already
+    //     applied must NOT re-query impact (mode 9 impact would 500).
+    MODE.store(0, Ordering::SeqCst);
+    let mut app = TuiApp::new(root.clone());
+    app.impact_seed = "pkg::seed".to_string();
+    assert!(app.sync_from_daemon());
+    assert_eq!(app.impact_digest, "dig123");
+    std::thread::sleep(Duration::from_millis(300)); // clear the 250ms sync throttle
+    MODE.store(9, Ordering::SeqCst);
+    assert!(app.sync_from_daemon());
+    assert_eq!(
+        app.impact_verdict, "PASS",
+        "stale-impact re-query must be skipped"
+    );
+    assert_eq!(app.impact_digest, "dig123");
+
+    // 11. Analytics key ('a'): success fills report id/status; HTTP 500
+    //     marks the report UNAVAILABLE.
+    MODE.store(0, Ordering::SeqCst);
+    let mut app = TuiApp::new(root.clone());
+    app.on_key(KeyCode::Char('a'));
+    assert_eq!(app.analytics_report_id, "rep-xyz");
+    assert_eq!(app.analytics_report_status, "ok");
+    assert!(
+        app.freshness.contains("analytics rep-xyz"),
+        "{}",
+        app.freshness
+    );
+
+    MODE.store(7, Ordering::SeqCst);
+    let mut app = TuiApp::new(root.clone());
+    app.on_key(KeyCode::Char('a'));
+    assert_eq!(app.analytics_report_status, "UNAVAILABLE");
+    assert_eq!(app.freshness, "daemon analytics report unavailable");
+
+    // 12. Blank seed: sync never queries impact.
+    MODE.store(0, Ordering::SeqCst);
+    let mut app = TuiApp::new(root.clone());
+    assert!(app.sync_from_daemon());
+    assert_ne!(
+        app.impact_verdict, "PASS",
+        "initial verdict untouched with no seed"
+    );
 
     remove_env("SYNEVID_DAEMON_PORT");
     remove_env("SYNEVID_LOOPBACK_TOKEN");
