@@ -178,14 +178,35 @@ pub fn write_index(git_dir: &Path, entries: &BTreeMap<String, IndexEntry>) -> Re
     hasher.update(&bytes);
     bytes.extend_from_slice(&hasher.finalize());
 
-    let temp = git_dir.join(format!("index.synevid-{}.tmp", std::process::id()));
+    // Unique temp per write: concurrent writers in one process must not
+    // share (and delete) each other's temp file (observed macOS CI flake).
+    static WRITE_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = WRITE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temp = git_dir.join(format!("index.synevid-{}-{seq}.tmp", std::process::id()));
     fs::write(&temp, &bytes).map_err(|e| io_error(&temp, e))?;
-    // Windows cannot rename over an existing file.  The temp file is fully
-    // written and checksummed before this small replacement window.
-    if path.exists() {
-        fs::remove_file(&path).map_err(|e| io_error(&path, e))?;
+    // The temp file is fully written and checksummed before replacement.
+    // Unix rename atomically replaces; Windows cannot rename over an
+    // existing file, so fall back to remove + retry (tolerating a
+    // concurrent remover).
+    match fs::rename(&temp, &path) {
+        Ok(()) => Ok(()),
+        Err(first) => {
+            if !path.exists() {
+                let _ = fs::remove_file(&temp);
+                return Err(io_error(&path, first));
+            }
+            match fs::remove_file(&path) {
+                Ok(()) => fs::rename(&temp, &path).map_err(|e| io_error(&path, e)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    fs::rename(&temp, &path).map_err(|e2| io_error(&path, e2))
+                }
+                Err(e) => {
+                    let _ = fs::remove_file(&temp);
+                    Err(io_error(&path, e))
+                }
+            }
+        }
     }
-    fs::rename(&temp, &path).map_err(|e| io_error(&path, e))
 }
 
 pub fn index_digest(git_dir: &Path) -> Result<String, GitError> {

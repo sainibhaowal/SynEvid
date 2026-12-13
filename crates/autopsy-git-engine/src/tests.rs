@@ -7,11 +7,19 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 /// Create an isolated, temporary Git repository completely independent of the workspace.
 /// This strictly obeys the non-mutation invariant: NEVER test or mutate the active connected repository!
 fn create_isolated_test_repo() -> PathBuf {
+    // SystemTime nanosecond ticks can collide across parallel test threads
+    // on coarse-clock platforms (observed on macOS CI: two tests shared one
+    // repo and raced write_index). Add pid + atomic counter for uniqueness.
+    static COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let nonce = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
-    let temp_root = std::env::temp_dir().join(format!("synevid_isolated_git_test_{nonce}"));
+    let seq = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temp_root = std::env::temp_dir().join(format!(
+        "synevid_isolated_git_test_{nonce}_{}_{seq}",
+        std::process::id()
+    ));
     let git_dir = temp_root.join(".git");
 
     fs::create_dir_all(git_dir.join("objects")).expect("create objects dir");
