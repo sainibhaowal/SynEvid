@@ -299,6 +299,27 @@ fn repository_watcher_refreshes_index_and_head() {
     assert!(polls_head, "watcher noticed the new HEAD");
 }
 
+#[test]
+fn storage_dup_open_and_empty_universe_arms() {
+    // SynEvid-named managed root: active dir resolves empty, but the
+    // constructor opened daemon storage — get_storage_for_active_repo
+    // takes the duplicate-open branch over repo_root/.autopsy/storage.db.
+    let synevid_dir = scratch("SynEvid");
+    let server = DashboardServer::new_managed_runtime(synevid_dir, "127.0.0.1".to_string(), 0);
+    assert_eq!(server.get_active_repo_dir(), PathBuf::new());
+    assert!(
+        server.get_storage_for_active_repo().is_some(),
+        "dup-open storage branch yields an engine"
+    );
+
+    // No connected repository: graph universe is the honest empty frame.
+    let universe = j(&server.handle_graph_universe(""));
+    assert_eq!(universe["node_count"], 0, "{universe}");
+    assert_eq!(universe["coverage_state"], "unknown", "{universe}");
+    let universe_2d = j(&server.handle_graph_universe("?dim=2d"));
+    assert_eq!(universe_2d["dimensions"], "2D", "{universe_2d}");
+}
+
 fn wait_for_event(server: &DashboardServer, needle: &str, budget: Duration) -> bool {
     let deadline = Instant::now() + budget;
     loop {

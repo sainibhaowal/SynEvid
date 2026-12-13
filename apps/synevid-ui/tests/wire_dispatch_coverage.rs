@@ -379,6 +379,97 @@ fn dispatch_loopback_token_auth_arms() {
     assert_eq!(r.status, 204, "preflight exempt: {}", r.body);
 }
 
+#[test]
+fn sse_wait_wakes_on_broadcast_and_chunked_body_fallback() {
+    let data_root = scratch("wire-sse-wake-data");
+    let port = pick_port();
+    let server = DashboardServer::new_managed_runtime(data_root, "127.0.0.1".to_string(), port);
+    start_server(server, port);
+
+    // SSE client connects BEFORE any event exists: the handler blocks in
+    // wait_for_live_events (condvar wait). A later broadcast must wake it.
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("sse connect");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(20)))
+        .unwrap();
+    stream
+        .write_all(
+            b"GET /api/v1/live?since=0 HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n",
+        )
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(400));
+    let r = http(
+        port,
+        "POST",
+        "/api/v1/live",
+        "{\"event\":\"wake.test\",\"data\":{\"woken\":true}}",
+        "",
+    );
+    assert_eq!(r.status, 200, "broadcast: {}", r.body);
+
+    let mut reader = BufReader::new(stream);
+    let mut status_line = String::new();
+    reader.read_line(&mut status_line).expect("sse status");
+    assert!(status_line.contains("200"), "{status_line}");
+    let mut length: Option<usize> = None;
+    loop {
+        let mut line = String::new();
+        reader.read_line(&mut line).expect("sse header");
+        if line == "\r\n" || line.is_empty() {
+            break;
+        }
+        if let Some((name, value)) = line.split_once(':')
+            && name.trim().eq_ignore_ascii_case("content-length")
+        {
+            length = value.trim().parse().ok();
+        }
+    }
+    let mut bytes = Vec::new();
+    match length {
+        Some(n) => {
+            let _ = reader.take(n as u64).read_to_end(&mut bytes);
+        }
+        None => {
+            let _ = reader.read_to_end(&mut bytes);
+        }
+    }
+    let body = String::from_utf8_lossy(&bytes).to_string();
+    assert!(
+        body.contains("wake.test"),
+        "woken SSE carries the broadcast: {body}"
+    );
+    assert!(
+        !body.contains("keep-alive"),
+        "no keep-alive: waited events arrived: {body}"
+    );
+
+    // Chunked request body: no Content-Length, so read_body takes its
+    // read_to_string fallback. tiny_http does not decode chunked request
+    // bodies, so the handler sees framing bytes and answers an error
+    // envelope (200) instead of connecting — either way the fallback ran.
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("chunked connect");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let payload = "{\"root_path\":\"/definitely/missing\"}";
+    let chunked = format!(
+        "POST /api/v1/repos/connect HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n{:x}\r\n{}\r\n0\r\n\r\n",
+        payload.len(),
+        payload
+    );
+    stream.write_all(chunked.as_bytes()).unwrap();
+    let mut reader = BufReader::new(stream);
+    let mut status_line = String::new();
+    reader.read_line(&mut status_line).expect("chunked status");
+    assert!(
+        status_line.contains("200"),
+        "chunked answered: {status_line}"
+    );
+    let mut body = String::new();
+    let _ = reader.read_to_string(&mut body);
+    assert!(!body.is_empty(), "chunked response envelope present");
+}
+
 fn ws_connect(port: u16, with_key: bool) -> (BufReader<TcpStream>, String) {
     let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("ws connect");
     stream
