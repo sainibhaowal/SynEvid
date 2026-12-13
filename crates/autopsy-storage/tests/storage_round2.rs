@@ -221,7 +221,7 @@ fn no_cache_dir_engine_puts_hash_only() {
     assert_eq!(hash, blake3::hash(b"x").to_hex().to_string());
     assert_eq!(engine.get_cache_object(&hash).expect("get"), None);
     engine
-        .put_file_artifact(&blake3::hash(b"y").to_hex().to_string(), b"y")
+        .put_file_artifact(&blake3::hash(b"y").to_hex(), b"y")
         .expect("artifact put is a no-op without cache dir");
 }
 

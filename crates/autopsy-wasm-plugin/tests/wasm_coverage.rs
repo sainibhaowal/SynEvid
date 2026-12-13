@@ -338,3 +338,79 @@ fn execution_input_limit() {
         .expect_err("oversized input");
     assert!(err.to_string().contains("input exceeds limit"), "{err}");
 }
+
+#[test]
+fn plugin_descriptor_and_capability_fields() {
+    let dir = scratch("descriptor");
+    let bytes = module(STD_MEMORY, ALLOC_OK, EVAL_PACKED, GOOD_OUTPUT);
+    let (registry, gate) = loaded_gate(&dir, "policy.wasm", &bytes);
+
+    // VerificationGatePlugin::gate_id accessor.
+    assert_eq!(gate.gate_id(), "wasm.policy");
+
+    // PluginDescriptor surface via the registry capability listing
+    // (plugin_id/version/display_name/description are read from it).
+    let caps = registry.list_capabilities();
+    let entry = caps
+        .iter()
+        .find(|c| c.plugin_id == "gate.wasm.policy")
+        .expect("wasm plugin listed in capabilities");
+    assert_eq!(entry.version, "0.2.0", "{entry:?}");
+    assert!(entry.display_name.contains("policy"), "{entry:?}");
+    assert!(entry.description.contains("WebAssembly"), "{entry:?}");
+}
+
+#[test]
+fn execution_traps_and_bad_output_pointer() {
+    // alloc traps.
+    let dir = scratch("exec-alloc-trap");
+    let bytes = module(STD_MEMORY, "(unreachable)", EVAL_PACKED, GOOD_OUTPUT);
+    let (_reg, gate) = loaded_gate(&dir, "policy.wasm", &bytes);
+    let err = gate.evaluate(None, &candidate()).expect_err("alloc trap");
+    assert!(err.to_string().contains("execution"), "{err}");
+
+    // evaluate traps.
+    let dir = scratch("exec-eval-trap");
+    let bytes = module(STD_MEMORY, ALLOC_OK, "(unreachable)", GOOD_OUTPUT);
+    let (_reg, gate) = loaded_gate(&dir, "policy.wasm", &bytes);
+    let err = gate
+        .evaluate(None, &candidate())
+        .expect_err("evaluate trap");
+    assert!(err.to_string().contains("execution"), "{err}");
+
+    // Packed output pointer far outside linear memory.
+    let dir = scratch("exec-output-far");
+    let far_packed = format!("{}", (0xFFFF_FFFFu64) << 32 | 4);
+    let bytes = module(
+        STD_MEMORY,
+        ALLOC_OK,
+        &format!("(i64.const {far_packed})"),
+        GOOD_OUTPUT,
+    );
+    let (_reg, gate) = loaded_gate(&dir, "policy.wasm", &bytes);
+    let err = gate
+        .evaluate(None, &candidate())
+        .expect_err("output pointer outside memory");
+    assert!(err.to_string().contains("outside linear memory"), "{err}");
+
+    // Module whose start section traps: instantiation itself fails at
+    // evaluate time (wasmi does not auto-run a "_start" export).
+    let dir = scratch("exec-start-trap");
+    let wat = format!(
+        r#"(module
+            {STD_MEMORY}
+            (func $boom unreachable)
+            (start $boom)
+            (func (export "alloc") (param i32) (result i32) (i32.const 1024))
+            (func (export "evaluate") (param i32 i32) (result i64) (i64.const {packed}))
+            (data (i32.const 0) "{GOOD_OUTPUT}")
+        )"#,
+        packed = GOOD_OUTPUT.len()
+    );
+    let escaped = GOOD_OUTPUT.replace('\\', "\\\\").replace('"', "\\\"");
+    let wat = wat.replace(&format!("\"{GOOD_OUTPUT}\""), &format!("\"{escaped}\""));
+    let bytes = wat::parse_str(&wat).expect("start-trap wat parses");
+    let (_reg, gate) = loaded_gate(&dir, "policy.wasm", &bytes);
+    let err = gate.evaluate(None, &candidate()).expect_err("start trap");
+    assert!(err.to_string().contains("execution"), "{err}");
+}
