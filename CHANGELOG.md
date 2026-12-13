@@ -6,6 +6,16 @@
 - Fresh release baselines on this host (evidence 132): F-PACK5000 122.95/122.96 ms PASS (1 spike FAIL in 3 runs), F-LOOSE5000 573.59 ms FAIL on Windows, F-SSE p95 0.503 ms PASS, F-SIM2000 p95 10.203 ms PASS, F-FRAME 39.94 ms PASS, F-BROWSE1000 p95 7.879 ms PASS. (An unrelated in-flight `tests/parity` restructure briefly blocked reruns; resolved same day by its own workstream, untouched by this prep.)
 - Aligned tracking docs: F-009/F-010 (`19_CURRENT_FINDINGS_REGISTER.md`), TR-020 (`15_TRACEABILITY_MATRIX.md`), gate-number alias note (`00_MASTER_PRODUCTION_PROGRAM.md`), performance wiring summary (`26_EXACT_CODE_WIRING_MAP.md`), P10 rows (`docs/requirements/TRACEABILITY.md`). No engine, UI, or canvas code changed.
 
+## [0.7.3](https://github.com/sainibhaowal/SynEvid/compare/v0.7.2...v0.7.3) (2026-12-13)
+
+
+### Bug Fixes
+
+* **ci:** install MCP deps+binaries for Gate G9; add desktop launchers; explicit-skip fake Electron suites ([b5ac866](https://github.com/sainibhaowal/SynEvid/commit/b5ac8667def9c58c54985f3fbc3c6d25b052b30e))
+* **ci:** start synevid-ui daemon for Playwright; scope per-PR specs, weekly full suite ([7d18e8e](https://github.com/sainibhaowal/SynEvid/commit/7d18e8ec4fa3eba89b81c68f21fe09198fa48e92))
+* **git-engine:** unique test-repo nonce and write_index temp; harden index rename race ([a8d9a19](https://github.com/sainibhaowal/SynEvid/commit/a8d9a191815b93f95def5d4c76298a8b44a04bc7))
+* **web:** replace networkidle waits with load; fix tree role, muted contrast tokens, select labels ([c5f0ce9](https://github.com/sainibhaowal/SynEvid/commit/c5f0ce9f1be133e835195a5931eaebd906ee251c))
+
 ## [0.7.2](https://github.com/sainibhaowal/SynEvid/compare/v0.7.1...v0.7.2) (2026-12-12)
 
 
