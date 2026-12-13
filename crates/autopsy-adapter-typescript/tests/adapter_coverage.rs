@@ -36,7 +36,11 @@ fn write(root: &Path, rel: &str, content: &str) {
 fn unit(path: &str) -> FileUnit {
     FileUnit {
         path: path.to_string(),
-        language: if path.ends_with(".js") { "javascript".to_string() } else { "typescript".to_string() },
+        language: if path.ends_with(".js") {
+            "javascript".to_string()
+        } else {
+            "typescript".to_string()
+        },
         content_hash: "hash".to_string(),
         is_generated: false,
     }
@@ -44,11 +48,16 @@ fn unit(path: &str) -> FileUnit {
 
 fn parse(adapter: &TypeScriptAdapter, root: &Path, path: &str, source: &str) -> ParsedFile {
     let ctx = ParseContext::new(root);
-    adapter.parse(&ctx, &unit(path), source).expect("parse succeeds")
+    adapter
+        .parse(&ctx, &unit(path), source)
+        .expect("parse succeeds")
 }
 
 fn index(symbols: &[Symbol]) -> BTreeMap<String, SymbolId> {
-    symbols.iter().map(|s| (s.qualified_name.clone(), s.stable_id.clone())).collect()
+    symbols
+        .iter()
+        .map(|s| (s.qualified_name.clone(), s.stable_id.clone()))
+        .collect()
 }
 
 fn symbols_of(adapter: &TypeScriptAdapter, root: &Path, path: &str, source: &str) -> Vec<Symbol> {
@@ -84,8 +93,16 @@ fn tsconfig_extends_baseurl_and_paths_resolution() {
         "tsconfig.base.json",
         r#"{"compilerOptions":{"baseUrl":"src","paths":{"@lib/*":["lib/*"]}}}"#,
     );
-    write(&root, "tsconfig.json", r#"{"extends":"./tsconfig.base.json"}"#);
-    write(&root, "src/lib/util.ts", "export function helper(): number { return 1; }\n");
+    write(
+        &root,
+        "tsconfig.json",
+        r#"{"extends":"./tsconfig.base.json"}"#,
+    );
+    write(
+        &root,
+        "src/lib/util.ts",
+        "export function helper(): number { return 1; }\n",
+    );
     write(
         &root,
         "src/main.ts",
@@ -96,7 +113,10 @@ fn tsconfig_extends_baseurl_and_paths_resolution() {
         &adapter,
         &root,
         &[
-            ("src/lib/util.ts", "export function helper(): number { return 1; }\n"),
+            (
+                "src/lib/util.ts",
+                "export function helper(): number { return 1; }\n",
+            ),
             (
                 "src/main.ts",
                 "import { helper } from '@lib/util';\nimport { helper as h2 } from 'lib/util';\nexport function main(): number { return helper() + h2(); }\n",
@@ -104,7 +124,9 @@ fn tsconfig_extends_baseurl_and_paths_resolution() {
         ],
     );
     assert!(
-        edges.iter().any(|e| e.target.to_string().contains("util") || e.provenance.contains("lib/util") || e.target.as_str().contains("helper")),
+        edges.iter().any(|e| e.target.to_string().contains("util")
+            || e.provenance.contains("lib/util")
+            || e.target.as_str().contains("helper")),
         "extends+paths/baseUrl import resolved to an edge: {edges:?}"
     );
     let _ = fs::remove_dir_all(&root);
@@ -116,9 +138,21 @@ fn monorepo_and_explicit_path_mapping_resolution() {
 
     // Monorepo workspace package import via the bridge.
     let root = scratch("ts-monorepo");
-    write(&root, "package.json", r#"{"name":"root","workspaces":["packages/*"]}"#);
-    write(&root, "packages/a/package.json", r#"{"name":"@org/a","version":"1.0.0"}"#);
-    write(&root, "packages/a/src/index.ts", "export function go(): number { return 1; }\n");
+    write(
+        &root,
+        "package.json",
+        r#"{"name":"root","workspaces":["packages/*"]}"#,
+    );
+    write(
+        &root,
+        "packages/a/package.json",
+        r#"{"name":"@org/a","version":"1.0.0"}"#,
+    );
+    write(
+        &root,
+        "packages/a/src/index.ts",
+        "export function go(): number { return 1; }\n",
+    );
     let workspace = MonorepoWorkspace::detect(&root).expect("monorepo detected");
     let bridge = TypeScriptCompilerBridge::new(&root).with_monorepo(workspace);
     assert_eq!(
@@ -134,9 +168,15 @@ fn monorepo_and_explicit_path_mapping_resolution() {
 
     // Explicit path mappings override (bridge-level, as unit tests use it).
     let root2 = scratch("ts-path-mappings");
-    write(&root2, "src/lib/util.ts", "export function helper(): number { return 1; }\n");
-    let bridge2 = TypeScriptCompilerBridge::new(&root2)
-        .with_path_mappings(Some("src".to_string()), vec![("@x/*".to_string(), vec!["lib/*".to_string()])]);
+    write(
+        &root2,
+        "src/lib/util.ts",
+        "export function helper(): number { return 1; }\n",
+    );
+    let bridge2 = TypeScriptCompilerBridge::new(&root2).with_path_mappings(
+        Some("src".to_string()),
+        vec![("@x/*".to_string(), vec!["lib/*".to_string()])],
+    );
     assert_eq!(
         bridge2.resolve_module_specifier("main.ts", "@x/util"),
         "src/lib/util.ts",
@@ -146,10 +186,16 @@ fn monorepo_and_explicit_path_mapping_resolution() {
     // with_tsconfig_str applies an in-memory tsconfig.
     let bridge3 = TypeScriptCompilerBridge::new(&root2)
         .with_tsconfig_str(r#"{"compilerOptions":{"baseUrl":"src","paths":{"@y/*":["lib/*"]}}}"#);
-    assert_eq!(bridge3.resolve_module_specifier("main.ts", "@y/util"), "src/lib/util.ts");
+    assert_eq!(
+        bridge3.resolve_module_specifier("main.ts", "@y/util"),
+        "src/lib/util.ts"
+    );
     // Invalid tsconfig string leaves existing config untouched.
     let bridge4 = TypeScriptCompilerBridge::new(&root2).with_tsconfig_str("not json");
-    assert_eq!(bridge4.resolve_module_specifier("main.ts", "@y/util"), "external::@y/util");
+    assert_eq!(
+        bridge4.resolve_module_specifier("main.ts", "@y/util"),
+        "external::@y/util"
+    );
 }
 
 #[test]
@@ -165,32 +211,56 @@ export const plainValue = 42;
 "#;
     let symbols = symbols_of(&adapter, &root, "src/shapes.ts", source);
     let names: Vec<&str> = symbols.iter().map(|s| s.qualified_name.as_str()).collect();
-    assert!(names.iter().any(|n| n.ends_with("::UserId") || n.ends_with("UserId")), "type alias symbol: {names:?}");
-    assert!(names.iter().any(|n| n.ends_with("Color")), "enum symbol: {names:?}");
-    let handler = symbols.iter().find(|s| s.qualified_name.ends_with("handler")).expect("arrow const symbol");
+    assert!(
+        names
+            .iter()
+            .any(|n| n.ends_with("::UserId") || n.ends_with("UserId")),
+        "type alias symbol: {names:?}"
+    );
+    assert!(
+        names.iter().any(|n| n.ends_with("Color")),
+        "enum symbol: {names:?}"
+    );
+    let handler = symbols
+        .iter()
+        .find(|s| s.qualified_name.ends_with("handler"))
+        .expect("arrow const symbol");
     let sig = handler.normalized_signature.clone().unwrap_or_default();
-    assert!(!sig.starts_with("anonymous"), "named arrow signature not anonymous: {sig}");
+    assert!(
+        !sig.starts_with("anonymous"),
+        "named arrow signature not anonymous: {sig}"
+    );
     let _ = fs::remove_dir_all(&root);
 }
 
 #[test]
 fn arrow_enclosing_and_reexport_and_namespace_edges() {
     let root = scratch("ts-edges");
-    write(&root, "src/util.ts", "export function helper(): number { return 1; }\nexport function run(): number { return 2; }\n");
+    write(
+        &root,
+        "src/util.ts",
+        "export function helper(): number { return 1; }\nexport function run(): number { return 2; }\n",
+    );
     let adapter = TypeScriptAdapter::with_root_dir(&root);
 
     // Enclosing arrow-function declarator attribution for calls in its body.
-    let main_src = "import { helper } from './util';\nexport const outer = (): number => helper();\n";
+    let main_src =
+        "import { helper } from './util';\nexport const outer = (): number => helper();\n";
     let edges = edges_for(
         &adapter,
         &root,
         &[
-            ("src/util.ts", "export function helper(): number { return 1; }\nexport function run(): number { return 2; }\n"),
+            (
+                "src/util.ts",
+                "export function helper(): number { return 1; }\nexport function run(): number { return 2; }\n",
+            ),
             ("src/main.ts", main_src),
         ],
     );
     assert!(
-        edges.iter().any(|e| e.source.to_string().contains("outer") || e.provenance.contains("call")),
+        edges
+            .iter()
+            .any(|e| e.source.to_string().contains("outer") || e.provenance.contains("call")),
         "call inside arrow attributed: {edges:?}"
     );
 
@@ -200,19 +270,26 @@ fn arrow_enclosing_and_reexport_and_namespace_edges() {
         &adapter,
         &root,
         &[
-            ("src/util.ts", "export function helper(): number { return 1; }\nexport function run(): number { return 2; }\n"),
+            (
+                "src/util.ts",
+                "export function helper(): number { return 1; }\nexport function run(): number { return 2; }\n",
+            ),
             ("src/barrel.ts", barrel_src),
         ],
     );
     assert!(!edges.is_empty(), "re-export edge produced: {edges:?}");
 
     // Namespace import with unique candidate resolution.
-    let ns_src = "import * as ns from './util';\nexport function main(): number { return ns.run(); }\n";
+    let ns_src =
+        "import * as ns from './util';\nexport function main(): number { return ns.run(); }\n";
     let edges = edges_for(
         &adapter,
         &root,
         &[
-            ("src/util.ts", "export function helper(): number { return 1; }\nexport function run(): number { return 2; }\n"),
+            (
+                "src/util.ts",
+                "export function helper(): number { return 1; }\nexport function run(): number { return 2; }\n",
+            ),
             ("src/nsmain.ts", ns_src),
         ],
     );
@@ -226,7 +303,11 @@ fn arrow_enclosing_and_reexport_and_namespace_edges() {
 #[test]
 fn imported_return_type_and_arrow_param_contracts() {
     let root = scratch("ts-contracts");
-    write(&root, "src/util.ts", "export function fetchName(): string { return 'x'; }\n");
+    write(
+        &root,
+        "src/util.ts",
+        "export function fetchName(): string { return 'x'; }\n",
+    );
     let main_src = "import { fetchName } from './util';\nexport function display() { return fetchName(); }\nexport function localUser() { const name = fetchName(); return name.length; }\nexport const handler = (dto: UserDto) => dto.name;\ninterface UserDto { name: string }\n";
     write(&root, "src/main.ts", main_src);
     let adapter = TypeScriptAdapter::with_root_dir(&root);
@@ -234,15 +315,25 @@ fn imported_return_type_and_arrow_param_contracts() {
     // Contract extraction walks local bindings (`const name = fetchName()`),
     // which resolves the imported callee's declared return type by reading
     // src/util.ts from disk (resolve_imported_function_return_type).
-    let contracts = adapter.extract_contracts(&main_parsed).expect("contracts extract");
-    let display = contracts.iter().find(|c| c.owner.to_string().contains("display"));
+    let contracts = adapter
+        .extract_contracts(&main_parsed)
+        .expect("contracts extract");
+    let display = contracts
+        .iter()
+        .find(|c| c.owner.to_string().contains("display"));
     // Measured: function return types are NOT inferred from return
     // expressions (inference applies to local variable bindings), so the
     // unannotated display() contract carries no output type.
     if let Some(contract) = display {
-        assert_eq!(contract.output, None, "return inference is local-binding scoped: {:?}", contract.output);
+        assert_eq!(
+            contract.output, None,
+            "return inference is local-binding scoped: {:?}",
+            contract.output
+        );
     }
-    let handler = contracts.iter().find(|c| c.owner.to_string().contains("handler"));
+    let handler = contracts
+        .iter()
+        .find(|c| c.owner.to_string().contains("handler"));
     if let Some(contract) = handler {
         assert!(
             contract.inputs.iter().any(|i| i.contains("dto")),

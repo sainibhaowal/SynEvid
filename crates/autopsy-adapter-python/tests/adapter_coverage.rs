@@ -102,8 +102,8 @@ class Service:
     def label(self) -> str:
         return 'svc'
 ";
-    write(&root, "svc.py", &source);
-    let symbols = symbols_of(&adapter, &root, "svc.py", &source);
+    write(&root, "svc.py", source);
+    let symbols = symbols_of(&adapter, &root, "svc.py", source);
     let names: Vec<&str> = symbols.iter().map(|s| s.qualified_name.as_str()).collect();
     assert!(
         names.iter().any(|n| n.ends_with("::cached_fn")),
@@ -122,7 +122,7 @@ class Service:
         "decorated method inside class keeps method kind"
     );
 
-    let parsed = parse(&adapter, &root, "svc.py", &source);
+    let parsed = parse(&adapter, &root, "svc.py", source);
     let contracts = adapter
         .extract_contracts(&parsed)
         .expect("contracts extract");
