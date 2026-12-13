@@ -1469,4 +1469,379 @@ mod tests {
         let error = verify_declared_size(9, 8, "test-object").expect_err("size mismatch");
         assert!(error.to_string().contains("size mismatch"));
     }
+
+    // -- Coverage-gap tests (llvm-cov zero-hit lines, 2026-12-13)----------
+
+    fn scratch_git_dir(name: &str) -> PathBuf {
+        static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let root = std::env::temp_dir().join(format!(
+            "synevid_temporal_git_{}_{name}_{seq}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let git_dir = root.join(".git");
+        fs::create_dir_all(git_dir.join("objects")).expect("objects");
+        root
+    }
+
+    fn commit_payload(tree: ObjectId, message: &str) -> Vec<u8> {
+        format!(
+            "tree {}\nauthor A U Thor <a@example.com> 1700000000 +0000\ncommitter A U Thor <a@example.com> 1700000000 +0000\n\n{message}",
+            tree.to_hex()
+        )
+        .into_bytes()
+    }
+
+    fn commit_obj(oid: ObjectId, tree: ObjectId, message: &str) -> Commit {
+        Commit {
+            oid,
+            tree,
+            parents: vec![],
+            author: "A U Thor <a@example.com> 1700000000 +0000".to_string(),
+            committer: "A U Thor <a@example.com> 1700000000 +0000".to_string(),
+            message: message.to_string(),
+        }
+    }
+
+    #[test]
+    fn object_id_hex_roundtrip_and_rejections() {
+        let oid = ObjectId::from_hex("0123456789abcdef0123456789abcdef01234567").unwrap();
+        assert_eq!(oid.to_hex(), "0123456789abcdef0123456789abcdef01234567");
+        assert_eq!(oid.to_string(), oid.to_hex());
+        // Uppercase hex accepted, canonical form is lowercase.
+        let upper = ObjectId::from_hex("0123456789ABCDEF0123456789ABCDEF01234567").unwrap();
+        assert_eq!(upper, oid);
+
+        let short = ObjectId::from_hex("0123").unwrap_err();
+        assert!(short.to_string().contains("40 hex"), "{short}");
+        let non_hex = ObjectId::from_hex("zz23456789abcdef0123456789abcdef01234567").unwrap_err();
+        assert!(non_hex.to_string().contains("non-hex"), "{non_hex}");
+        let mixed = ObjectId::from_hex("0123456789abcdef0123456789abcdef0123456g").unwrap_err();
+        assert!(mixed.to_string().contains("non-hex"), "{mixed}");
+    }
+
+    #[test]
+    fn commit_summary_and_timestamp_edges() {
+        let zero = ObjectId([0; 20]);
+        let multi = commit_obj(zero, zero, "first line\nsecond line\n");
+        assert_eq!(multi.summary(), "first line");
+        assert_eq!(multi.committer_timestamp(), Some(1_700_000_000));
+
+        let empty = commit_obj(zero, zero, "");
+        assert_eq!(empty.summary(), "");
+
+        let mut no_ts = commit_obj(zero, zero, "msg");
+        no_ts.committer = "A U Thor <a@example.com>".to_string();
+        assert_eq!(no_ts.committer_timestamp(), None);
+
+        let mut one_token = commit_obj(zero, zero, "msg");
+        one_token.committer = "nonsense".to_string();
+        assert_eq!(one_token.committer_timestamp(), None);
+
+        let mut bad_num = commit_obj(zero, zero, "msg");
+        bad_num.committer = "A <a@b> soon +0000".to_string();
+        assert_eq!(bad_num.committer_timestamp(), None);
+    }
+
+    #[test]
+    fn tree_get_and_entry_kind_predicates() {
+        let oid = ObjectId([7; 20]);
+        let tree = Tree {
+            oid,
+            entries: vec![
+                TreeEntry {
+                    mode: 0o100644,
+                    name: "file.rs".to_string(),
+                    oid,
+                },
+                TreeEntry {
+                    mode: 0o40000,
+                    name: "src".to_string(),
+                    oid,
+                },
+                TreeEntry {
+                    mode: 0o120000,
+                    name: "link".to_string(),
+                    oid,
+                },
+            ],
+        };
+        assert!(!tree.entries[0].is_tree(), "regular file");
+        assert!(tree.entries[1].is_tree(), "directory mode");
+        assert!(!tree.entries[2].is_tree(), "symlink is not a tree");
+        assert_eq!(tree.get("file.rs").map(|e| e.mode), Some(0o100644));
+        assert_eq!(tree.get("missing"), None);
+    }
+
+    #[test]
+    fn git_object_type_names_cover_every_variant() {
+        let zero = ObjectId([0; 20]);
+        let commit = GitObject::Commit(Box::new(commit_obj(zero, zero, "m")));
+        let tree = GitObject::Tree(Box::new(Tree {
+            oid: zero,
+            entries: vec![],
+        }));
+        let blob = GitObject::Blob(vec![1, 2, 3]);
+        let tag = GitObject::Tag {
+            target: zero,
+            kind: "commit".to_string(),
+        };
+        assert_eq!(commit.type_name(), "commit");
+        assert_eq!(tree.type_name(), "tree");
+        assert_eq!(blob.type_name(), "blob");
+        assert_eq!(tag.type_name(), "tag");
+    }
+
+    #[test]
+    fn pack_entry_kind_bits_and_names() {
+        assert_eq!(PackEntryKind::from_bits(1).unwrap(), PackEntryKind::Commit);
+        assert_eq!(
+            PackEntryKind::from_bits(7).unwrap(),
+            PackEntryKind::RefDelta
+        );
+        for bad in [0u8, 5, 8, 255] {
+            let e = PackEntryKind::from_bits(bad).unwrap_err();
+            assert!(e.to_string().contains("unknown pack object type"), "{e}");
+        }
+        assert_eq!(PackEntryKind::OfsDelta.type_name(), None);
+        assert_eq!(PackEntryKind::RefDelta.type_name(), None);
+        assert_eq!(PackEntryKind::Blob.type_name(), Some("blob"));
+    }
+
+    fn idx_header(version: u32) -> Vec<u8> {
+        let mut b = b"\xfftOc".to_vec();
+        b.extend_from_slice(&version.to_be_bytes());
+        b
+    }
+
+    #[test]
+    fn pack_index_rejects_bad_magic_version_and_truncation() {
+        let e = PackIndex::parse(&[]).unwrap_err();
+        assert!(e.to_string().contains("only idx v2"), "{e}");
+
+        let e = PackIndex::parse(&idx_header(1)).unwrap_err();
+        assert!(e.to_string().contains("version 1"), "{e}");
+
+        // v2 header but fanout table truncated.
+        let mut short = idx_header(2);
+        short.extend_from_slice(&[0u8; 100]);
+        let e = PackIndex::parse(&short).unwrap_err();
+        assert!(e.to_string().contains("truncated"), "{e}");
+
+        // read_u32 past end inside fanout is also a truncation error path:
+        // header + exactly fanout_end bytes but count>0 with tables missing.
+        let mut truncated_tables = idx_header(2);
+        let mut fanout = vec![0u8; 256 * 4];
+        fanout[255 * 4 + 3] = 1; // count = 1
+        truncated_tables.extend_from_slice(&fanout);
+        let e = PackIndex::parse(&truncated_tables).unwrap_err();
+        assert!(e.to_string().contains("truncated"), "{e}");
+    }
+
+    #[test]
+    fn pack_index_empty_and_single_entry_lookups() {
+        // Empty index: fanout all zero -> early return, lookup misses.
+        let mut empty = idx_header(2);
+        empty.extend_from_slice(&vec![0u8; 256 * 4]);
+        let idx = PackIndex::parse(&empty).unwrap();
+        assert!(idx.oids.is_empty());
+        assert_eq!(idx.offset_of(ObjectId([0xAB; 20])), None);
+
+        // One entry: oid first byte 0xAB, offset 42 (plain) and via the
+        // large-offset table for a second index.
+        let oid = ObjectId([0xAB; 20]);
+        let build = |offset_raw: u32, large: Option<u64>| -> PackIndex {
+            let mut b = idx_header(2);
+            for i in 0..256u32 {
+                let v: u32 = if i < 0xAB { 0 } else { 1 };
+                b.extend_from_slice(&v.to_be_bytes());
+            }
+            b.extend_from_slice(&oid.0);
+            b.extend_from_slice(&0u32.to_be_bytes()); // crc
+            b.extend_from_slice(&offset_raw.to_be_bytes());
+            if let Some(v) = large {
+                b.extend_from_slice(&v.to_be_bytes());
+            }
+            PackIndex::parse(&b).unwrap()
+        };
+        assert_eq!(build(42, None).offset_of(oid), Some(42));
+        assert_eq!(build(0x8000_0000, Some(9_999)).offset_of(oid), Some(9_999));
+        // Different first byte -> fanout bucket for that byte does not
+        // contain this oid (bucket 0x10 ends at fanout[0x10] = 0).
+        assert_eq!(build(42, None).offset_of(ObjectId([0x10; 20])), None);
+
+        // Large-offset table truncated.
+        let mut b = idx_header(2);
+        for i in 0..256u32 {
+            let v: u32 = if i < 0xAB { 0 } else { 1 };
+            b.extend_from_slice(&v.to_be_bytes());
+        }
+        b.extend_from_slice(&oid.0);
+        b.extend_from_slice(&0u32.to_be_bytes());
+        b.extend_from_slice(&0x8000_0000u32.to_be_bytes());
+        let e = PackIndex::parse(&b).unwrap_err();
+        assert!(e.to_string().contains("large-offset"), "{e}");
+    }
+
+    #[test]
+    fn discover_walks_up_and_honours_gitdir_files() {
+        let root = scratch_git_dir("discover");
+        let nested = root.join("a/b/c");
+        fs::create_dir_all(&nested).unwrap();
+        let store = GitObjectStore::discover(&nested).expect("discover upward");
+        assert!(
+            store.git_dir().ends_with(".git"),
+            "found dir: {}",
+            store.git_dir().display()
+        );
+        assert!(store.git_dir().join("objects").is_dir());
+
+        // .git *file* pointing at the real git dir (worktree style).
+        let wt = scratch_git_dir("worktree");
+        let real = wt.join("real");
+        fs::create_dir_all(real.join("objects")).unwrap();
+        // scratch_git_dir creates .git as a directory; a worktree has .git as a file.
+        fs::remove_dir_all(wt.join(".git")).unwrap();
+        fs::write(wt.join(".git"), format!("gitdir: {}\n", real.display())).unwrap();
+        let store = GitObjectStore::discover(&wt).unwrap();
+        assert!(
+            store.git_dir().ends_with("real"),
+            "gitdir file target: {}",
+            store.git_dir().display()
+        );
+
+        // Malformed gitdir pointer is an error, not a silent miss.
+        let bad = scratch_git_dir("badgitdir");
+        fs::remove_dir_all(bad.join(".git")).unwrap();
+        fs::write(bad.join(".git"), "not a pointer\n").unwrap();
+        let e = GitObjectStore::discover(&bad).unwrap_err();
+        assert!(e.to_string().contains("not a gitdir pointer"), "{e}");
+
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&wt);
+        let _ = fs::remove_dir_all(&bad);
+    }
+
+    #[test]
+    fn open_rejects_commondir_and_alternates() {
+        let root = scratch_git_dir("commondir");
+        fs::write(root.join(".git/commondir"), "../.git\n").unwrap();
+        let e = GitObjectStore::open(root.join(".git")).unwrap_err();
+        assert!(e.to_string().contains("commondir"), "{e}");
+
+        let root = scratch_git_dir("alternates");
+        let alt_dir = root.join(".git/objects/info");
+        fs::create_dir_all(&alt_dir).unwrap();
+        fs::write(alt_dir.join("alternates"), "/elsewhere/objects\n").unwrap();
+        let e = GitObjectStore::open(root.join(".git")).unwrap_err();
+        assert!(e.to_string().contains("alternates"), "{e}");
+    }
+
+    #[test]
+    fn resolve_ref_chain_memoization_and_head_commit() {
+        let root = scratch_git_dir("refs");
+        let git_dir = root.join(".git");
+        let tree_oid = ObjectId([1; 20]);
+        let payload = commit_payload(tree_oid, "initial");
+        let commit_oid = compute_object_id("commit", &payload);
+        write_loose_object(&git_dir, commit_oid, "commit", &payload);
+
+        fs::create_dir_all(git_dir.join("refs/heads")).unwrap();
+        fs::write(git_dir.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        fs::write(
+            git_dir.join("refs/heads/main"),
+            format!("{}\n", commit_oid.to_hex()),
+        )
+        .unwrap();
+
+        let mut store = GitObjectStore::open(&git_dir).unwrap();
+        assert_eq!(store.resolve_ref("HEAD").unwrap(), Some(commit_oid));
+        // Memoized second lookup must agree.
+        assert_eq!(store.resolve_ref("HEAD").unwrap(), Some(commit_oid));
+        assert_eq!(
+            store.resolve_ref("refs/heads/main").unwrap(),
+            Some(commit_oid)
+        );
+        assert_eq!(store.resolve_ref("refs/heads/missing").unwrap(), None);
+
+        let head = store.head_commit().unwrap();
+        assert_eq!(head.oid, commit_oid);
+        assert_eq!(head.summary(), "initial");
+
+        // Wrong-kind deref: commit() on a blob oid is NotACommit, and
+        // tree() on a commit oid is Malformed.
+        let blob_payload = b"raw bytes";
+        let blob_oid = compute_object_id("blob", blob_payload);
+        write_loose_object(&git_dir, blob_oid, "blob", blob_payload);
+        let mut store2 = GitObjectStore::open(&git_dir).unwrap();
+        let e = store2.commit(blob_oid).unwrap_err();
+        assert!(e.to_string().contains("is a blob"), "{e}");
+        let e = store2.tree(commit_oid).unwrap_err();
+        assert!(e.to_string().contains("expected tree"), "{e}");
+        let e = store2.blob(commit_oid).unwrap_err();
+        assert!(e.to_string().contains("expected blob"), "{e}");
+        // Missing object errors instead of inventing empty content.
+        assert!(store2.blob(ObjectId([9; 20])).is_err());
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn head_commit_without_head_file_is_malformed() {
+        let root = scratch_git_dir("nohead");
+        let mut store = GitObjectStore::open(root.join(".git")).unwrap();
+        let e = store.head_commit().unwrap_err();
+        assert!(e.to_string().contains("HEAD does not resolve"), "{e}");
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn preload_loose_objects_warms_cache_and_packed_count_zero() {
+        let root = scratch_git_dir("preload");
+        let git_dir = root.join(".git");
+        let mut oids = Vec::new();
+        for i in 0..3u8 {
+            let payload = format!("payload-{i}").into_bytes();
+            let oid = compute_object_id("blob", &payload);
+            write_loose_object(&git_dir, oid, "blob", &payload);
+            oids.push((oid, payload));
+        }
+        let store = GitObjectStore::open(&git_dir).unwrap();
+        assert_eq!(
+            store.packed_object_count(),
+            0,
+            "loose-only repo has no packed objects"
+        );
+
+        store.preload_loose_objects(10);
+        for (oid, payload) in &oids {
+            assert_eq!(&store.blob(*oid).unwrap(), payload);
+        }
+        // Bounded preloads (incl. zero) must be no-ops, never panics, and
+        // lazy reads still work afterwards.
+        store.preload_loose_objects(0);
+        store.preload_packed_objects(0);
+        store.preload_packed_objects(10);
+        for (oid, payload) in &oids {
+            assert_eq!(&store.blob(*oid).unwrap(), payload);
+        }
+        // Tag objects round-trip through object() and commit() deref.
+        let tree_oid = ObjectId([2; 20]);
+        let cpayload = commit_payload(tree_oid, "tagged");
+        let commit_oid = compute_object_id("commit", &cpayload);
+        write_loose_object(&git_dir, commit_oid, "commit", &cpayload);
+        let tag_payload = format!(
+            "object {}\ntype commit\ntag v1\ntagger A <a@b> 1700000000 +0000\n\nrelease\n",
+            commit_oid.to_hex()
+        )
+        .into_bytes();
+        let tag_oid = compute_object_id("tag", &tag_payload);
+        write_loose_object(&git_dir, tag_oid, "tag", &tag_payload);
+        let obj = store.object(tag_oid).unwrap();
+        assert_eq!(obj.type_name(), "tag");
+        assert_eq!(store.commit(tag_oid).unwrap().oid, commit_oid);
+
+        let _ = fs::remove_dir_all(&root);
+    }
 }
