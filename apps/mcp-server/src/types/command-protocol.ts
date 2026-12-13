@@ -33,6 +33,10 @@ export interface EvidenceEnvelope {
   coverage_state: CoverageState;
   warnings: string[];
   latency_ms: number | null;
+  /** Phase 10 client-requested budget (ms); null when none requested. Never a measurement. */
+  budget_ms?: number | null;
+  /** Phase 10: true iff measured latency exceeded the requested budget. */
+  budget_exhausted?: boolean;
   blake3_digest: string;
   evidence_receipt: EvidenceReceipt;
   payload: Record<string, unknown>;

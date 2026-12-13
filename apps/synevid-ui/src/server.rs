@@ -1037,8 +1037,13 @@ impl DashboardServer {
         });
         if let Ok(mut events) = self.live_events.lock() {
             events.push(item);
-            if events.len() > 500 {
-                events.remove(0);
+            // Phase 10 back-pressure: the in-memory window is bounded (slow
+            // consumers replay from persisted storage by cursor), and trimming
+            // is amortized — drain in bulk past 1,000 instead of an O(n)
+            // remove(0) shift on every publish past the cap.
+            if events.len() > 1_000 {
+                let excess = events.len() - 500;
+                events.drain(..excess);
             }
         }
         let (generation, signal) = &*self.live_event_signal;
@@ -1955,6 +1960,22 @@ impl DashboardServer {
         })
     }
 
+    /// Phase 10 time budget requested by a client as `?budget_ms=<positive ms>`.
+    /// Distinct from the impact traversal `--budget` (nodes). Non-positive or
+    /// non-numeric values are ignored (no budget), never trusted.
+    fn requested_budget_ms(url: &str) -> Option<f64> {
+        Self::parse_query_param(url, "budget_ms")?
+            .parse::<f64>()
+            .ok()
+            .filter(|v| v.is_finite() && *v > 0.0)
+    }
+
+    /// Pure exhaustion predicate (spec section 6.2): exhausted iff both a budget
+    /// and a measurement exist and the measurement exceeds the budget.
+    fn budget_exhausted(latency_ms: Option<f64>, budget_ms: Option<f64>) -> bool {
+        matches!((latency_ms, budget_ms), (Some(l), Some(b)) if l > b)
+    }
+
     fn active_repository_identity(&self) -> (Option<String>, Option<String>, Option<String>) {
         let repo_id = self
             .active_repo_id
@@ -1982,7 +2003,7 @@ impl DashboardServer {
     /// endpoint-specific fields remain unchanged; these fields are additive so
     /// old clients keep working while CLI/TUI/MCP/web can share the same truth
     /// semantics. The digest is over the producer response before decoration.
-    fn decorate_evidence_response(&self, _method: &Method, _url: &str, json: &str) -> String {
+    fn decorate_evidence_response(&self, _method: &Method, url: &str, json: &str) -> String {
         let mut value = serde_json::from_str::<Value>(json).unwrap_or_else(|_| {
             serde_json::json!({
                 "error_code": "ERR-DAEMON-500",
@@ -2049,6 +2070,14 @@ impl DashboardServer {
                 _ => "UNKNOWN".to_string(),
             };
         }
+        // Phase 10 budget boundary (spec section 6.3): a measured overrun against
+        // a client-requested budget can never surface as PASS.
+        let latency_ms = Self::request_latency_ms();
+        let budget_ms = Self::requested_budget_ms(url);
+        let budget_exhausted = Self::budget_exhausted(latency_ms, budget_ms);
+        if budget_exhausted && verdict == "PASS" {
+            verdict = "PARTIAL".to_string();
+        }
         let warnings = object
             .get("warnings")
             .and_then(Value::as_array)
@@ -2080,9 +2109,19 @@ impl DashboardServer {
         object.insert("warnings".to_string(), Value::Array(warnings));
         object.insert(
             "latency_ms".to_string(),
-            Self::request_latency_ms()
+            latency_ms
                 .map(|value| serde_json::json!(value))
                 .unwrap_or(Value::Null),
+        );
+        object.insert(
+            "budget_ms".to_string(),
+            budget_ms
+                .map(|value| serde_json::json!(value))
+                .unwrap_or(Value::Null),
+        );
+        object.insert(
+            "budget_exhausted".to_string(),
+            Value::Bool(budget_exhausted),
         );
         object.insert(
             "blake3_digest".to_string(),
@@ -2117,12 +2156,16 @@ impl DashboardServer {
         let event_seq = response
             .and_then(|value| value.get("event_seq"))
             .and_then(Value::as_i64);
+        let duration_ms = Self::request_latency_ms();
+        let budget_ms = Self::requested_budget_ms(url);
         serde_json::json!({
             "operation_id": operation_id,
             "repository_id": repo_id,
             "snapshot_id": snapshot_id,
             "event_seq": event_seq,
-            "duration_ms": Self::request_latency_ms(),
+            "duration_ms": duration_ms,
+            "budget_ms": budget_ms,
+            "budget_exhausted": Self::budget_exhausted(duration_ms, budget_ms),
             "result_state": result_state,
             "error_code": error_code,
         })
@@ -10338,6 +10381,137 @@ mod tests {
         );
         assert_eq!(value["evidence_receipt"]["algorithm"], "BLAKE3");
         assert!(value["latency_ms"].is_null());
+        assert!(value["budget_ms"].is_null());
+        assert_eq!(value["budget_exhausted"], false);
+        let _ = fs::remove_dir_all(temp);
+    }
+
+    #[test]
+    fn test_phase10_budget_exhaustion_never_passes() {
+        let temp = std::env::temp_dir().join(format!("synevid-budget-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&temp);
+        fs::create_dir_all(&temp).unwrap();
+        let server = DashboardServer::new(temp.clone(), "127.0.0.1".to_string(), 0);
+        // Start the per-request timer so latency is measured, then request a
+        // microsecond budget the measurement cannot meet.
+        REQUEST_STARTED_AT.with(|started| *started.borrow_mut() = Some(Instant::now()));
+        std::thread::sleep(Duration::from_millis(2));
+        let response = server.decorate_evidence_response(
+            &Method::Get,
+            "/api/v1/status?budget_ms=0.000001",
+            r#"{"repo_id":"repo-a","coverage_state":"verified","verdict":"PASS"}"#,
+        );
+        REQUEST_STARTED_AT.with(|started| *started.borrow_mut() = None);
+        let value: serde_json::Value = serde_json::from_str(&response).unwrap();
+        assert_eq!(value["verdict"], "PARTIAL");
+        assert_eq!(value["budget_exhausted"], true);
+        assert!(value["budget_ms"].as_f64().is_some());
+        assert!(value["latency_ms"].as_f64().expect("measured") > 0.0);
+        let _ = fs::remove_dir_all(temp);
+    }
+
+    #[test]
+    fn test_phase10_budget_within_limit_keeps_pass() {
+        let temp = std::env::temp_dir().join(format!("synevid-budget-ok-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&temp);
+        fs::create_dir_all(&temp).unwrap();
+        let server = DashboardServer::new(temp.clone(), "127.0.0.1".to_string(), 0);
+        REQUEST_STARTED_AT.with(|started| *started.borrow_mut() = Some(Instant::now()));
+        let response = server.decorate_evidence_response(
+            &Method::Get,
+            "/api/v1/status?budget_ms=60000",
+            r#"{"repo_id":"repo-a","coverage_state":"verified","verdict":"PASS"}"#,
+        );
+        REQUEST_STARTED_AT.with(|started| *started.borrow_mut() = None);
+        let value: serde_json::Value = serde_json::from_str(&response).unwrap();
+        assert_eq!(value["verdict"], "PASS");
+        assert_eq!(value["budget_exhausted"], false);
+        assert_eq!(value["budget_ms"], 60000.0);
+        let _ = fs::remove_dir_all(temp);
+    }
+
+    #[test]
+    fn test_phase10_budget_parsing_rejects_garbage() {
+        assert_eq!(
+            DashboardServer::requested_budget_ms("/x?budget_ms=abc"),
+            None
+        );
+        assert_eq!(DashboardServer::requested_budget_ms("/x?budget_ms=0"), None);
+        assert_eq!(
+            DashboardServer::requested_budget_ms("/x?budget_ms=-5"),
+            None
+        );
+        assert_eq!(DashboardServer::requested_budget_ms("/x"), None);
+        assert_eq!(
+            DashboardServer::requested_budget_ms("/x?budget_ms=50"),
+            Some(50.0)
+        );
+        assert!(!DashboardServer::budget_exhausted(None, Some(1.0)));
+        assert!(!DashboardServer::budget_exhausted(Some(2.0), None));
+        assert!(!DashboardServer::budget_exhausted(Some(1.0), Some(1.0)));
+        assert!(DashboardServer::budget_exhausted(Some(2.0), Some(1.0)));
+    }
+
+    #[test]
+    fn test_phase10_live_events_bounded_and_ordered_under_flood() {
+        let temp = std::env::temp_dir().join(format!("synevid-bp-flood-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&temp);
+        fs::create_dir_all(&temp).unwrap();
+        let server = DashboardServer::new(temp.clone(), "127.0.0.1".to_string(), 0);
+        let mut last_seq = i64::MIN;
+        for index in 0..1_500 {
+            let (seq, _) =
+                server.publish_live_event("phase10.flood", serde_json::json!({ "index": index }));
+            assert!(seq > last_seq, "sequence must increase monotonically");
+            last_seq = seq;
+        }
+        let retained: Vec<i64> = {
+            let events = server.live_events.lock().unwrap();
+            assert!(
+                events.len() <= 1_000,
+                "in-memory live window must stay bounded, got {} after 1500 publishes",
+                events.len()
+            );
+            events
+                .iter()
+                .map(|event| event["seq_id"].as_i64().expect("seq_id"))
+                .collect()
+        };
+        assert!(
+            retained.windows(2).all(|pair| pair[1] == pair[0] + 1),
+            "retained sequences must be contiguous and strictly increasing"
+        );
+        assert_eq!(*retained.last().expect("last seq"), last_seq);
+        let since_zero = server.memory_live_events_since(0);
+        assert_eq!(since_zero.len(), retained.len());
+        assert!(
+            since_zero
+                .windows(2)
+                .all(|pair| pair[1].seq_id == pair[0].seq_id + 1)
+        );
+        let _ = fs::remove_dir_all(temp);
+    }
+
+    #[test]
+    fn test_phase10_live_event_wait_times_out_without_fabricating_events() {
+        let temp = std::env::temp_dir().join(format!("synevid-bp-wait-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&temp);
+        fs::create_dir_all(&temp).unwrap();
+        let server = DashboardServer::new(temp.clone(), "127.0.0.1".to_string(), 0);
+        let storage = server.storage.lock().unwrap().as_ref().unwrap().clone();
+        let started = Instant::now();
+        let events = server
+            .wait_for_live_events(&storage, i64::MAX / 2, Duration::from_millis(60))
+            .unwrap();
+        let elapsed = started.elapsed();
+        assert!(
+            events.is_empty(),
+            "timeout must return empty, never fake events"
+        );
+        assert!(
+            elapsed >= Duration::from_millis(45) && elapsed < Duration::from_secs(5),
+            "wait must honor its timeout window, elapsed {elapsed:?}"
+        );
         let _ = fs::remove_dir_all(temp);
     }
 

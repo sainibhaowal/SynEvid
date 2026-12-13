@@ -5,6 +5,12 @@ edition = "2021"
 rust-version = "1.90"
 publish = false
 
+# Phase 10 harness lib code (percentile/sample_record) uses serde at runtime,
+# not only in tests — these must be real dependencies, not dev-dependencies.
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+
 [dev-dependencies]
 anyhow = { workspace = true }
 blake3 = { workspace = true }
