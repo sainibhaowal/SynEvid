@@ -346,7 +346,7 @@ fn semantic_temp_root_as_file_is_io_error() {
     write(&repo, "a.ts", "export function f(): number { return 1; }\n");
     let head = commit_all(&repo, "c1");
 
-    let mut store = GitObjectStore::discover(&repo).expect("store");
+    let store = GitObjectStore::discover(&repo).expect("store");
     let head_oid = autopsy_temporal::git::ObjectId::from_hex(&head).expect("head id");
     let commit = store.commit(head_oid).expect("commit");
 
