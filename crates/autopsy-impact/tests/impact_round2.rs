@@ -99,8 +99,10 @@ fn max_depth_zero_reports_truncation() {
     graph.add_node(symbol("pkg::b"));
     graph.add_edge(edge("pkg::s", "pkg::b"));
 
-    let mut profile = ImpactProfile::default();
-    profile.max_depth = 0;
+    let profile = ImpactProfile {
+        max_depth: 0,
+        ..ImpactProfile::default()
+    };
     let engine = ImpactEngine::new();
     let query = ImpactQuery {
         seed_symbols: vec![SymbolId::new("pkg::s")],
