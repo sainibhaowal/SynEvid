@@ -834,3 +834,201 @@ fn session_started_snapshot_and_blank_snapshot_id_and_show_receipt() {
         "show closed with receipt"
     );
 }
+
+#[test]
+fn session_negative_exit_and_empty_invoked_and_snapshot_step() {
+    let repo = scratch("session-negative");
+    assert_eq!(run(&repo, &["session", "start"]), 0);
+    let id = only_session_id(&repo);
+
+    // Negative evidence exit code: verdict arms for <0 in close receipt
+    // and trajectory sync; empty invoked argv defaults the event type.
+    assert_eq!(
+        run(
+            &repo,
+            &["session", "record", "--session-id", &id, "--exit-code=-1"]
+        ),
+        0,
+        "record with negative exit and no invoked command"
+    );
+    let store = store_json(&repo);
+    assert_eq!(store["sessions"][&id]["steps"][0]["exit_code"], -1);
+    assert_eq!(
+        run(&repo, &["session", "close", "--session-id", &id]),
+        3,
+        "negative evidence verdict is unknown -> close fails"
+    );
+    assert_eq!(
+        store_json(&repo)["sessions"][&id]["receipt"]["verdict"],
+        "unknown"
+    );
+
+    // Snapshot-pinned step is hashed into the forensic report on close.
+    let repo2 = scratch("session-snap-step");
+    assert_eq!(run(&repo2, &["session", "start"]), 0);
+    let id2 = only_session_id(&repo2);
+    assert_eq!(
+        run(
+            &repo2,
+            &[
+                "session",
+                "record",
+                "--session-id",
+                &id2,
+                "--exit-code",
+                "0",
+                "--snapshot-id",
+                "snap-1",
+                "--",
+                "verify",
+            ]
+        ),
+        0
+    );
+    assert_eq!(run(&repo2, &["session", "close", "--session-id", &id2]), 0);
+    assert_eq!(
+        store_json(&repo2)["sessions"][&id2]["steps"][0]["snapshot_id"],
+        "snap-1"
+    );
+}
+
+#[test]
+fn session_storage_poisoned_sync_paths_are_ignored() {
+    let repo = scratch("session-poisoned");
+    // storage.db as a directory: get_storage fails inside the sync helpers,
+    // which must degrade silently (session lifecycle itself still works).
+    fs::create_dir_all(repo.join(".autopsy/storage.db")).unwrap();
+    assert_eq!(
+        run(&repo, &["session", "start"]),
+        0,
+        "start survives poisoned storage"
+    );
+    let id = only_session_id(&repo);
+    assert_eq!(
+        run(
+            &repo,
+            &[
+                "session",
+                "record",
+                "--session-id",
+                &id,
+                "--exit-code",
+                "0",
+                "--",
+                "verify"
+            ]
+        ),
+        0,
+        "record survives poisoned storage"
+    );
+    assert_eq!(run(&repo, &["session", "close", "--session-id", &id]), 0);
+}
+
+#[test]
+fn session_start_autopsy_as_file_and_preseeded_fail_report() {
+    // .autopsy as a regular file: save_store cannot create the parent dir.
+    let repo = scratch("session-file-autopsy");
+    fs::write(repo.join(".autopsy"), "i am a file").unwrap();
+    assert_eq!(
+        run(&repo, &["session", "start"]),
+        3,
+        "save into a file-blocked .autopsy fails"
+    );
+
+    // Pre-seeded fail receipt with no failing steps: report guidance falls
+    // back to the receipt's evidence step.
+    let repo2 = scratch("session-preseeded");
+    write(
+        &repo2,
+        ".autopsy/sessions.json",
+        "{\"format_version\":\"0.0.1\",\"sessions\":{\"seeded1\":{\"session_id\":\"seeded1\",\"status\":\"open\",\"started_snapshot\":null,\"steps\":[],\"receipt\":{\"verdict\":\"fail\",\"evidence_exit_code\":2,\"evidence_step\":\"verify\",\"steps\":0,\"session_id\":\"seeded1\"}}}}",
+    );
+    assert_eq!(
+        run(&repo2, &["session", "report", "--session-id", "seeded1"]),
+        0,
+        "report over a pre-seeded fail receipt"
+    );
+}
+
+#[test]
+fn workspace_duplicate_entry_ids_in_corrupt_store_error() {
+    let ws = scratch("ws-dup-ids");
+    write(
+        &ws,
+        ".autopsy/workspace.json",
+        "{\"format_version\":\"0.0.1\",\"entries\":{\"k1\":{\"id\":\"dup\",\"path\":\"plainname\",\"accessible\":true,\"analyzed\":false},\"k2\":{\"id\":\"dup\",\"path\":\"x/y\",\"accessible\":true,\"analyzed\":false}}}",
+    );
+    let repo = scratch("ws-dup-register-target");
+    assert_eq!(
+        run(&ws, &["workspace", "register", &repo.to_string_lossy()]),
+        3,
+        "registry duplicate id surfaces as a storage error on register"
+    );
+    assert_eq!(
+        run(&ws, &["workspace", "list"]),
+        3,
+        "registry duplicate id surfaces as a storage error on list"
+    );
+}
+
+#[test]
+fn workspace_list_inaccessible_only_and_init_defaults() {
+    // Only inaccessible entries registered: list still succeeds.
+    let ws = scratch("ws-inaccessible");
+    assert_eq!(
+        run(
+            &ws,
+            &[
+                "workspace",
+                "register",
+                &ws.join("missing-repo").to_string_lossy()
+            ]
+        ),
+        0
+    );
+    assert_eq!(
+        run(&ws, &["workspace", "list"]),
+        0,
+        "list with only inaccessible repos"
+    );
+
+    // No recognized source files: init defaults the language set to typescript.
+    let repo = scratch("init-default-lang");
+    write(&repo, "notes.txt", "plain\n");
+    assert_eq!(run(&repo, &["init"]), 0);
+    let toml = fs::read_to_string(repo.join("autopsy.toml")).unwrap();
+    assert!(
+        toml.contains("**/*.ts"),
+        "default typescript include: {toml}"
+    );
+}
+
+#[test]
+fn init_skips_symlinks_and_bounds_entry_scan() {
+    let repo = scratch("init-symlink");
+    write(&repo, "src/lib.rs", "pub fn f() {}\n");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(repo.join("src/lib.rs"), repo.join("src/link.py")).unwrap();
+    #[cfg(windows)]
+    let _ = std::os::windows::fs::symlink_file(repo.join("src/lib.rs"), repo.join("src/link.py"));
+    assert_eq!(run(&repo, &["init"]), 0);
+    let toml = fs::read_to_string(repo.join("autopsy.toml")).unwrap();
+    assert!(toml.contains("**/*.rs"), "real rust detected: {toml}");
+    assert!(
+        !toml.contains("**/*.py"),
+        "symlinked python must not be detected: {toml}"
+    );
+
+    // Entry bound: thousands of files still init successfully (scan stops
+    // at the bound instead of walking forever).
+    let big = scratch("init-many-files");
+    for i in 0..5100 {
+        fs::write(big.join(format!("f{i}.txt")), "x").unwrap();
+    }
+    assert_eq!(
+        run(&big, &["init"]),
+        0,
+        "init over a >5000-entry tree completes"
+    );
+    assert!(big.join("autopsy.toml").is_file());
+}

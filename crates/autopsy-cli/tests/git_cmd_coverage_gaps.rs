@@ -369,4 +369,78 @@ fn git_undo_without_checkpoint_and_nonrepo_errors() {
         3,
         "diff-file on non-repo"
     );
+    assert_eq!(
+        run(&plain, &["git", "unstage", "a.txt"]),
+        3,
+        "unstage on non-repo"
+    );
+}
+
+#[test]
+fn git_mutation_error_branches_and_merge_json() {
+    let repo = init_repo("mutate-errors");
+    write(&repo, "a.txt", "a\n");
+    commit_all(&repo, "c1", 1_700_000_000);
+
+    // Nothing staged: the engine permits an empty commit (measured exit 0);
+    // a non-repository commit is the hard error path.
+    assert_eq!(
+        run(&repo, &["git", "commit", "--message", "empty"]),
+        0,
+        "empty commit is permitted by the git engine"
+    );
+    let plain = scratch("commit-nonrepo");
+    assert_eq!(
+        run(&plain, &["git", "commit", "--message", "x"]),
+        3,
+        "commit on a non-repository fails"
+    );
+    // Switch to a missing branch is a lenient no-op in the engine
+    // (measured exit 0); an unknown action is the hard error.
+    assert_eq!(
+        run(
+            &repo,
+            &["git", "branch", "ghost-branch", "--action", "switch"]
+        ),
+        0,
+        "switch to a missing branch is a no-op in the engine"
+    );
+    assert_eq!(
+        run(&plain, &["git", "branch", "main", "--action", "create"]),
+        3,
+        "branch create on a non-repository fails"
+    );
+    // Merge of a missing branch is a lenient no-op in the engine (measured
+    // exit 0); merging on a non-repository is the hard error.
+    assert_eq!(
+        run(&repo, &["git", "merge", "ghost-branch"]),
+        0,
+        "merge of a missing branch is a no-op in the engine"
+    );
+    assert_eq!(
+        run(&plain, &["git", "merge", "main"]),
+        3,
+        "merge on a non-repository fails"
+    );
+
+    // Merge JSON format on a disjoint branch.
+    assert_eq!(
+        run(&repo, &["git", "branch", "feature", "--action", "create"]),
+        0
+    );
+    assert_eq!(
+        run(&repo, &["git", "branch", "feature", "--action", "switch"]),
+        0
+    );
+    write(&repo, "feat.txt", "feature\n");
+    commit_all(&repo, "feature", 1_700_001_000);
+    assert_eq!(
+        run(&repo, &["git", "branch", "main", "--action", "switch"]),
+        0
+    );
+    assert_eq!(
+        run(&repo, &["--format", "json", "git", "merge", "feature"]),
+        0,
+        "merge json"
+    );
 }

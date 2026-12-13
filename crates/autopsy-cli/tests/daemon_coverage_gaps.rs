@@ -18,6 +18,7 @@ use autopsy_cli::daemon::{
 };
 use autopsy_cli::extensions::ContractProtocol;
 use autopsy_cli::{CliImpactDirection, run_cli};
+use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -104,7 +105,12 @@ fn start_fake_daemon() -> FakeDaemon {
                     )
                 }
             };
-            let _ = stream.write_all(response.as_bytes());
+            let _ = if mode == 4 {
+                // Non-UTF-8 garbage payload (client must reject, not panic).
+                stream.write_all(&[0xff, 0xfe, 0xfd, 0x80])
+            } else {
+                stream.write_all(response.as_bytes())
+            };
             let _ = stream.flush();
         }
     });
@@ -889,6 +895,172 @@ fn daemon_mode_commands_end_to_end_over_fake_http() {
         0,
         "daemon reachable again after restore"
     );
+
+    // --- env-driven headers: client id, lease id, host, non-UTF8 ----------
+    set_env("SYNEVID_CLIENT_ID", "custom-client-1");
+    assert_eq!(fetch_status_for_client("cli").unwrap()["status"], "ok");
+    set_env("SYNEVID_CLIENT_ID", "   ");
+    assert_eq!(fetch_status_for_client("mcp").unwrap()["status"], "ok");
+    remove_env("SYNEVID_CLIENT_ID");
+
+    set_env("SYNEVID_LEASE_ID", "lease-9");
+    assert_eq!(run(&["autopsy", "status"]), 0, "status with lease env");
+    remove_env("SYNEVID_LEASE_ID");
+
+    set_env("SYNEVID_DAEMON_HOST", "256.256.256.256");
+    assert_ne!(
+        run(&["autopsy", "status"]),
+        0,
+        "unresolvable daemon host must fail"
+    );
+    remove_env("SYNEVID_DAEMON_HOST");
+    assert_eq!(
+        run(&["autopsy", "status"]),
+        0,
+        "daemon reachable after host restore"
+    );
+
+    MODE.store(4, Ordering::SeqCst);
+    assert_ne!(
+        run(&["autopsy", "--repo-root", ".", "verify"]),
+        0,
+        "non-UTF-8 daemon response must fail"
+    );
+    MODE.store(0, Ordering::SeqCst);
+
+    // --- analytics client flags + blast top_k -------------------------------
+    assert_eq!(
+        fetch_analytics_report_for_client("tui", true, true).unwrap()["report_id"],
+        "rep-1"
+    );
+    assert_eq!(
+        fetch_blast_radius(
+            &cli,
+            "component:default/checkout",
+            None,
+            None,
+            false,
+            false,
+            Some(7)
+        )
+        .unwrap()["status"],
+        "ok"
+    );
+
+    // --- impact with every option via daemon -------------------------------
+    assert_eq!(
+        run(&[
+            "autopsy",
+            "--repo-root",
+            ".",
+            "impact",
+            "--symbol",
+            "calculate",
+            "--direction",
+            "backward",
+            "--snapshot-id",
+            "snap-9",
+            "--edge-kinds",
+            "calls",
+            "--top-k",
+            "3",
+        ]),
+        0,
+        "impact with direction/snapshot/edge-kinds/top-k via daemon"
+    );
+
+    // --- remaining session daemon arms ---------------------------------------
+    for action in ["show", "close", "report", "list"] {
+        let mut args: Vec<&str> = vec!["autopsy", "--repo-root", ".", "session", action];
+        if action != "list" {
+            args.extend(["--session-id", "s1"]);
+        }
+        assert_eq!(run(&args), 0, "session {action} via daemon");
+    }
+
+    // --- git branch/tag optionless variants via daemon -----------------------
+    assert_eq!(
+        run(&[
+            "autopsy",
+            "--repo-root",
+            ".",
+            "git",
+            "branch",
+            "--action",
+            "create"
+        ]),
+        0,
+        "git branch without a name via daemon"
+    );
+    assert_eq!(
+        run(&["autopsy", "--repo-root", ".", "git", "tag", "vplain"]),
+        0,
+        "git tag without target/delete via daemon"
+    );
+
+    // --- telemetry salt from file via daemon ---------------------------------
+    let salt_path = std::env::temp_dir().join(format!(
+        "autopsy-cli-daemon-salt-{}.txt",
+        std::process::id()
+    ));
+    fs::write(&salt_path, format!("{}\n", "b".repeat(64))).unwrap();
+    assert_eq!(
+        run(&[
+            "autopsy",
+            "--repo-root",
+            ".",
+            "telemetry",
+            "traces.json",
+            "--salt-file",
+            salt_path.to_str().unwrap(),
+        ]),
+        0,
+        "telemetry --salt-file via daemon"
+    );
+    let _ = fs::remove_file(&salt_path);
+
+    // --- attach to a regular file is rejected before any request ------------
+    let file_target = std::env::temp_dir().join(format!(
+        "autopsy-cli-attach-file-{}.txt",
+        std::process::id()
+    ));
+    fs::write(&file_target, "not a directory").unwrap();
+    assert_ne!(
+        run(&[
+            "autopsy",
+            "--offline",
+            "--repo-root",
+            ".",
+            "attach",
+            file_target.to_str().unwrap(),
+        ]),
+        0,
+        "attach to a file must fail with ERR-REPO-001"
+    );
+    let _ = fs::remove_file(&file_target);
+
+    let recorded = requests_text(&fake);
+    for needle in [
+        "X-Synevid-Client-Id: custom-client-1",
+        "X-Synevid-Client-Id: mcp:default",
+        "X-Synevid-Lease-Id: lease-9",
+        "compact=true",
+        "evidence=true",
+        "\"top_k\":7",
+        "direction=backward",
+        "snapshot_id=snap-9",
+        "edge_kinds=calls",
+        "top_k=3",
+        "\"action\":\"show\"",
+        "\"action\":\"close\"",
+        "\"action\":\"report\"",
+        "\"action\":\"list\"",
+    ] {
+        assert!(
+            recorded.contains(needle),
+            "recorded requests missing {needle:?}"
+        );
+    }
 
     remove_env("SYNEVID_DAEMON_PORT");
     remove_env("SYNEVID_LOOPBACK_TOKEN");
