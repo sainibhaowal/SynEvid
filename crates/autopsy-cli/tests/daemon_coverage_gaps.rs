@@ -10,9 +10,12 @@
 //! (`SYNEVID_DAEMON_PORT` etc. are process-global); do not parallelise.
 
 use autopsy_cli::daemon::{
-    fetch_edges, fetch_find, fetch_impact_for_client, fetch_live_events_for_client,
-    fetch_map, fetch_status_for_client,
+    fetch_analytics_report, fetch_blast_radius, fetch_catalog, fetch_cochange,
+    fetch_contract_dist, fetch_diff, fetch_edges, fetch_find, fetch_git,
+    fetch_impact_for_client, fetch_lineage, fetch_live_events_for_client, fetch_map,
+    fetch_session, fetch_status_for_client, fetch_telemetry, fetch_temporal, fetch_test_select,
 };
+use autopsy_cli::extensions::ContractProtocol;
 use autopsy_cli::{CliImpactDirection, run_cli};
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -137,17 +140,44 @@ fn daemon_mode_commands_end_to_end_over_fake_http() {
 
     // --- daemon-mode commands through the full dispatch -----------------
     assert_eq!(run(&["autopsy", "status"]), 0, "status via daemon");
-    assert_eq!(run(&["autopsy", "active-repo"]), 0, "active-repo via daemon");
-    assert_eq!(run(&["autopsy", "events", "--since-seq", "5"]), 0, "events via daemon");
+    assert_eq!(
+        run(&["autopsy", "active-repo"]),
+        0,
+        "active-repo via daemon"
+    );
+    assert_eq!(
+        run(&["autopsy", "events", "--since-seq", "5"]),
+        0,
+        "events via daemon"
+    );
     assert_eq!(run(&["autopsy", "disconnect"]), 0, "disconnect via daemon");
     assert_eq!(
-        run(&["autopsy", "--repo-root", ".", "impact", "--symbol", "calculate"]),
+        run(&[
+            "autopsy",
+            "--repo-root",
+            ".",
+            "impact",
+            "--symbol",
+            "calculate"
+        ]),
         0,
         "impact via daemon"
     );
-    assert_eq!(run(&["autopsy", "--repo-root", ".", "verify"]), 0, "verify via daemon");
-    assert_eq!(run(&["autopsy", "--repo-root", ".", "symbols"]), 0, "symbols via daemon");
-    assert_eq!(run(&["autopsy", "--repo-root", ".", "baseline"]), 0, "baseline via daemon");
+    assert_eq!(
+        run(&["autopsy", "--repo-root", ".", "verify"]),
+        0,
+        "verify via daemon"
+    );
+    assert_eq!(
+        run(&["autopsy", "--repo-root", ".", "symbols"]),
+        0,
+        "symbols via daemon"
+    );
+    assert_eq!(
+        run(&["autopsy", "--repo-root", ".", "baseline"]),
+        0,
+        "baseline via daemon"
+    );
     assert_eq!(
         run(&["autopsy", "--repo-root", ".", "analytics-report"]),
         0,
@@ -167,17 +197,43 @@ fn daemon_mode_commands_end_to_end_over_fake_http() {
     // recursion (connect -> default -> execute -> connect ...) whenever
     // the daemon was reachable. With the fake daemon up they must now
     // fall back to local execution and terminate.
-    assert_eq!(run(&["autopsy", "tools"]), 0, "tools daemon-mode fallback (recursion regression)");
-    assert_eq!(run(&["autopsy", "version"]), 0, "version daemon-mode fallback");
+    assert_eq!(
+        run(&["autopsy", "tools"]),
+        0,
+        "tools daemon-mode fallback (recursion regression)"
+    );
+    assert_eq!(
+        run(&["autopsy", "version"]),
+        0,
+        "version daemon-mode fallback"
+    );
 
     // Output formats exercise print_result's Json and Sarif arms.
     assert_eq!(
-        run(&["autopsy", "--format", "json", "--repo-root", ".", "impact", "--symbol", "calculate"]),
+        run(&[
+            "autopsy",
+            "--format",
+            "json",
+            "--repo-root",
+            ".",
+            "impact",
+            "--symbol",
+            "calculate"
+        ]),
         0,
         "impact json format"
     );
     assert_eq!(
-        run(&["autopsy", "--format", "sarif", "--repo-root", ".", "impact", "--symbol", "calculate"]),
+        run(&[
+            "autopsy",
+            "--format",
+            "sarif",
+            "--repo-root",
+            ".",
+            "impact",
+            "--symbol",
+            "calculate"
+        ]),
         0,
         "impact sarif format"
     );
@@ -185,15 +241,29 @@ fn daemon_mode_commands_end_to_end_over_fake_http() {
     // --- direct fetch_*_for_client calls (client_type propagation) -------
     let cli = cli_for_test();
     assert_eq!(fetch_status_for_client("mcp").unwrap()["status"], "ok");
-    assert_eq!(fetch_live_events_for_client(3, "tui").unwrap()["status"], "ok");
-    assert_eq!(fetch_impact_for_client("mySeed", "web").unwrap()["status"], "ok");
+    assert_eq!(
+        fetch_live_events_for_client(3, "tui").unwrap()["status"],
+        "ok"
+    );
+    assert_eq!(
+        fetch_impact_for_client("mySeed", "web").unwrap()["status"],
+        "ok"
+    );
     assert_eq!(
         fetch_find(&cli, "calc", None, true, 10, 0, None).unwrap()["status"],
         "ok"
     );
     assert_eq!(
-        fetch_edges(&cli, "src/a.ts::f", CliImpactDirection::Backward, None, 10, 0, None)
-            .unwrap()["status"],
+        fetch_edges(
+            &cli,
+            "src/a.ts::f",
+            CliImpactDirection::Backward,
+            None,
+            10,
+            0,
+            None
+        )
+        .unwrap()["status"],
         "ok"
     );
     assert_eq!(fetch_map(&cli, 5, None, None).unwrap()["status"], "ok");
@@ -217,22 +287,148 @@ fn daemon_mode_commands_end_to_end_over_fake_http() {
         "X-Synevid-Client-Type: web",
         "Authorization: Bearer test-token-123",
     ] {
-        assert!(recorded.contains(needle), "recorded requests missing {needle:?}:\n{recorded}");
+        assert!(
+            recorded.contains(needle),
+            "recorded requests missing {needle:?}:\n{recorded}"
+        );
     }
+
+    // --- remaining daemon-mode commands via CLI dispatch ------------------
+    assert_eq!(run(&["autopsy", "--repo-root", ".", "temporal"]), 0, "temporal via daemon");
+    assert_eq!(run(&["autopsy", "--repo-root", ".", "lineage"]), 0, "lineage via daemon");
+    assert_eq!(run(&["autopsy", "--repo-root", ".", "cochange"]), 0, "cochange via daemon");
+    assert_eq!(
+        run(&["autopsy", "--repo-root", ".", "contract-dist", "a.json", "b.json"]),
+        0,
+        "contract-dist via daemon"
+    );
+    assert_eq!(
+        run(&["autopsy", "--repo-root", ".", "test-select", "--changed", "src/a.ts"]),
+        0,
+        "test-select via daemon"
+    );
+    assert_eq!(run(&["autopsy", "--repo-root", ".", "catalog"]), 0, "catalog via daemon");
+    assert_eq!(
+        run(&["autopsy", "--repo-root", ".", "blast-radius", "component:default/checkout"]),
+        0,
+        "blast-radius via daemon"
+    );
+    let salt = "a".repeat(64);
+    assert_eq!(
+        run(&["autopsy", "--repo-root", ".", "telemetry", "traces.json", "--salt", &salt]),
+        0,
+        "telemetry via daemon"
+    );
+    assert_eq!(run(&["autopsy", "--repo-root", ".", "diff"]), 0, "diff via daemon");
+
+    // --- direct fetch_* calls (optional-field branches) -------------------
+    assert_eq!(fetch_diff(&cli, Some("HEAD~1"), Some("HEAD")).unwrap()["status"], "ok");
+    assert_eq!(fetch_diff(&cli, None, None).unwrap()["status"], "ok");
+    assert_eq!(
+        fetch_temporal(&cli, Some("HEAD~1"), 10, true, true, Some(5)).unwrap()["status"],
+        "ok"
+    );
+    assert_eq!(fetch_temporal(&cli, None, 10, false, false, None).unwrap()["status"], "ok");
+    assert_eq!(
+        fetch_lineage(&cli, Some("HEAD~1"), Some("HEAD"), Some(0.5), Some(0.1), 100, 1000, true, true, Some(3))
+            .unwrap()["status"],
+        "ok"
+    );
+    assert_eq!(
+        fetch_lineage(&cli, None, None, None, None, 100, 1000, false, false, None).unwrap()["status"],
+        "ok"
+    );
+    assert_eq!(
+        fetch_cochange(&cli, 3600, 100, 50, 2, true, true, Some(4)).unwrap()["status"],
+        "ok"
+    );
+    assert_eq!(
+        fetch_contract_dist(&cli, std::path::Path::new("a.json"), std::path::Path::new("b.json"), ContractProtocol::Openapi, true, true, Some(2))
+            .unwrap()["status"],
+        "ok"
+    );
+    assert_eq!(
+        fetch_contract_dist(&cli, std::path::Path::new("a.json"), std::path::Path::new("b.json"), ContractProtocol::Pact, false, false, None)
+            .unwrap()["status"],
+        "ok"
+    );
+    assert_eq!(
+        fetch_test_select(&cli, vec!["src/a.ts".to_string()], vec![std::path::PathBuf::from("cov.lcov")], true, true)
+            .unwrap()["status"],
+        "ok"
+    );
+    assert_eq!(
+        fetch_catalog(&cli, Some(std::path::Path::new(".")), Some(2048), true, true, Some(2)).unwrap()["status"],
+        "ok"
+    );
+    assert_eq!(
+        fetch_catalog(&cli, None, None, false, false, None).unwrap()["status"],
+        "ok"
+    );
+    assert_eq!(
+        fetch_blast_radius(&cli, "group:default/team", Some(std::path::Path::new(".")), Some(1024), false, false, None)
+            .unwrap()["status"],
+        "ok"
+    );
+    assert_eq!(
+        fetch_telemetry(&cli, std::path::Path::new("traces.json"), "salt", Some(std::path::Path::new("surface.json")), 5, true, true, true, true, Some(9))
+            .unwrap()["status"],
+        "ok"
+    );
+    assert_eq!(
+        fetch_telemetry(&cli, std::path::Path::new("traces.json"), "salt", None, 5, false, false, false, false, None)
+            .unwrap()["status"],
+        "ok"
+    );
+    assert_eq!(fetch_git(&cli, "status", &[]).unwrap()["status"], "ok");
+    assert_eq!(
+        fetch_git(&cli, "diff", &["--base".to_string(), "HEAD~1".to_string()]).unwrap()["status"],
+        "ok"
+    );
+    assert_eq!(
+        fetch_session(&cli, "record", Some("s1"), Some(vec!["verify".to_string()]), Some(0), Some("snap"), Some("note"))
+            .unwrap()["status"],
+        "ok"
+    );
+    assert_eq!(
+        fetch_analytics_report(&cli, "markdown", true, true, Some("verified"), Some("error"))
+            .unwrap()["report_id"],
+        "rep-1"
+    );
 
     // --- error surfacing ---------------------------------------------------
     MODE.store(1, Ordering::SeqCst);
-    assert_ne!(run(&["autopsy", "--repo-root", ".", "verify"]), 0, "HTTP 500 must fail");
+    assert_ne!(
+        run(&["autopsy", "--repo-root", ".", "verify"]),
+        0,
+        "HTTP 500 must fail"
+    );
     MODE.store(2, Ordering::SeqCst);
-    assert_ne!(run(&["autopsy", "--repo-root", ".", "verify"]), 0, "invalid JSON must fail");
+    assert_ne!(
+        run(&["autopsy", "--repo-root", ".", "verify"]),
+        0,
+        "invalid JSON must fail"
+    );
     MODE.store(3, Ordering::SeqCst);
-    assert_ne!(run(&["autopsy", "--repo-root", ".", "verify"]), 0, "incomplete response must fail");
+    assert_ne!(
+        run(&["autopsy", "--repo-root", ".", "verify"]),
+        0,
+        "incomplete response must fail"
+    );
     MODE.store(0, Ordering::SeqCst);
 
     set_env("SYNEVID_DAEMON_PORT", "not-a-port");
-    assert_ne!(run(&["autopsy", "status"]), 0, "invalid daemon port must be a config error");
+    assert_ne!(
+        run(&["autopsy", "status"]),
+        0,
+        "invalid daemon port must be a config error"
+    );
     set_env("SYNEVID_DAEMON_PORT", fake.port.to_string());
-    assert_eq!(run(&["autopsy", "status"]), 0, "daemon reachable again after restore");
+    assert_eq!(
+        run(&["autopsy", "status"]),
+        0,
+        "daemon reachable again after restore"
+    );
 
     remove_env("SYNEVID_DAEMON_PORT");
     remove_env("SYNEVID_LOOPBACK_TOKEN");
