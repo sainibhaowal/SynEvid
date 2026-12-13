@@ -108,16 +108,11 @@ fn packed_objects_read_and_prefetch_both_delta_flavours() {
             "latest revision content"
         );
 
-        // Parallel prefetch across pack chunks.
-        store.preload_packed_objects(100_000);
-        let again = store
-            .blob(blob_oid)
-            .expect("blob still reads after prefetch");
-        assert_eq!(again.len(), text.len());
-
-        // Read EVERY revision's big.txt blob: delta chains (ofs or ref,
-        // per flavour) are traversed when resolving the older versions,
-        // not just the newest full/base object.
+        // Read EVERY revision's big.txt blob BEFORE prefetch: delta
+        // chains (ofs or ref, per flavour) are traversed by raw_object
+        // when resolving the older versions, not just the newest
+        // full/base object. (After preload these would be cache hits and
+        // the delta-decoding arms would never run.)
         let revs = git(&repo, &["rev-list", "--reverse", "HEAD"], None);
         for (index, rev_hex) in revs.lines().enumerate() {
             let rev_oid = ObjectId::from_hex(rev_hex).expect("rev id");
@@ -134,6 +129,13 @@ fn packed_objects_read_and_prefetch_both_delta_flavours() {
                 "revision {index} content"
             );
         }
+
+        // Parallel prefetch across pack chunks.
+        store.preload_packed_objects(100_000);
+        let again = store
+            .blob(blob_oid)
+            .expect("blob still reads after prefetch");
+        assert_eq!(again.len(), text.len());
 
         // ObjectId hex roundtrip + from_bytes path via resolve of full id.
         let hex = head.to_hex();

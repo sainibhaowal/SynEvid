@@ -47,6 +47,20 @@ fn git(repo: &Path, args: &[&str]) {
     );
 }
 
+fn git_out(repo: &Path, args: &[&str]) -> String {
+    let out = Command::new("git")
+        .args(args)
+        .current_dir(repo)
+        .output()
+        .expect("git runnable");
+    assert!(
+        out.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
+}
+
 fn j(s: &str) -> Value {
     serde_json::from_str(s).unwrap_or_else(|e| panic!("handler returned non-JSON ({e}): {s}"))
 }
@@ -318,6 +332,78 @@ fn storage_dup_open_and_empty_universe_arms() {
     assert_eq!(universe["coverage_state"], "unknown", "{universe}");
     let universe_2d = j(&server.handle_graph_universe("?dim=2d"));
     assert_eq!(universe_2d["dimensions"], "2D", "{universe_2d}");
+}
+
+#[test]
+fn git_head_resolution_shapes() {
+    use synevid_ui::indexer::git_head;
+
+    // Symbolic HEAD with only a packed ref (loose ref pruned by gc).
+    let repo = scratch("githead-packed");
+    git(&repo, &["init", "-b", "main"]);
+    git(&repo, &["config", "user.name", "Test User"]);
+    git(&repo, &["config", "user.email", "test@test.com"]);
+    git(&repo, &["config", "commit.gpgsign", "false"]);
+    write(&repo, "a.ts", "export const a = 1;\n");
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-m", "c1"]);
+    let head_oid = git_out(&repo, &["rev-parse", "HEAD"]);
+    git(&repo, &["gc", "--quiet", "--prune=now"]);
+    assert!(
+        repo.join(".git/packed-refs").exists(),
+        "gc wrote packed-refs"
+    );
+    let (branch, oid) = git_head(&repo);
+    assert_eq!(branch.as_deref(), Some("main"), "packed branch resolves");
+    assert_eq!(
+        oid.as_deref(),
+        Some(head_oid.as_str()),
+        "packed oid resolves"
+    );
+
+    // Detached HEAD: raw oid in .git/HEAD.
+    let repo2 = scratch("githead-detached");
+    git(&repo2, &["init", "-b", "main"]);
+    git(&repo2, &["config", "user.name", "Test User"]);
+    git(&repo2, &["config", "user.email", "test@test.com"]);
+    git(&repo2, &["config", "commit.gpgsign", "false"]);
+    write(&repo2, "a.ts", "export const a = 1;\n");
+    git(&repo2, &["add", "-A"]);
+    git(&repo2, &["commit", "-m", "c1"]);
+    let head2 = git_out(&repo2, &["rev-parse", "HEAD"]);
+    git(&repo2, &["checkout", "--detach", "HEAD"]);
+    let (branch2, oid2) = git_head(&repo2);
+    assert_eq!(branch2, None, "detached has no branch");
+    assert_eq!(oid2.as_deref(), Some(head2.as_str()));
+
+    // Empty branch reference: (None, None) rather than a bogus branch.
+    fs::write(repo2.join(".git/HEAD"), "ref: refs/heads/\n").unwrap();
+    assert_eq!(git_head(&repo2), (None, None));
+
+    // Garbage HEAD content: (None, None).
+    fs::write(repo2.join(".git/HEAD"), "banana\n").unwrap();
+    assert_eq!(git_head(&repo2), (None, None));
+
+    // Oversize packed-refs (>4MiB) with no loose ref: unresolved, not read.
+    let repo3 = scratch("githead-oversize-packed");
+    git(&repo3, &["init", "-b", "main"]);
+    git(&repo3, &["config", "user.name", "Test User"]);
+    git(&repo3, &["config", "user.email", "test@test.com"]);
+    git(&repo3, &["config", "commit.gpgsign", "false"]);
+    write(&repo3, "a.ts", "export const a = 1;\n");
+    git(&repo3, &["add", "-A"]);
+    git(&repo3, &["commit", "-m", "c1"]);
+    let head3 = git_out(&repo3, &["rev-parse", "HEAD"]);
+    fs::remove_file(repo3.join(".git/refs/heads/main")).unwrap();
+    let padding = "#".repeat(4 * 1024 * 1024 + 16);
+    fs::write(
+        repo3.join(".git/packed-refs"),
+        format!("{padding}\n{head3} refs/heads/main\n"),
+    )
+    .unwrap();
+    let (branch3, oid3) = git_head(&repo3);
+    assert_eq!(branch3.as_deref(), Some("main"));
+    assert_eq!(oid3, None, "oversize packed-refs must not be read");
 }
 
 fn wait_for_event(server: &DashboardServer, needle: &str, budget: Duration) -> bool {
