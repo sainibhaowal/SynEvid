@@ -108,16 +108,16 @@ impl RepositoryManager {
                 .to_string()
         });
 
-        // Check if already registered
-        {
-            let repos = self.repositories.read();
-            if let Some(existing) = repos.get(&repo_id) {
-                let mut repos_mut = self.repositories.write();
-                if let Some(r) = repos_mut.get_mut(&repo_id) {
-                    r.last_accessed = current_timestamp();
-                }
-                return Ok(existing.clone());
+        // Check if already registered. The read guard must be dropped
+        // before acquiring the write lock: parking_lot RwLock would
+        // deadlock (same thread holds read, waits for write) — found by
+        // daemon coverage-gap tests re-registering a repo, 2026-12-13.
+        let existing = self.repositories.read().get(&repo_id).cloned();
+        if let Some(existing) = existing {
+            if let Some(r) = self.repositories.write().get_mut(&repo_id) {
+                r.last_accessed = current_timestamp();
             }
+            return Ok(existing);
         }
 
         // Open repository storage
@@ -219,16 +219,28 @@ impl RepositoryManager {
     pub async fn remove_repository(&self, repo_id: &str) -> Result<(), String> {
         let mut repos = self.repositories.write();
         repos.remove(repo_id);
+        drop(repos);
 
-        // Clear active if it was this one
-        let mut active = self.active_repo_id.write();
-        if active.as_ref() == Some(&repo_id.to_string()) {
-            *active = None;
-        }
+        // Clear active if it was this one (remembered BEFORE clearing:
+        // the persist branch below previously re-checked the already
+        // cleared value, so it never ran, and the central storage row
+        // was never deleted either — removed repos resurrected on
+        // restart. Found by daemon coverage-gap tests, 2026-12-13.)
+        let was_active = {
+            let mut active = self.active_repo_id.write();
+            let was = active.as_ref() == Some(&repo_id.to_string());
+            if was {
+                *active = None;
+            }
+            was
+        };
 
         // Persist removal
         if let Some(storage) = self.storage.lock().unwrap().as_ref() {
-            if active.as_ref() == Some(&repo_id.to_string()) {
+            storage
+                .remove_repository(repo_id)
+                .map_err(|e| format!("Failed to remove repository: {}", e))?;
+            if was_active {
                 storage
                     .set_daemon_state("active_repo_id", "")
                     .map_err(|e| format!("Failed to clear active repo: {}", e))?;

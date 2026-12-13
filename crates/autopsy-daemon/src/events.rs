@@ -109,11 +109,16 @@ impl EventStore {
 
     /// Append an event to the store
     pub async fn append(&self, mut event: EventRecord) -> EventSeq {
-        // Assign sequence ID
+        // Assign sequence ID. next_seq starts at MAX(seq)+1 (see new()), so
+        // assign-then-increment gives gapless seqs and latest_seq() (next-1)
+        // is exactly the last assigned seq. Pre-incrementing here skipped
+        // a seq and made latest_seq lag the newest event by one (found by
+        // daemon coverage-gap tests, 2026-12-13).
         let seq = {
             let mut next = self.next_seq.lock().unwrap();
+            let seq = *next;
             *next += 1;
-            *next
+            seq
         };
         event.seq_id = seq;
 
