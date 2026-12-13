@@ -653,3 +653,59 @@ impl PredictiveRanking {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plan_with(coverage: CoverageState) -> SelectionPlan {
+        SelectionPlan {
+            selected_tests: BTreeSet::from(["src/a.test.ts::works".to_string()]),
+            selected_suites: BTreeSet::from(["src/a.test.ts".to_string()]),
+            affected_sources: BTreeSet::from(["src/a.ts".to_string()]),
+            unrulable_out_suites: BTreeSet::new(),
+            fallback: SelectionFallback::None,
+            coverage,
+            reasons: Vec::new(),
+            total_suites: 1,
+            total_tests: 1,
+            digest: String::new(),
+        }
+    }
+
+    #[test]
+    fn coverage_state_tags_cover_every_variant() {
+        assert_eq!(
+            plan_with(CoverageState::Verified).coverage_state_tag(),
+            "verified"
+        );
+        assert_eq!(
+            plan_with(CoverageState::Partial).coverage_state_tag(),
+            "partial"
+        );
+        assert_eq!(
+            plan_with(CoverageState::Unsupported).coverage_state_tag(),
+            "unsupported"
+        );
+        assert_eq!(
+            plan_with(CoverageState::Unknown).coverage_state_tag(),
+            "unknown"
+        );
+    }
+
+    #[test]
+    fn plan_digest_is_deterministic_and_sensitive() {
+        let a = plan_with(CoverageState::Verified);
+        let b = plan_with(CoverageState::Verified);
+        assert_eq!(compute_plan_digest(&a), compute_plan_digest(&b));
+
+        let mut c = plan_with(CoverageState::Verified);
+        c.selected_tests
+            .insert("src/other.test.ts::extra".to_string());
+        assert_ne!(compute_plan_digest(&a), compute_plan_digest(&c));
+
+        // Coverage tag participates in the digest.
+        let d = plan_with(CoverageState::Unsupported);
+        assert_ne!(compute_plan_digest(&a), compute_plan_digest(&d));
+    }
+}

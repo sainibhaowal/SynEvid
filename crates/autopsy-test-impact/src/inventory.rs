@@ -532,3 +532,42 @@ fn first_argument_literal(args: &str) -> Option<String> {
     }
     Some(literal.to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn aggregate_coverage_unsupported_and_unknown_precedence() {
+        use CoverageState::*;
+        // Unsupported beats Verified/Partial; Unknown beats Unsupported.
+        assert_eq!(
+            aggregate_coverage([Verified, Unsupported, Partial].into_iter()),
+            Unsupported
+        );
+        assert_eq!(
+            aggregate_coverage([Unsupported, Unknown].into_iter()),
+            Unknown
+        );
+        assert_eq!(aggregate_coverage([Partial, Verified].into_iter()), Partial);
+        assert_eq!(aggregate_coverage(std::iter::empty()), Verified);
+    }
+
+    #[test]
+    fn resolve_relative_rejects_non_relative_specifier() {
+        let known: BTreeSet<String> = ["src/vitest.ts".to_string()].into_iter().collect();
+        assert_eq!(resolve_relative("src/a.test.ts", "vitest", &known), None);
+        assert_eq!(resolve_relative("src/a.test.ts", "src/util", &known), None);
+    }
+
+    #[test]
+    fn resolve_relative_exact_match_and_root_escape() {
+        let known: BTreeSet<String> = ["src/util.ts".to_string()].into_iter().collect();
+        assert_eq!(
+            resolve_relative("src/a.test.ts", "./util.ts", &known),
+            Some("src/util.ts".to_string())
+        );
+        // Escaping above the repository root is never resolvable.
+        assert_eq!(resolve_relative("a.test.ts", "../outside", &known), None);
+    }
+}
