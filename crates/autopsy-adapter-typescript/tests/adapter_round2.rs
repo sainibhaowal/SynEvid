@@ -191,37 +191,33 @@ fn new_of_unresolved_import_is_partial_name_level() {
 
 #[test]
 fn extensionless_imported_return_type_global_fallback() {
+    // util.ts exists on disk (for the extensionless content probe), but
+    // its symbols are indexed under the extensionless path "src/util", so
+    // the prefixed lookup misses and resolution must fall back to the
+    // unique global match, then probe "src/util" + ".ts" on disk. The
+    // inferred receiver type (UserService) makes svc.greet() resolve.
     let root = scratch("ts-extless-ret");
-    // util.ts exists on disk for content probing, but its symbols are
-    // indexed under the extensionless path "src/util".
-    let util_src = "export function fetchName(): string { return 'x'; }\n";
+    let util_src = "export class UserService {\n  greet(): string { return \"hi\"; }\n}\nexport function makeService(): UserService { return new UserService(); }\n";
     write(&root, "src/util.ts", util_src);
-    let main_src = "import { fetchName } from './util';\nexport function localUser(): number { const name = fetchName(); return name.length; }\n";
+    let main_src = "import { makeService } from './util';\nexport function main(): string { const svc = makeService(); return svc.greet(); }\n";
     write(&root, "src/main.ts", main_src);
     let adapter = TypeScriptAdapter::with_root_dir(&root);
 
-    let main_parsed = parse(&adapter, &root, "src/main.ts", main_src);
-    let util_parsed = parse(&adapter, &root, "src/util", util_src);
-    let mut all = adapter.extract_symbols(&util_parsed).expect("util symbols");
-    all.extend(adapter.extract_symbols(&main_parsed).expect("main symbols"));
-    let idx = index(&all);
-
-    let contracts = adapter.extract_contracts(&main_parsed).expect("contracts");
-    let local_user = contracts
+    let edges = edges_for(
+        &adapter,
+        &root,
+        &[("src/util", util_src), ("src/main.ts", main_src)],
+    );
+    let greet = edges
         .iter()
-        .find(|c| c.owner.to_string().contains("localUser"))
-        .expect("localUser contract");
-    let _ = idx;
-    // The local binding `const name = fetchName()` takes the imported
-    // callee's declared return type, resolved via the extensionless
-    // declaring file probe.
-    let inputs = format!("{:?}", local_user.inputs);
+        .find(|e| {
+            e.kind == autopsy_domain::EdgeKind::Calls && e.target.to_string().contains("greet")
+        })
+        .expect("greet() call edge exists");
     assert!(
-        local_user.output.as_deref() == Some("number")
-            || inputs.contains("string")
-            || inputs.contains("name"),
-        "contract carries inferred binding: inputs={inputs} output={:?}",
-        local_user.output
+        greet.target.to_string().contains("#method:")
+            || greet.target.to_string().contains("UserService"),
+        "receiver type inferred via imported return type: {greet:?}"
     );
 }
 

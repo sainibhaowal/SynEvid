@@ -74,7 +74,55 @@ fn packed_repo(name: &str, ref_delta: bool) -> PathBuf {
             Some(1_700_000_000 + rev * 1000),
         );
     }
-    git(&repo, &["gc", "--quiet", "--prune=now"], None);
+    if ref_delta {
+        // Neither `git gc` nor `git repack` honours
+        // pack.useDeltaBaseOffset=false (both force OFS deltas in modern
+        // git — measured). `git pack-objects` DOES honour the config and
+        // emits REF_DELTA entries. Loose objects are then removed by hand
+        // so reads must go through the pack.
+        let list = git(&repo, &["rev-list", "--objects", "--all"], None);
+        let pack_base = repo.join(".git/objects/pack/pack");
+        let mut po = Command::new("git")
+            .args([
+                "-c",
+                "pack.useDeltaBaseOffset=false",
+                "pack-objects",
+                "--quiet",
+            ])
+            .arg(&pack_base)
+            .current_dir(&repo)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .expect("pack-objects runnable");
+        use std::io::Write as _;
+        po.stdin
+            .as_mut()
+            .unwrap()
+            .write_all(list.as_bytes())
+            .unwrap();
+        let out = po.wait_with_output().expect("pack-objects wait");
+        assert!(
+            out.status.success(),
+            "pack-objects: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let objects_dir = repo.join(".git/objects");
+        for entry in fs::read_dir(&objects_dir).expect("objects dir").flatten() {
+            let path = entry.path();
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name == "pack" || name == "info" {
+                continue;
+            }
+            if path.is_dir() {
+                for loose in fs::read_dir(&path).expect("loose dir").flatten() {
+                    let _ = fs::remove_file(loose.path());
+                }
+            }
+        }
+    } else {
+        git(&repo, &["gc", "--quiet", "--prune=now"], None);
+    }
     repo
 }
 
