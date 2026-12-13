@@ -406,3 +406,124 @@ fn lineage_root_commit_and_bad_revisions() {
     let e = extensions::lineage(&cli, &args).expect_err("walk past root");
     assert!(e.to_string().contains("does not resolve"), "{e}");
 }
+
+#[test]
+fn temporal_replay_errors_on_missing_objects_and_gitlinks() {
+    // TreeExtractor only ever emits Verified facts, so the journal
+    // unknown/partial coverage branches in extensions::temporal are
+    // unreachable through this path; unreadable history instead surfaces
+    // as a replay error. Pin that honest behaviour:
+    // (a) a deleted blob object makes replay fail.
+    let repo = init_repo("temporal-unknown");
+    write(&repo, "a.txt", "v1\n");
+    commit_all(&repo, "c1", 1_700_000_000);
+    write(&repo, "gone.txt", "v2\n");
+    commit_all(&repo, "c2", 1_700_001_000);
+    let blob_sha = git(&repo, &["rev-parse", "HEAD:gone.txt"], None);
+    let blob_path = repo
+        .join(".git/objects")
+        .join(&blob_sha[..2])
+        .join(&blob_sha[2..]);
+    assert!(blob_path.is_file(), "loose blob present before removal");
+    fs::remove_file(&blob_path).unwrap();
+
+    let cli = cli_for(&repo);
+    let err = extensions::temporal(&cli, None, 100, false).expect_err("missing blob replay fails");
+    assert!(
+        err.to_string().contains("history could not be replayed"),
+        "{err}"
+    );
+
+    // (b) a gitlink (submodule) entry likewise fails replay: the extractor
+    // tries to read the gitlink target as a blob.
+    let sub = init_repo("temporal-gitlink-subsrc");
+    write(&sub, "s.txt", "sub\n");
+    commit_all(&sub, "sub c1", 1_700_000_000);
+
+    let repo2 = init_repo("temporal-gitlink");
+    write(&repo2, "a.txt", "v1\n");
+    commit_all(&repo2, "c1", 1_700_000_000);
+    let mut cmd = Command::new("git");
+    cmd.args([
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        "--quiet",
+    ])
+    .arg(sub.display().to_string())
+    .arg("sub")
+    .current_dir(&repo2);
+    let out = cmd.output().expect("submodule add runnable");
+    assert!(
+        out.status.success(),
+        "submodule add: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    commit_all(&repo2, "c2 add submodule", 1_700_001_000);
+
+    let cli2 = cli_for(&repo2);
+    let err = extensions::temporal(&cli2, None, 100, false).expect_err("gitlink replay fails");
+    assert!(
+        err.to_string().contains("history could not be replayed"),
+        "{err}"
+    );
+}
+
+#[test]
+fn temporal_head_directory_and_objects_file_error() {
+    // HEAD replaced by a directory: resolve_ref fails -> mapped Err.
+    let repo = init_repo("temporal-head-dir");
+    write(&repo, "a.txt", "v1\n");
+    commit_all(&repo, "c1", 1_700_000_000);
+    let head_path = repo.join(".git/HEAD");
+    fs::remove_file(&head_path).unwrap();
+    fs::create_dir_all(&head_path).unwrap();
+    let cli = cli_for(&repo);
+    let err = extensions::temporal(&cli, None, 100, false).expect_err("HEAD dir errors");
+    assert!(
+        err.to_string().contains("HEAD could not be resolved"),
+        "{err}"
+    );
+
+    // .git/objects replaced by a file: store open fails -> mapped Err.
+    let repo2 = init_repo("temporal-objects-file");
+    write(&repo2, "a.txt", "v1\n");
+    commit_all(&repo2, "c1", 1_700_000_000);
+    let objects = repo2.join(".git/objects");
+    fs::remove_dir_all(&objects).unwrap();
+    fs::write(&objects, "not a directory").unwrap();
+    let cli2 = cli_for(&repo2);
+    assert!(
+        extensions::temporal(&cli2, None, 100, false).is_err(),
+        "objects-as-file must error"
+    );
+}
+
+#[test]
+fn test_select_walk_skips_binary_files() {
+    let repo = init_repo("testselect-binary");
+    write(
+        &repo,
+        "src/main.ts",
+        "import { helper } from './util';\nexport function main(): number { return helper(); }\n",
+    );
+    write(
+        &repo,
+        "src/util.ts",
+        "export function helper(): number { return 1; }\n",
+    );
+    write(
+        &repo,
+        "src/main.test.ts",
+        "import { main } from './main';\nmain();\n",
+    );
+    // Invalid UTF-8 file inside the walked tree: skipped, not fatal.
+    fs::write(repo.join("src/blob.dat"), [0xff_u8, 0xfe, 0x00]).unwrap();
+    commit_all(&repo, "c1", 1_700_000_000);
+
+    let cli = cli_for(&repo);
+    let outcome = extensions::test_select(&cli, &["./src/main.ts".to_string()], &[], false, false)
+        .expect("selection builds despite binary neighbour");
+    assert_eq!(outcome.exit_code, 0, "{}", outcome.text);
+}
