@@ -64,8 +64,8 @@ async fn test_truncate_git_pack() {
                 {
                     fs::write(entry.path(), b"truncated").unwrap();
                     _found_pack = true;
+                    break;
                 }
-                break;
             }
         }
     }

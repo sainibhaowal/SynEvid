@@ -263,7 +263,7 @@ fn tree_beyond_depth_bound_is_excluded_not_fatal() {
     repo.publish();
 
     let window = repo.report_window(&HistoryOptions::new());
-    assert_eq!(
+    assert!(
         window
             .accounting
             .excluded
@@ -271,7 +271,6 @@ fn tree_beyond_depth_bound_is_excluded_not_fatal() {
             .copied()
             .unwrap_or(0)
             >= 1,
-        true,
         "depth-bound tree must be excluded as undecodable: {:?}",
         window.accounting.excluded
     );
