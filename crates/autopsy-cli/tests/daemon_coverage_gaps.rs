@@ -10,10 +10,11 @@
 //! (`SYNEVID_DAEMON_PORT` etc. are process-global); do not parallelise.
 
 use autopsy_cli::daemon::{
-    fetch_analytics_report, fetch_blast_radius, fetch_catalog, fetch_cochange,
-    fetch_contract_dist, fetch_diff, fetch_edges, fetch_find, fetch_git,
-    fetch_impact_for_client, fetch_lineage, fetch_live_events_for_client, fetch_map,
-    fetch_session, fetch_status_for_client, fetch_telemetry, fetch_temporal, fetch_test_select,
+    fetch_analytics_report, fetch_analytics_report_for_client, fetch_baseline, fetch_blast_radius,
+    fetch_catalog, fetch_cochange, fetch_contract_dist, fetch_diff, fetch_edges, fetch_find,
+    fetch_git, fetch_impact, fetch_impact_for_client, fetch_lineage, fetch_live_events_for_client,
+    fetch_map, fetch_session, fetch_status_for_client, fetch_symbols, fetch_telemetry,
+    fetch_temporal, fetch_test_select, fetch_verify,
 };
 use autopsy_cli::extensions::ContractProtocol;
 use autopsy_cli::{CliImpactDirection, run_cli};
@@ -299,44 +300,109 @@ fn daemon_mode_commands_end_to_end_over_fake_http() {
     }
 
     // --- remaining daemon-mode commands via CLI dispatch ------------------
-    assert_eq!(run(&["autopsy", "--repo-root", ".", "temporal"]), 0, "temporal via daemon");
-    assert_eq!(run(&["autopsy", "--repo-root", ".", "lineage"]), 0, "lineage via daemon");
-    assert_eq!(run(&["autopsy", "--repo-root", ".", "cochange"]), 0, "cochange via daemon");
     assert_eq!(
-        run(&["autopsy", "--repo-root", ".", "contract-dist", "a.json", "b.json"]),
+        run(&["autopsy", "--repo-root", ".", "temporal"]),
+        0,
+        "temporal via daemon"
+    );
+    assert_eq!(
+        run(&["autopsy", "--repo-root", ".", "lineage"]),
+        0,
+        "lineage via daemon"
+    );
+    assert_eq!(
+        run(&["autopsy", "--repo-root", ".", "cochange"]),
+        0,
+        "cochange via daemon"
+    );
+    assert_eq!(
+        run(&[
+            "autopsy",
+            "--repo-root",
+            ".",
+            "contract-dist",
+            "a.json",
+            "b.json"
+        ]),
         0,
         "contract-dist via daemon"
     );
     assert_eq!(
-        run(&["autopsy", "--repo-root", ".", "test-select", "--changed", "src/a.ts"]),
+        run(&[
+            "autopsy",
+            "--repo-root",
+            ".",
+            "test-select",
+            "--changed",
+            "src/a.ts"
+        ]),
         0,
         "test-select via daemon"
     );
-    assert_eq!(run(&["autopsy", "--repo-root", ".", "catalog"]), 0, "catalog via daemon");
     assert_eq!(
-        run(&["autopsy", "--repo-root", ".", "blast-radius", "component:default/checkout"]),
+        run(&["autopsy", "--repo-root", ".", "catalog"]),
+        0,
+        "catalog via daemon"
+    );
+    assert_eq!(
+        run(&[
+            "autopsy",
+            "--repo-root",
+            ".",
+            "blast-radius",
+            "component:default/checkout"
+        ]),
         0,
         "blast-radius via daemon"
     );
     let salt = "a".repeat(64);
     assert_eq!(
-        run(&["autopsy", "--repo-root", ".", "telemetry", "traces.json", "--salt", &salt]),
+        run(&[
+            "autopsy",
+            "--repo-root",
+            ".",
+            "telemetry",
+            "traces.json",
+            "--salt",
+            &salt
+        ]),
         0,
         "telemetry via daemon"
     );
-    assert_eq!(run(&["autopsy", "--repo-root", ".", "diff"]), 0, "diff via daemon");
+    assert_eq!(
+        run(&["autopsy", "--repo-root", ".", "diff"]),
+        0,
+        "diff via daemon"
+    );
 
     // --- direct fetch_* calls (optional-field branches) -------------------
-    assert_eq!(fetch_diff(&cli, Some("HEAD~1"), Some("HEAD")).unwrap()["status"], "ok");
+    assert_eq!(
+        fetch_diff(&cli, Some("HEAD~1"), Some("HEAD")).unwrap()["status"],
+        "ok"
+    );
     assert_eq!(fetch_diff(&cli, None, None).unwrap()["status"], "ok");
     assert_eq!(
         fetch_temporal(&cli, Some("HEAD~1"), 10, true, true, Some(5)).unwrap()["status"],
         "ok"
     );
-    assert_eq!(fetch_temporal(&cli, None, 10, false, false, None).unwrap()["status"], "ok");
     assert_eq!(
-        fetch_lineage(&cli, Some("HEAD~1"), Some("HEAD"), Some(0.5), Some(0.1), 100, 1000, true, true, Some(3))
-            .unwrap()["status"],
+        fetch_temporal(&cli, None, 10, false, false, None).unwrap()["status"],
+        "ok"
+    );
+    assert_eq!(
+        fetch_lineage(
+            &cli,
+            Some("HEAD~1"),
+            Some("HEAD"),
+            Some(0.5),
+            Some(0.1),
+            100,
+            1000,
+            true,
+            true,
+            Some(3)
+        )
+        .unwrap()["status"],
         "ok"
     );
     assert_eq!(
@@ -348,22 +414,52 @@ fn daemon_mode_commands_end_to_end_over_fake_http() {
         "ok"
     );
     assert_eq!(
-        fetch_contract_dist(&cli, std::path::Path::new("a.json"), std::path::Path::new("b.json"), ContractProtocol::Openapi, true, true, Some(2))
-            .unwrap()["status"],
+        fetch_contract_dist(
+            &cli,
+            std::path::Path::new("a.json"),
+            std::path::Path::new("b.json"),
+            ContractProtocol::Openapi,
+            true,
+            true,
+            Some(2)
+        )
+        .unwrap()["status"],
         "ok"
     );
     assert_eq!(
-        fetch_contract_dist(&cli, std::path::Path::new("a.json"), std::path::Path::new("b.json"), ContractProtocol::Pact, false, false, None)
-            .unwrap()["status"],
+        fetch_contract_dist(
+            &cli,
+            std::path::Path::new("a.json"),
+            std::path::Path::new("b.json"),
+            ContractProtocol::Pact,
+            false,
+            false,
+            None
+        )
+        .unwrap()["status"],
         "ok"
     );
     assert_eq!(
-        fetch_test_select(&cli, vec!["src/a.ts".to_string()], vec![std::path::PathBuf::from("cov.lcov")], true, true)
-            .unwrap()["status"],
+        fetch_test_select(
+            &cli,
+            vec!["src/a.ts".to_string()],
+            vec![std::path::PathBuf::from("cov.lcov")],
+            true,
+            true
+        )
+        .unwrap()["status"],
         "ok"
     );
     assert_eq!(
-        fetch_catalog(&cli, Some(std::path::Path::new(".")), Some(2048), true, true, Some(2)).unwrap()["status"],
+        fetch_catalog(
+            &cli,
+            Some(std::path::Path::new(".")),
+            Some(2048),
+            true,
+            true,
+            Some(2)
+        )
+        .unwrap()["status"],
         "ok"
     );
     assert_eq!(
@@ -371,18 +467,48 @@ fn daemon_mode_commands_end_to_end_over_fake_http() {
         "ok"
     );
     assert_eq!(
-        fetch_blast_radius(&cli, "group:default/team", Some(std::path::Path::new(".")), Some(1024), false, false, None)
-            .unwrap()["status"],
+        fetch_blast_radius(
+            &cli,
+            "group:default/team",
+            Some(std::path::Path::new(".")),
+            Some(1024),
+            false,
+            false,
+            None
+        )
+        .unwrap()["status"],
         "ok"
     );
     assert_eq!(
-        fetch_telemetry(&cli, std::path::Path::new("traces.json"), "salt", Some(std::path::Path::new("surface.json")), 5, true, true, true, true, Some(9))
-            .unwrap()["status"],
+        fetch_telemetry(
+            &cli,
+            std::path::Path::new("traces.json"),
+            "salt",
+            Some(std::path::Path::new("surface.json")),
+            5,
+            true,
+            true,
+            true,
+            true,
+            Some(9)
+        )
+        .unwrap()["status"],
         "ok"
     );
     assert_eq!(
-        fetch_telemetry(&cli, std::path::Path::new("traces.json"), "salt", None, 5, false, false, false, false, None)
-            .unwrap()["status"],
+        fetch_telemetry(
+            &cli,
+            std::path::Path::new("traces.json"),
+            "salt",
+            None,
+            5,
+            false,
+            false,
+            false,
+            false,
+            None
+        )
+        .unwrap()["status"],
         "ok"
     );
     assert_eq!(fetch_git(&cli, "status", &[]).unwrap()["status"], "ok");
@@ -391,49 +517,102 @@ fn daemon_mode_commands_end_to_end_over_fake_http() {
         "ok"
     );
     assert_eq!(
-        fetch_session(&cli, "record", Some("s1"), Some(vec!["verify".to_string()]), Some(0), Some("snap"), Some("note"))
-            .unwrap()["status"],
+        fetch_session(
+            &cli,
+            "record",
+            Some("s1"),
+            Some(vec!["verify".to_string()]),
+            Some(0),
+            Some("snap"),
+            Some("note")
+        )
+        .unwrap()["status"],
         "ok"
     );
     assert_eq!(
-        fetch_analytics_report(&cli, "markdown", true, true, Some("verified"), Some("error"))
-            .unwrap()["report_id"],
+        fetch_analytics_report(
+            &cli,
+            "markdown",
+            true,
+            true,
+            Some("verified"),
+            Some("error")
+        )
+        .unwrap()["report_id"],
         "rep-1"
     );
 
     // --- analytics-report text/evidence branches (offline dispatch) -------
     assert_eq!(
-        run(&["autopsy", "--offline", "--repo-root", ".", "analytics-report"]),
+        run(&[
+            "autopsy",
+            "--offline",
+            "--repo-root",
+            ".",
+            "analytics-report"
+        ]),
         0,
         "analytics text counts branch"
     );
     assert_eq!(
-        run(&["autopsy", "--offline", "--repo-root", ".", "analytics-report", "--evidence"]),
+        run(&[
+            "autopsy",
+            "--offline",
+            "--repo-root",
+            ".",
+            "analytics-report",
+            "--evidence"
+        ]),
         0,
         "analytics evidence findings branch"
     );
     assert_eq!(
         run(&[
-            "autopsy", "--offline", "--repo-root", ".", "analytics-report",
-            "--report-format", "markdown", "--compact", "--state", "verified", "--severity", "error",
+            "autopsy",
+            "--offline",
+            "--repo-root",
+            ".",
+            "analytics-report",
+            "--report-format",
+            "markdown",
+            "--compact",
+            "--state",
+            "verified",
+            "--severity",
+            "error",
         ]),
         0,
         "analytics markdown/compact/state/severity query"
     );
     assert_ne!(
-        run(&["autopsy", "--offline", "--repo-root", ".", "analytics-report", "--report-format", "bogus"]),
+        run(&[
+            "autopsy",
+            "--offline",
+            "--repo-root",
+            ".",
+            "analytics-report",
+            "--report-format",
+            "bogus"
+        ]),
         0,
         "invalid analytics format is a config error before any request"
     );
 
     // --- attach via fake daemon -------------------------------------------
-    let attach_target = std::env::temp_dir().join(format!(
-        "autopsy-cli-attach-target-{}",
-        std::process::id()
-    ));
+    let attach_target =
+        std::env::temp_dir().join(format!("autopsy-cli-attach-target-{}", std::process::id()));
     std::fs::create_dir_all(&attach_target).unwrap();
     assert_eq!(
-        run(&["autopsy", "--offline", "--repo-root", ".", "attach", &attach_target.to_string_lossy()]),
+        run(&[
+            "autopsy",
+            "--offline",
+            "--repo-root",
+            ".",
+            "attach",
+            &attach_target.to_string_lossy(),
+            "--display-name",
+            "My Repo",
+        ]),
         0,
         "attach registers repo via repos/connect"
     );
@@ -442,53 +621,139 @@ fn daemon_mode_commands_end_to_end_over_fake_http() {
     // --- remaining daemon-mode CLI arms -------------------------------------
     for (label, args) in [
         ("find", vec!["autopsy", "--repo-root", ".", "find", "calc"]),
-        ("edges", vec!["autopsy", "--repo-root", ".", "edges", "--source", "calculate"]),
+        (
+            "edges",
+            vec![
+                "autopsy",
+                "--repo-root",
+                ".",
+                "edges",
+                "--source",
+                "calculate",
+            ],
+        ),
         ("map", vec!["autopsy", "--repo-root", ".", "map"]),
         (
             "session record",
             vec![
-                "autopsy", "--repo-root", ".", "session", "record",
-                "--session-id", "s1", "--exit-code", "0", "--", "verify",
+                "autopsy",
+                "--repo-root",
+                ".",
+                "session",
+                "record",
+                "--session-id",
+                "s1",
+                "--exit-code",
+                "0",
+                "--",
+                "verify",
             ],
         ),
-        ("git galaxy", vec!["autopsy", "--repo-root", ".", "git", "galaxy", "--limit", "5"]),
+        (
+            "git galaxy",
+            vec![
+                "autopsy",
+                "--repo-root",
+                ".",
+                "git",
+                "galaxy",
+                "--limit",
+                "5",
+            ],
+        ),
         (
             "git diff",
             vec![
-                "autopsy", "--repo-root", ".", "git", "diff",
-                "--base", "abc", "--head", "def",
+                "autopsy",
+                "--repo-root",
+                ".",
+                "git",
+                "diff",
+                "--base",
+                "abc",
+                "--head",
+                "def",
             ],
         ),
-        ("git stage", vec!["autopsy", "--repo-root", ".", "git", "stage", "a.txt"]),
+        (
+            "git stage",
+            vec!["autopsy", "--repo-root", ".", "git", "stage", "a.txt"],
+        ),
         (
             "git commit",
             vec![
-                "autopsy", "--repo-root", ".", "git", "commit",
-                "--message", "work", "--tag", "v9", "--author", "A U Thor", "--email", "a@b.c",
+                "autopsy",
+                "--repo-root",
+                ".",
+                "git",
+                "commit",
+                "--message",
+                "work",
+                "--tag",
+                "v9",
+                "--author",
+                "A U Thor",
+                "--email",
+                "a@b.c",
             ],
         ),
         (
             "git branch create",
-            vec!["autopsy", "--repo-root", ".", "git", "branch", "feature-x", "--action", "create"],
+            vec![
+                "autopsy",
+                "--repo-root",
+                ".",
+                "git",
+                "branch",
+                "feature-x",
+                "--action",
+                "create",
+            ],
         ),
         (
             "git tag",
             vec![
-                "autopsy", "--repo-root", ".", "git", "tag", "v9",
-                "--target", "abc123", "--delete",
+                "autopsy",
+                "--repo-root",
+                ".",
+                "git",
+                "tag",
+                "v9",
+                "--target",
+                "abc123",
+                "--delete",
             ],
         ),
-        ("git merge", vec!["autopsy", "--repo-root", ".", "git", "merge", "feature"]),
-        ("git diff-file", vec!["autopsy", "--repo-root", ".", "git", "diff-file", "a.txt"]),
-        ("git unstage", vec!["autopsy", "--repo-root", ".", "git", "unstage", "a.txt"]),
+        (
+            "git merge",
+            vec!["autopsy", "--repo-root", ".", "git", "merge", "feature"],
+        ),
+        (
+            "git diff-file",
+            vec!["autopsy", "--repo-root", ".", "git", "diff-file", "a.txt"],
+        ),
+        (
+            "git unstage",
+            vec!["autopsy", "--repo-root", ".", "git", "unstage", "a.txt"],
+        ),
         (
             "git bisect",
             vec![
-                "autopsy", "--repo-root", ".", "git", "bisect",
-                "--good", "good1", "--bad", "bad1",
+                "autopsy",
+                "--repo-root",
+                ".",
+                "git",
+                "bisect",
+                "--good",
+                "good1",
+                "--bad",
+                "bad1",
             ],
         ),
-        ("git undo", vec!["autopsy", "--repo-root", ".", "git", "undo"]),
+        (
+            "git undo",
+            vec!["autopsy", "--repo-root", ".", "git", "undo"],
+        ),
     ] {
         assert_eq!(run(&args), 0, "{label} via daemon");
     }
@@ -505,8 +770,91 @@ fn daemon_mode_commands_end_to_end_over_fake_http() {
         "state=verified",
         "severity=error",
     ] {
-        assert!(recorded.contains(needle), "recorded requests missing {needle:?}");
+        assert!(
+            recorded.contains(needle),
+            "recorded requests missing {needle:?}"
+        );
     }
+
+    // --- remaining direct fetch_* optional-field branches ------------------
+    assert_eq!(fetch_impact("seeded").unwrap()["status"], "ok");
+    assert_eq!(
+        fetch_baseline(&cli, Some("HEAD~1"), true, Some("base-1")).unwrap()["status"],
+        "ok"
+    );
+    assert_eq!(
+        fetch_verify(
+            &cli,
+            true,
+            Some(std::path::Path::new("inv.yml")),
+            Some("base-1")
+        )
+        .unwrap()["status"],
+        "ok"
+    );
+    assert_eq!(
+        fetch_symbols(&cli, 5, 2, Some("function"), Some("snap-1")).unwrap()["status"],
+        "ok"
+    );
+    assert_eq!(
+        fetch_find(&cli, "calc", Some("function"), false, 5, 1, Some("snap-1")).unwrap()["status"],
+        "ok"
+    );
+    assert_eq!(
+        fetch_edges(
+            &cli,
+            "src/a.ts::f",
+            CliImpactDirection::Forward,
+            Some("calls"),
+            5,
+            1,
+            Some("snap-1")
+        )
+        .unwrap()["status"],
+        "ok"
+    );
+    assert_eq!(
+        fetch_map(&cli, 5, Some("src"), Some("snap-1")).unwrap()["status"],
+        "ok"
+    );
+    assert_eq!(
+        fetch_analytics_report_for_client("mcp", true, true).unwrap()["report_id"],
+        "rep-1"
+    );
+    assert_eq!(
+        run(&[
+            "autopsy",
+            "--offline",
+            "--repo-root",
+            ".",
+            "analytics-report",
+            "--format",
+            "sarif"
+        ]),
+        0,
+        "analytics sarif global-format branch (offline dispatch still queries daemon)"
+    );
+    assert_eq!(
+        run(&[
+            "autopsy",
+            "--repo-root",
+            ".",
+            "session",
+            "record",
+            "--session-id",
+            "s1",
+            "--exit-code",
+            "0",
+            "--snapshot-id",
+            "snap-9",
+            "--note",
+            "hi",
+            "--",
+            "verify",
+        ]),
+        0,
+        "session record with snapshot+note via daemon"
+    );
 
     // --- error surfacing ---------------------------------------------------
     MODE.store(1, Ordering::SeqCst);
