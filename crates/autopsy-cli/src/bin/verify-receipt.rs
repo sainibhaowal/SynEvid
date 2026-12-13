@@ -56,7 +56,9 @@ fn main() -> ExitCode {
     // comparing raw hash bytes to that string could never match, making the
     // VERIFIED branch unreachable — compare hex forms instead (found by
     // coverage-gap tests, 2026-12-13).
-    let expected_hex = receipt_digest.strip_prefix("blake3:").unwrap_or(receipt_digest);
+    let expected_hex = receipt_digest
+        .strip_prefix("blake3:")
+        .unwrap_or(receipt_digest);
     if computed_digest.to_hex().as_str() == expected_hex {
         println!("✅ VERIFIED: Digests match");
         ExitCode::SUCCESS
