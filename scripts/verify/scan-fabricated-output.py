@@ -26,6 +26,11 @@ PATTERNS = [
     
     # Evidence receipt patterns that should be generated
     (r'evidence_receipt.*\{[^}]*digest.*:.*["\'][a-f0-9]+["\']', 'Hardcoded evidence receipt'),
+
+    # Phase 10 honesty: latency/benchmark claims must be measured samples or
+    # explicitly labeled targets, never asserted constants in shipped UI text.
+    (r'Sub-50ms|<50ms', 'Hardcoded latency claim (Phase 10 P10-08)'),
+    (r'\d+\.\d\d% Recall|RECALL GATE PASSED', 'Hardcoded benchmark recall claim (withdrawn, evidence 108)'),
 ]
 
 EXCLUDE_DIRS = {'target', 'node_modules', '.git', 'dist', 'build', 'coverage-report', '__pycache__'}

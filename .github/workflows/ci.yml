@@ -156,6 +156,61 @@ jobs:
       - name: Run benchmarks
         run: bash scripts/benchmarks/run-benchmarks.sh
 
+  # Phase 10 (P10-11): measured latency gates over the defined fixtures
+  # (11_PHASE_10_PERFORMANCE_RESOURCE_BUDGETS.md section 4). Release profile,
+  # one timing test at a time (isolated), sample records uploaded as evidence.
+  # Budgets are asserted on recorded p95 values, never on displayed targets.
+  performance-gate:
+    name: Performance Gate (Phase 10)
+    if: github.event.pull_request.user.login != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SYNEVID_PERF_SAMPLE_DIR: ${{ github.workspace }}/perf-samples
+      SYNEVID_PERF_POWER: "ci-default"
+      SYNEVID_PERF_COMPILER: "stable"
+      SYNEVID_PERF_COMMIT: ${{ github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: ${{ runner.os }}-cargo-perf-${{ hashFiles('**/Cargo.lock') }}
+      - name: Galaxy 5,000-commit packed sample-set gate (p95 < 150 ms)
+        env:
+          SYNEVID_PERF_HOST: "github:${{ runner.os }}:${{ runner.arch }}"
+        run: cargo test -p tests_stress test_galaxy_5000_packed_sample_set_p95 --release -- --ignored --nocapture --test-threads=1 2>&1 | tee perf-galaxy.log
+      # Loose-object budget is gated on the CI runner class (controlled FS/AV
+      # environment). Locally on Windows hosts first-open AV scanning dominates
+      # (measured 2026-12-13: warm 140 ms PASS, cold >2 s) — see evidence 134.
+      - name: Galaxy 5,000-commit loose-object strict gate (< 150 ms)
+        env:
+          SYNEVID_PHASE3_LOOSE_HISTORY_GATE: "1"
+        run: cargo test -p autopsy-git-engine test_phase3_galaxy_5000_commit_acceptance_budget --release -- --ignored --nocapture --test-threads=1 2>&1 | tee -a perf-galaxy.log
+      - name: SSE wake-up, browse, and simulation latency gates
+        run: |
+          cargo test -p synevid-ui test_phase1_live_event_wakeup_p95_is_below_15ms --release -- --ignored --nocapture --test-threads=1 2>&1 | tee -a perf-galaxy.log
+          cargo test -p synevid-ui test_phase1_filesystem_browse_1000_directories_meets_profile_target --release -- --ignored --nocapture --test-threads=1 2>&1 | tee -a perf-galaxy.log
+          cargo test -p synevid-ui test_phase1_daemon_2000_file_simulation_p95 --release -- --nocapture --test-threads=1 2>&1 | tee -a perf-galaxy.log
+          cargo test -p synevid-ui test_phase1_sub_50ms_simulate_edit --release -- --nocapture --test-threads=1 2>&1 | tee -a perf-galaxy.log
+      - name: Upload performance sample records
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: performance-samples-${{ github.sha }}
+          path: |
+            perf-samples/
+            perf-galaxy.log
+          retention-days: 30
+          if-no-files-found: warn
+
   rust-test:
     name: Tests (${{ matrix.os }})
     if: github.event.pull_request.user.login != 'github-actions[bot]'

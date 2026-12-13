@@ -506,6 +506,34 @@ fn test_phase3_galaxy_5000_commit_acceptance_budget() {
         );
     }
 
+    // Phase 10 diagnostic (env-gated): raw sequential cost of reading every
+    // loose object file, isolating OS/AV open cost from engine work.
+    if strict_loose_gate && std::env::var_os("SYNEVID_PERF_DEBUG").is_some() {
+        let objects_dir = git_dir.join("objects");
+        let raw_started = Instant::now();
+        let mut files = 0usize;
+        let mut bytes = 0usize;
+        if let Ok(prefixes) = fs::read_dir(&objects_dir) {
+            for prefix in prefixes.flatten() {
+                if !prefix.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+                    continue;
+                }
+                if let Ok(entries) = fs::read_dir(prefix.path()) {
+                    for entry in entries.flatten() {
+                        if let Ok(data) = fs::read(entry.path()) {
+                            files += 1;
+                            bytes += data.len();
+                        }
+                    }
+                }
+            }
+        }
+        eprintln!(
+            "PERF_DEBUG raw loose read files={files} bytes={bytes} elapsed={:?}",
+            raw_started.elapsed()
+        );
+    }
+
     let started = Instant::now();
     let galaxy = GitGalaxyReader::new(&repo_root)
         .read_galaxy(5_000)

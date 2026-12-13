@@ -30,10 +30,22 @@ impl GitGalaxyReader {
         // are not scanned just to render a commit galaxy.
         if max_commits >= 1_000 {
             let preload_bound = max_commits.saturating_mul(4);
-            if store.packed_object_count() > 0 {
+            // Phase 10 diagnostic (env-gated, no output by default): split the
+            // read into preload vs walk so loose/packed regressions are
+            // attributable instead of guessed from one elapsed number.
+            let perf_debug = std::env::var_os("SYNEVID_PERF_DEBUG").is_some();
+            let preload_started = std::time::Instant::now();
+            let packed_count = store.packed_object_count();
+            if packed_count > 0 {
                 store.preload_packed_objects(preload_bound);
             } else {
                 store.preload_loose_objects(preload_bound);
+            }
+            if perf_debug {
+                eprintln!(
+                    "PERF_DEBUG preload packed_count={packed_count} elapsed={:?}",
+                    preload_started.elapsed()
+                );
             }
         }
 

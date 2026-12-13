@@ -205,6 +205,18 @@
         "null"
       ]
     },
+    "budget_ms": {
+      "description": "Client-requested time budget in milliseconds for this operation (Phase 10); null when none was requested. Never a measured value.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "budget_exhausted": {
+      "description": "True iff a budget was requested and measured latency exceeded it (Phase 10). Exhaustion must never surface as PASS.",
+      "type": "boolean"
+    },
     "operation_id": {
       "description": "Unique operation identifier (BLAKE3 over canonical request)",
       "type": "string"

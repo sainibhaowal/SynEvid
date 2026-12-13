@@ -12,6 +12,7 @@ import {
   pinnedSnapshotId,
   resolveTimeoutMs,
   resolveMaxBufferBytes,
+  resolveBudgetMs,
 } from '../dist/cli.js';
 import { evidenceEnvelope, refusedEnvelope, repairAdviceFromStderr } from '../dist/evidence.js';
 import { resolveAgainstRepoRoot, resolveDaemonEndpoint, daemonHeaders } from '../dist/server.js';
@@ -915,4 +916,89 @@ test('Phase 4 MCP tools refuse daemon outages instead of fabricating PASS/cache 
   }));
   assert.equal(JSON.parse(result.simulate.content[0].text).verdict, 'UNAVAILABLE');
   assert.equal(JSON.parse(result.memory.content[0].text).verdict, 'UNAVAILABLE');
+});
+
+test('Phase 10 budget resolution: explicit wins, env fallback, garbage ignored', () => {
+  const saved = process.env.AUTOPSY_BUDGET_MS;
+  try {
+    delete process.env.AUTOPSY_BUDGET_MS;
+    assert.equal(resolveBudgetMs(), null);
+    assert.equal(resolveBudgetMs(50), 50);
+    assert.equal(resolveBudgetMs(0), null);
+    assert.equal(resolveBudgetMs(-5), null);
+    process.env.AUTOPSY_BUDGET_MS = '25';
+    assert.equal(resolveBudgetMs(), 25);
+    assert.equal(resolveBudgetMs(50), 50);
+    process.env.AUTOPSY_BUDGET_MS = 'garbage';
+    assert.equal(resolveBudgetMs(), null);
+  } finally {
+    if (saved === undefined) delete process.env.AUTOPSY_BUDGET_MS;
+    else process.env.AUTOPSY_BUDGET_MS = saved;
+  }
+});
+
+test('Phase 10 budget exhaustion downgrades PASS to PARTIAL in the MCP envelope', () => {
+  const exhausted = evidenceEnvelope('impact', {
+    success: true,
+    exitCode: 0,
+    latencyMs: 120,
+    budgetMs: 50,
+    data: {
+      verdict: 'PASS',
+      coverage_state: 'verified',
+      operation_id: 'op-1',
+      result_digest: 'blake3:' + 'a'.repeat(64),
+    },
+    rawStdout: '',
+    rawStderr: '',
+  });
+  assert.equal(exhausted.verdict, 'PARTIAL');
+  assert.equal(exhausted.budget_exhausted, true);
+  assert.equal(exhausted.budget_ms, 50);
+  assert.equal(exhausted.latency_ms, 120);
+
+  const within = evidenceEnvelope('impact', {
+    success: true,
+    exitCode: 0,
+    latencyMs: 10,
+    budgetMs: 50,
+    data: {
+      verdict: 'PASS',
+      coverage_state: 'verified',
+      operation_id: 'op-2',
+      result_digest: 'blake3:' + 'b'.repeat(64),
+      budget_ms: 50,
+      budget_exhausted: false,
+    },
+    rawStdout: '',
+    rawStderr: '',
+  });
+  assert.equal(within.verdict, 'PASS');
+  assert.equal(within.budget_exhausted, false);
+
+  const unbudgeted = evidenceEnvelope('impact', {
+    success: true,
+    exitCode: 0,
+    latencyMs: 10,
+    data: {
+      verdict: 'PASS',
+      coverage_state: 'verified',
+      operation_id: 'op-3',
+      result_digest: 'blake3:' + 'c'.repeat(64),
+    },
+    rawStdout: '',
+    rawStderr: '',
+  });
+  assert.equal(unbudgeted.budget_ms, null);
+  assert.equal(unbudgeted.budget_exhausted, false);
+});
+
+test('Phase 10 cancellation: MCP timeout kills a long command and reports failure, never PASS', async () => {
+  const repoRoot = path.resolve(__dirname, '../../..');
+  const result = await runAutopsy('temporal', ['--max-commits', '100000'], {
+    repoRoot,
+    timeoutMs: 50,
+  });
+  assert.equal(result.success, false, 'a timed-out/killed command must not report success');
+  assert.notEqual(result.exitCode, 0);
 });
