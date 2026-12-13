@@ -3,7 +3,9 @@
 //! (unsafe path, binary blob, greedy matching, email-less authors), and
 //! virtual-tree deletions.
 
+use autopsy_git_engine::semantic::analyze_tree;
 use autopsy_git_engine::{GitBlameEngine, GitDiffEngine, GitStatusScanner, VirtualTreeBuilder};
+use autopsy_temporal::git::GitObjectStore;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -335,6 +337,95 @@ fn blame_author_without_email_uses_raw_fallback() {
         "raw author fallback: {:?}",
         report.lines[0].author
     );
+}
+
+#[test]
+fn semantic_temp_root_as_file_is_io_error() {
+    use autopsy_temporal::git::GitError as TemporalGitError;
+    let repo = init_repo("semantic-temp-file");
+    write(&repo, "a.ts", "export function f(): number { return 1; }\n");
+    let head = commit_all(&repo, "c1");
+
+    let mut store = GitObjectStore::discover(&repo).expect("store");
+    let head_oid = autopsy_temporal::git::ObjectId::from_hex(&head).expect("head id");
+    let commit = store.commit(head_oid).expect("commit");
+
+    // Pre-create the deterministic temp path as a regular file:
+    // analyze_tree must surface the remove_dir_all failure as Io.
+    let hash16: String =
+        blake3::hash(format!("{}\0{}", repo.display(), commit.tree.to_hex()).as_bytes())
+            .to_hex()
+            .chars()
+            .take(16)
+            .collect();
+    let temp_root = std::env::temp_dir().join(format!(
+        "synevid_phase3_semantic_{}_{}",
+        std::process::id(),
+        hash16
+    ));
+    let _ = fs::remove_dir_all(&temp_root);
+    let _ = fs::remove_file(&temp_root);
+    fs::write(&temp_root, "blocker").unwrap();
+
+    let result = analyze_tree(&repo, &store, commit.tree, "git:semantic-temp-file");
+    let _ = fs::remove_file(&temp_root);
+    match result {
+        Err(TemporalGitError::Io { .. }) => {}
+        Err(other) => panic!("temp-as-file surfaces Io, got {other:?}"),
+        Ok(_) => panic!("temp-as-file must not succeed"),
+    }
+}
+
+#[test]
+fn semantic_rejects_unsafe_tree_path() {
+    use std::io::Write as _;
+    let repo = init_repo("semantic-unsafe");
+    write(&repo, "a.ts", "export function f(): number { return 1; }\n");
+    let head = commit_all(&repo, "c1");
+    let blob_hex = git(&repo, &["rev-parse", "HEAD:a.ts"]);
+    let blob = autopsy_temporal::git::ObjectId::from_hex(&blob_hex).expect("blob id");
+
+    // Hand-build a tree object whose single entry is named "..".
+    let mut tree_bytes = b"100644 ..\0".to_vec();
+    tree_bytes.extend_from_slice(&blob.0);
+    let mut proc = std::process::Command::new("git")
+        .args(["hash-object", "-w", "-t", "tree", "--literally", "--stdin"])
+        .current_dir(&repo)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("hash-object tree");
+    proc.stdin.as_mut().unwrap().write_all(&tree_bytes).unwrap();
+    let out = proc.wait_with_output().expect("wait");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let evil_tree_hex = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let evil_tree =
+        autopsy_temporal::git::ObjectId::from_hex(&evil_tree_hex).expect("evil tree id");
+    let _ = head;
+
+    let store = GitObjectStore::discover(&repo).expect("store");
+    match analyze_tree(&repo, &store, evil_tree, "git:evil") {
+        Err(err) => assert!(err.to_string().contains("unsafe historical"), "{err}"),
+        Ok(_) => panic!("unsafe tree path must be rejected"),
+    }
+}
+
+#[test]
+fn semantic_binary_blob_degrades_to_partial() {
+    let repo = init_repo("semantic-binary");
+    fs::write(repo.join("bin.ts"), [0xff_u8, 0xfe, 0x00, 0x01]).unwrap();
+    let head = commit_all(&repo, "c1 binary");
+
+    let store = GitObjectStore::discover(&repo).expect("store");
+    let head_oid = autopsy_temporal::git::ObjectId::from_hex(&head).expect("head id");
+    let commit = store.commit(head_oid).expect("commit");
+    let state = analyze_tree(&repo, &store, commit.tree, "git:binary").expect("analyze runs");
+    assert_eq!(state.coverage_state, autopsy_domain::CoverageState::Partial);
+    assert!(!state.files.is_empty(), "binary file still inventoried");
 }
 
 #[test]

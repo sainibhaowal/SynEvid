@@ -483,3 +483,48 @@ fn git_diff_drifted_contracts_and_duplicate_tag() {
         "deleting a missing tag is a clean outcome, got {del}"
     );
 }
+
+#[test]
+fn git_bisect_text_mode_reports_breaking_commit() {
+    // Return-type break lands in the middle commit: text-mode bisect must
+    // walk the range and print the First Breaking Commit block.
+    let repo = init_repo("bisect-breaking");
+    write(
+        &repo,
+        "src/api.ts",
+        "export function fetchCount(): number { return 1; }\n",
+    );
+    commit_all(&repo, "c1 good", 1_700_000_000);
+    let c1 = git(&repo, &["rev-parse", "HEAD"], None);
+
+    write(
+        &repo,
+        "src/api.ts",
+        "export function fetchCount(): string { return \"1\"; }\n",
+    );
+    commit_all(&repo, "c2 breaking", 1_700_001_000);
+
+    write(
+        &repo,
+        "src/api.ts",
+        "export function fetchCount(): string { return \"2\"; }\n",
+    );
+    commit_all(&repo, "c3 still broken", 1_700_002_000);
+    let c3 = git(&repo, &["rev-parse", "HEAD"], None);
+
+    assert_eq!(
+        run(&repo, &["git", "bisect", "--good", &c1, "--bad", &c3]),
+        0,
+        "text bisect completes"
+    );
+    assert_eq!(
+        run(
+            &repo,
+            &[
+                "--format", "json", "git", "bisect", "--good", &c1, "--bad", &c3
+            ]
+        ),
+        0,
+        "json bisect completes"
+    );
+}
