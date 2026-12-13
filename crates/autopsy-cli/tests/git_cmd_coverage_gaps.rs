@@ -504,12 +504,14 @@ fn git_bisect_text_mode_reports_breaking_commit() {
     );
     commit_all(&repo, "c2 breaking", 1_700_001_000);
 
+    // Another breaking signature change at c3: bisect predicates on each
+    // commit's own diff, so the final commit must itself transition.
     write(
         &repo,
         "src/api.ts",
-        "export function fetchCount(): string { return \"2\"; }\n",
+        "export function fetchCount(): boolean { return true; }\n",
     );
-    commit_all(&repo, "c3 still broken", 1_700_002_000);
+    commit_all(&repo, "c3 breaks again", 1_700_002_000);
     let c3 = git(&repo, &["rev-parse", "HEAD"], None);
 
     assert_eq!(
