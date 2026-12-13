@@ -175,3 +175,55 @@ closures + TTY setup), `autopsy-contracts-distributed` 321,
 `autopsy-adapter-typescript` 299, `autopsy-temporal` 207,
 `autopsy-daemon` 170 (`main` loop), `apps/synevid-lsp` 156, plus
 adapter/catalog/telemetry/storage singles. The gate stays **PARTIAL**.
+
+## Round 4 (2026-12-13) — closing singles, final verification
+
+Workspace re-measured after rounds 3–4 test additions (llvm-cov,
+`cargo llvm-cov clean --workspace` first): **93.89% lines** (58675 total,
+3585 missed). Per-crate finals: `apps/synevid-ui` 89.30%,
+`autopsy-git-engine` 89.81%, `autopsy-cli` 96.90%,
+`autopsy-contracts-distributed` 94.26%, `autopsy-adapter-typescript`
+91.73%, `autopsy-temporal` 91.81%, `autopsy-daemon` 88.95%,
+`apps/synevid-lsp` 88.88%, `autopsy-adapter-python` 93.17%,
+`autopsy-adapter-rust` 93.07%, `autopsy-catalog` 95.06%,
+`autopsy-adapter-go` 91.50%, `autopsy-storage` 97.34%,
+`autopsy-telemetry` 96.14%, `autopsy-adapter-csharp` 94.42%,
+`autopsy-adapter-java` 94.39%, `autopsy-wasm-plugin` 92.21%,
+`autopsy-impact` 96.88%.
+
+One more production bug fixed en route:
+
+15. TypeScript barrel re-export resolution returned the FIRST uniquely
+    matching re-export target in scan order, silently guessing when a
+    barrel re-exported the same name from two modules. Candidates now
+    accumulate across all re-export targets and resolve only when
+    exactly one distinct symbol exists (the engine's never-guess rule).
+
+Also fixed: `scripts/verify/verify-arch-boundaries.sh` invariant 3
+(socket scan) flagged test code — loopback fakes in `tests/` and
+`#[cfg(test)]` inline modules — while invariant 2 already excluded
+tests. The socket scan now covers production code only (excludes
+`tests/` dirs and post-`#[cfg(test)]` regions), matching the invariant's
+intent; Gate G9 check 11 passes again.
+
+Measured-and-documented unreachable/defensive arms (no honest trigger):
+synevid-ui watcher-refresh storage errors, WAL-tolerant storage
+corruption envelopes, serialize-error arms (galaxy/time-travel/blame),
+impact snapshot/artifacts/compute error arms, `verify_flows`
+incomparable arm, cli overlay `parsed: None` arm (`analyze_with_adapter`
+always sets `Some`), git ref-write Io arms (race-only), blame cycle arm
+(hash-impossible), semantic temp-dir create/write io arms (temp root is
+wiped before use), timeline cyclic-graph arm, both process `main`s, and
+the two `#[ignore]`d timing perf tests in synevid-ui `server.rs`.
+
+Full verification on this branch (2026-12-13): `cargo fmt --all --check`
+exit 0; `cargo clippy --workspace --tests -- -D warnings` exit 0;
+`cargo test --workspace --all-targets` exit 0 (160 test binaries);
+CI-scope `cargo test --workspace --doc` (with suite excludes) exit 0;
+Gate G9 (`gate_g9_all_checks_pass`, CI skip-list applied, Git Bash on
+PATH): 15 passed, 5 skipped, 1 remaining failure is check 13 (mcp)
+failing only because `apps/mcp-server/node_modules` is not installed in
+this worktree (`tsc` not found) — CI installs dependencies. The 95/90
+gate therefore stays **PARTIAL**: 93.89% lines measured, branch coverage
+still unmeasurable via llvm-cov lcov (0 BRDA records), mutation baseline
+still unmeasured. No fake green.
