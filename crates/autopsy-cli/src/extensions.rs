@@ -334,11 +334,17 @@ const WALK_PRUNED: &[&str] = &[
 const WALK_MAX_DEPTH: usize = 24;
 const WALK_MAX_FILES: usize = 20_000;
 
-/// Reads every file under `root` that the engine considers a **test file**.
+/// Reads every file under `root` (bounded walk), for test discovery.
 ///
-/// `is_test_file` decides, not this function: whatever the engine means by a test file is
-/// what gets discovered, so the CLI cannot drift from it. Symlinks are skipped and the walk
-/// is bounded, for the same reasons as `autopsy-catalog`'s discovery.
+/// Returns **all** files, not only test files: `discover_inventory`
+/// requires the complete path set to resolve relative imports
+/// (`inventory.rs`: "files must contain every file in the repository,
+/// not only tests"), and decides test-filehood itself via `is_test_file`.
+/// Returning only test files made every suite's imports unresolvable —
+/// every suite Partial, every suite un-rulable-out, so selection could
+/// never narrow (found by coverage-gap tests, 2026-12-13). Symlinks are
+/// skipped and the walk is bounded, for the same reasons as
+/// `autopsy-catalog`'s discovery.
 fn discover_test_files(
     root: &Path,
 ) -> Result<(Vec<autopsy_test_impact::TestDiscovery>, usize), CliError> {
@@ -384,7 +390,7 @@ fn discover_test_files(
                 queue.push((path, relative, depth + 1));
                 continue;
             }
-            if !metadata.is_file() || !autopsy_test_impact::is_test_file(&relative) {
+            if !metadata.is_file() {
                 continue;
             }
             if files.len() >= WALK_MAX_FILES {
