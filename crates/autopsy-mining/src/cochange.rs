@@ -711,4 +711,18 @@ mod tests {
             "\"statistical_co_change\""
         );
     }
+
+    #[test]
+    fn worse_never_upgrades_coverage() {
+        use CoverageState::*;
+        assert_eq!(worse(Verified, Partial), Partial);
+        assert_eq!(worse(Partial, Verified), Partial);
+        assert_eq!(worse(Partial, Unsupported), Unsupported);
+        assert_eq!(worse(Unsupported, Partial), Unsupported);
+        assert_eq!(worse(Unsupported, Unknown), Unknown);
+        assert_eq!(worse(Unknown, Verified), Unknown);
+        assert_eq!(worse(Verified, Unknown), Unknown);
+        assert_eq!(worse(Verified, Verified), Verified);
+        assert_eq!(worse(Partial, Partial), Partial);
+    }
 }
