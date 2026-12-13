@@ -829,7 +829,9 @@ impl GoAdapter {
             return;
         }
         // Interfaces embed other interfaces directly (type_identifier
-        // children beside method declarations).
+        // children beside method declarations; tree-sitter-go wraps each
+        // embedded element in a `type_elem` node holding one or more
+        // `_type` children for unions).
         let mut cursor = declared.walk();
         for child in declared.children(&mut cursor) {
             if child.kind() == "type_identifier" && declared.kind() == "interface_type" {
@@ -842,6 +844,33 @@ impl GoAdapter {
                     location: Some(self.node_location(child, file_path)),
                     provenance: "interface_embedding".to_string(),
                 });
+                continue;
+            }
+            if child.kind() == "type_elem" && declared.kind() == "interface_type" {
+                let mut type_cursor = child.walk();
+                for part in child.children(&mut type_cursor) {
+                    // `_type` forms: plain `Reader`, qualified `pkg.Reader`,
+                    // generic `List[int]` — all carry the name as a
+                    // type_identifier (directly or one level down).
+                    let name_node = if part.kind() == "type_identifier" {
+                        Some(part)
+                    } else {
+                        let mut inner = part.walk();
+                        part.children(&mut inner)
+                            .find(|c| c.kind() == "type_identifier")
+                    };
+                    if let Some(name_node) = name_node {
+                        let name = &content[name_node.byte_range()];
+                        edges.push(Edge {
+                            source: owner.clone(),
+                            target: SymbolId::new(format!("symbol::{}", name)),
+                            kind: EdgeKind::Inherits,
+                            coverage,
+                            location: Some(self.node_location(name_node, file_path)),
+                            provenance: "interface_embedding".to_string(),
+                        });
+                    }
+                }
                 continue;
             }
             self.collect_embedded_types(child, owner, content, file_path, coverage, edges);
