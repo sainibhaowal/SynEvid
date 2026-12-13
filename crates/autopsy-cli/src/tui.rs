@@ -515,13 +515,16 @@ impl TuiApp {
 
         match key {
             KeyCode::Char('q') | KeyCode::Esc => self.should_quit = true,
-            KeyCode::Tab => self.selected_tab = (self.selected_tab + 1) % 5,
-            KeyCode::BackTab => self.selected_tab = (self.selected_tab + 4) % 5,
+            // Six tabs (0-5): cycling must be modulo 6 — modulo 5 made the
+            // Analytics tab (5) unreachable by keyboard (found 2026-12-13).
+            KeyCode::Tab => self.selected_tab = (self.selected_tab + 1) % 6,
+            KeyCode::BackTab => self.selected_tab = (self.selected_tab + 5) % 6,
             KeyCode::Char('1') => self.selected_tab = 0,
             KeyCode::Char('2') => self.selected_tab = 1,
             KeyCode::Char('3') => self.selected_tab = 2,
             KeyCode::Char('4') => self.selected_tab = 3,
             KeyCode::Char('5') => self.selected_tab = 4,
+            KeyCode::Char('6') => self.selected_tab = 5,
             KeyCode::Char('r') => {
                 // Force daemon sync - no local refresh
                 let _ = self.sync_from_daemon();
@@ -622,8 +625,11 @@ impl TuiApp {
                         self.selected_tab = 2;
                     } else if col < 84 {
                         self.selected_tab = 3;
-                    } else {
+                    } else if col < 104 {
                         self.selected_tab = 4;
+                    } else {
+                        // Analytics tab zone (was unreachable: else mapped to 4).
+                        self.selected_tab = 5;
                     }
                 }
                 // Click on List rows in Tab 1 (Invariants)
@@ -660,8 +666,12 @@ impl TuiApp {
                         self.runs_selected = clicked;
                     }
                 }
-                // Click on Analytics Tab (Tab 5) - Sub-tabs
-                else if self.selected_tab == 5 && (3..=5).contains(&row) {
+                // Click on Analytics Tab (Tab 5) - Sub-tabs. Layout: header
+                // rows 0-2, tab bar 3-5, content from row 6; the subtab strip
+                // is the first content row block (rows 6-8). Rows 3-5 here
+                // were shadowed by the header-tabs branch above, making this
+                // branch unreachable (found by coverage-gap tests, 2026-12-13).
+                else if self.selected_tab == 5 && (6..=8).contains(&row) {
                     if col < 15 {
                         self.analytics_tab_selected = 0;
                     } else if col < 30 {
@@ -673,9 +683,11 @@ impl TuiApp {
                     }
                     self.analytics_findings_selected = 0;
                 }
-                // Click on Findings List in Analytics Tab
-                else if self.selected_tab == 5 && row >= 7 {
-                    let clicked = (row - 7) as usize;
+                // Click on Findings List in Analytics Tab. Findings block
+                // starts after the 3-row subtab strip: title at row 9,
+                // first item at row 10.
+                else if self.selected_tab == 5 && row >= 10 {
+                    let clicked = (row - 10) as usize;
                     if let Some(report) = &self.analytics_report_data {
                         let max_idx = match self.analytics_tab_selected {
                             0 => report["static_unreferenced"]["verified_candidates"]
@@ -2551,5 +2563,340 @@ mod tests {
             modifiers: KeyModifiers::NONE,
         });
         assert_eq!(app.runs_selected, 0);
+    }
+
+    // -- Coverage-gap tests (2026-12-13) -----------------------------------
+    // Tab 5 (Analytics) was unreachable: Tab cycled %5, digits stopped at
+    // '5' -> tab 4, and the mouse header else-branch mapped to 4. The
+    // render_analytics/Enter/mouse-analytics code was therefore dead.
+
+    fn analytics_fixture() -> serde_json::Value {
+        serde_json::json!({
+            "static_unreferenced": {
+                "status": "ok",
+                "verified_candidates": [
+                    {"qualified_name": "pkg::verified_fn", "file_path": "src/v.ts", "line": 11, "finding_state": "verified"},
+                    {"qualified_name": "pkg::verified_second", "file_path": "src/v2.ts", "line": 12, "finding_state": "candidate"}
+                ],
+                "unknown_candidates": [
+                    {"qualified_name": "pkg::unknown_fn", "file_path": "src/u.ts", "line": 22, "finding_state": "unknown"}
+                ]
+            },
+            "runtime_unobserved": {
+                "unobserved_candidates": [
+                    {"qualified_name": "pkg::runtime_fn", "file_path": "src/r.ts", "line": 33}
+                ]
+            },
+            "git_evolution": {
+                "semantic_git_risk": {
+                    "verified_findings": [
+                        {"qualified_name": "pkg::risky_fn", "file_path": "src/g.ts", "line": 44}
+                    ]
+                }
+            }
+        })
+    }
+
+    #[test]
+    fn tab_cycle_reaches_analytics_and_wraps() {
+        let mut app = make_test_app();
+        for expected in [1usize, 2, 3, 4, 5] {
+            app.on_key(KeyCode::Tab);
+            assert_eq!(app.selected_tab, expected);
+        }
+        app.on_key(KeyCode::Tab);
+        assert_eq!(app.selected_tab, 0, "Tab wraps from Analytics back to Overview");
+        app.on_key(KeyCode::BackTab);
+        assert_eq!(app.selected_tab, 5, "BackTab from Overview wraps to Analytics");
+        app.on_key(KeyCode::Char('6'));
+        assert_eq!(app.selected_tab, 5);
+        app.on_key(KeyCode::Char('5'));
+        assert_eq!(app.selected_tab, 4);
+    }
+
+    #[test]
+    fn mouse_header_reaches_analytics_tab() {
+        let mut app = make_test_app();
+        let click = |app: &mut TuiApp, column: u16| {
+            app.on_mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column,
+                row: 4,
+                modifiers: KeyModifiers::NONE,
+            });
+        };
+        click(&mut app, 120);
+        assert_eq!(app.selected_tab, 5, "far-right header zone is Analytics");
+        click(&mut app, 90);
+        assert_eq!(app.selected_tab, 4, "Shortcuts zone");
+        click(&mut app, 10);
+        assert_eq!(app.selected_tab, 0);
+    }
+
+    #[test]
+    fn scroll_keys_move_selection_per_tab() {
+        let mut app = make_test_app();
+        // Tab 1 invariants: Down/j wraps, Up/k wraps back.
+        app.selected_tab = 1;
+        app.on_key(KeyCode::Down);
+        assert_eq!(app.findings_selected, 1);
+        app.on_key(KeyCode::Char('j'));
+        assert_eq!(app.findings_selected, 0, "wraps at end");
+        app.on_key(KeyCode::Up);
+        assert_eq!(app.findings_selected, 1);
+        app.on_key(KeyCode::Char('k'));
+        assert_eq!(app.findings_selected, 0);
+
+        // Tab 2 blast: column 1 list scrolls independently.
+        app.selected_tab = 2;
+        app.blast_column = 1;
+        app.on_key(KeyCode::Down);
+        assert_eq!(app.blast_selected, 1);
+        app.on_key(KeyCode::Char('h'));
+        assert_eq!(app.blast_column, 0);
+        assert_eq!(app.blast_selected, 0, "Left resets blast selection");
+
+        // Tab 3 trajectory: Down advances runs.
+        app.selected_tab = 3;
+        app.on_key(KeyCode::Down);
+        assert_eq!(app.runs_selected, 1);
+
+        // Tabs 0/4/5: scroll keys are no-ops (no list to scroll).
+        for tab in [0usize, 4, 5] {
+            app.selected_tab = tab;
+            app.on_key(KeyCode::Down);
+            app.on_key(KeyCode::Up);
+            assert_eq!(app.selected_tab, tab);
+        }
+    }
+
+    #[test]
+    fn search_enter_submits_seed_and_marks_unavailable_without_daemon() {
+        let mut app = make_test_app();
+        app.selected_tab = 2;
+        app.on_key(KeyCode::Char('/'));
+        for c in "pkg::a".chars() {
+            app.on_key(KeyCode::Char(c));
+        }
+        assert_eq!(app.input_buffer, "pkg::a");
+        app.on_key(KeyCode::Enter);
+        assert!(!app.search_active);
+        assert_eq!(app.impact_seed, "pkg::a");
+        assert!(app.input_buffer.is_empty());
+        // No daemon in tests: recompute_blast marks the impact unavailable
+        // instead of falling back to local analysis.
+        assert_eq!(app.impact_verdict, "UNAVAILABLE");
+    }
+
+    #[test]
+    fn blast_seed_bar_click_activates_search() {
+        let mut app = make_test_app();
+        app.selected_tab = 2;
+        app.input_buffer = "stale".to_string();
+        app.on_mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 20,
+            row: 7,
+            modifiers: KeyModifiers::NONE,
+        });
+        assert!(app.search_active);
+        assert!(app.input_buffer.is_empty(), "seed bar click clears stale buffer");
+    }
+
+    #[test]
+    fn analytics_enter_focuses_selected_finding_per_subtab() {
+        let mut app = make_test_app();
+        app.selected_tab = 5;
+        app.analytics_report_data = Some(analytics_fixture());
+        let cases = [
+            (0usize, "FOCUS: src/v.ts:11:pkg::verified_fn"),
+            (1, "FOCUS: src/u.ts:22:pkg::unknown_fn"),
+            (2, "FOCUS: src/r.ts:33:pkg::runtime_fn"),
+            (3, "FOCUS: src/g.ts:44:pkg::risky_fn"),
+        ];
+        for (subtab, expected) in cases {
+            app.analytics_tab_selected = subtab;
+            app.analytics_findings_selected = 0;
+            app.on_key(KeyCode::Enter);
+            assert_eq!(app.freshness, expected, "subtab {subtab}");
+        }
+        // No report loaded: Enter is a no-op, freshness untouched.
+        app.analytics_report_data = None;
+        let before = app.freshness.clone();
+        app.on_key(KeyCode::Enter);
+        assert_eq!(app.freshness, before);
+        // Out-of-range subtab index: also a no-op.
+        app.analytics_report_data = Some(analytics_fixture());
+        app.analytics_tab_selected = 99;
+        app.on_key(KeyCode::Enter);
+        assert_eq!(app.freshness, before);
+    }
+
+    #[test]
+    fn analytics_mouse_subtabs_and_findings_selection() {
+        let mut app = make_test_app();
+        app.selected_tab = 5;
+        app.analytics_report_data = Some(analytics_fixture());
+        let click = |app: &mut TuiApp, column: u16, row: u16| {
+            app.on_mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column,
+                row,
+                modifiers: KeyModifiers::NONE,
+            });
+        };
+        // Subtab strip lives in the content area (rows 6-8), below the
+        // header tab bar (rows 3-5) — clicks there must not switch main tabs.
+        click(&mut app, 10, 6);
+        assert_eq!(app.selected_tab, 5);
+        assert_eq!(app.analytics_tab_selected, 0);
+        click(&mut app, 20, 6);
+        assert_eq!(app.analytics_tab_selected, 1);
+        click(&mut app, 35, 6);
+        assert_eq!(app.analytics_tab_selected, 2);
+        click(&mut app, 50, 6);
+        assert_eq!(app.analytics_tab_selected, 3);
+        click(&mut app, 10, 6);
+        assert_eq!(app.analytics_tab_selected, 0);
+        // Findings list: first item at row 10, second at row 11.
+        click(&mut app, 15, 11);
+        assert_eq!(app.analytics_findings_selected, 1);
+        // Beyond the list: selection unchanged.
+        click(&mut app, 15, 99);
+        assert_eq!(app.analytics_findings_selected, 1);
+        // Without a report, findings clicks are inert (no panic).
+        app.analytics_report_data = None;
+        click(&mut app, 15, 10);
+        assert_eq!(app.analytics_findings_selected, 1);
+    }
+
+    fn draw_text(app: &mut TuiApp) -> String {
+        let backend = ratatui::backend::TestBackend::new(120, 40);
+        let mut terminal = ratatui::Terminal::new(backend).unwrap();
+        terminal.draw(|f| ui(f, app)).unwrap();
+        terminal
+            .backend()
+            .buffer()
+            .content
+            .iter()
+            .map(|c| c.symbol())
+            .collect::<String>()
+            .replace('\0', " ")
+    }
+
+    #[test]
+    fn render_every_tab_with_data_and_without() {
+        let expectations: [(usize, &str); 6] = [
+            (0, "Directory"),
+            (1, "rule-1"),
+            (2, "pkg::a"),
+            (3, "sess-1"),
+            (4, "SHORTCUTS"),
+            (5, "pkg::verified_fn"),
+        ];
+        for (tab, needle) in expectations {
+            let mut app = make_test_app();
+            app.selected_tab = tab;
+            app.analytics_report_data = Some(analytics_fixture());
+            let text = draw_text(&mut app);
+            assert!(text.contains("SYNEVID"), "tab {tab} header renders");
+            assert!(text.contains(needle), "tab {tab} must contain {needle:?}:\n{text}");
+        }
+        // Empty/fresh app renders every tab without panicking (loading states).
+        let root = std::env::temp_dir().join(format!(
+            "synevid-tui-render-empty-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        for tab in 0..=5usize {
+            let mut app = TuiApp::new(root.clone());
+            app.selected_tab = tab;
+            let text = draw_text(&mut app);
+            assert!(text.contains("SYNEVID"), "empty tab {tab} renders");
+        }
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn render_analytics_subtabs_lists_and_detail() {
+        let mut app = make_test_app();
+        app.selected_tab = 5;
+        app.analytics_report_data = Some(analytics_fixture());
+        for (subtab, needle) in [
+            (0usize, "pkg::verified_fn"),
+            (1, "pkg::unknown_fn"),
+            (2, "pkg::runtime_fn"),
+            (3, "src/g.ts"), // git-risk list shows commit + file, not qualified name
+        ] {
+            app.analytics_tab_selected = subtab;
+            app.analytics_findings_selected = 0;
+            let text = draw_text(&mut app);
+            assert!(text.contains(needle), "subtab {subtab} lists {needle}");
+            assert!(text.contains("Evidence Detail"), "subtab {subtab} detail pane");
+        }
+        // Unavailable report state switches the detail title.
+        app.analytics_report_status = "UNAVAILABLE".to_string();
+        let text = draw_text(&mut app);
+        assert!(text.contains("UNAVAILABLE"), "unavailable detail title");
+        // No report loaded: placeholder list, still renders.
+        app.analytics_report_status = "UNKNOWN".to_string();
+        app.analytics_report_data = None;
+        let text = draw_text(&mut app);
+        assert!(text.contains("No analytics report loaded"), "placeholder list");
+    }
+
+    #[test]
+    fn sync_from_daemon_without_server_reports_unavailable() {
+        let root = std::env::temp_dir().join(format!(
+            "synevid-tui-sync-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let mut app = TuiApp::new(root.clone());
+        assert!(!app.sync_from_daemon(), "no daemon in tests -> false");
+        assert!(!app.daemon_connected);
+        // Throttled second call returns the cached state instantly.
+        assert!(!app.sync_from_daemon());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn load_fast_reads_runs_and_clears_fabricated_state() {
+        let root = std::env::temp_dir().join(format!(
+            "synevid-tui-runs-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        let runs_dir = root.join(".autopsy/runs");
+        fs::create_dir_all(&runs_dir).unwrap();
+        fs::write(
+            runs_dir.join("run1.json"),
+            "{\"session_id\":\"sess-x\",\"exit_code\":2,\"report_digest\":\"abcdef0123456789\",\"steps\":[{},{}]}",
+        )
+        .unwrap();
+        fs::write(runs_dir.join("latest.json"), "{\"session_id\":\"ignored\"}").unwrap();
+        fs::write(runs_dir.join("notes.txt"), "ignored").unwrap();
+
+        let mut app = TuiApp::new(root.clone());
+        assert_eq!(app.runs.len(), 1, "only run1.json loads; latest.json excluded");
+        assert_eq!(app.runs[0].session_id, "sess-x");
+        assert_eq!(app.runs[0].exit_code, 2);
+        assert_eq!(app.runs[0].step_count, 2);
+        assert_eq!(app.runs[0].digest, "abcdef012345");
+
+        app.findings.push(FindingItem {
+            rule_id: "fabricated".to_string(),
+            status: "FAIL".to_string(),
+            severity: "ERROR".to_string(),
+            message: "must be cleared".to_string(),
+            location: "x".to_string(),
+            repair_action: String::new(),
+        });
+        app.load_fast();
+        assert!(app.findings.is_empty(), "load_fast must not invent findings");
+        assert_eq!(app.runs.len(), 1, "runs reload from disk");
+        let _ = fs::remove_dir_all(&root);
     }
 }
