@@ -69,7 +69,7 @@ less is `PARTIAL` and listed under *Known gaps*. This matrix being complete
 | Value | Status | Evidence |
 |---|---|---|
 | CLI | COVERED | `crates/autopsy-cli`, `tests/cli-e2e`, `tests/parity` (subprocess digest parity) |
-| TUI | PARTIAL | `crates/autopsy-cli/src/tui.rs`, `tests/cli-e2e/src/tui_interaction.rs` |
+| TUI | COVERED | `crates/autopsy-cli/src/tui.rs` inline render/interaction/sync tests + `tests/tui_daemon_sync_coverage_gaps.rs` (fake-daemon sync/replay/recompute) + `tests/cli-e2e/src/tui_interaction.rs`; event loop is scriptable via `run_tui_loop` (TestBackend) — `tui.rs` at 97.7% lines; remaining lines are TTY/`enable_raw_mode` error closures |
 | MCP | COVERED | `apps/mcp-server` Node suite (52 tests incl. daemon-outage refusal) |
 | Web | PARTIAL | `apps/web/e2e` Playwright specs (CI job `playwright`); full 16-project matrix not run per-PR |
 | Electron | PARTIAL | `apps/desktop-electron/test` (CI job `electron`, full `npm test`) |
@@ -104,7 +104,7 @@ less is `PARTIAL` and listed under *Known gaps*. This matrix being complete
 
 | Requirement | Status | Evidence |
 |---|---|---|
-| Line coverage ≥95% | PARTIAL | Measured baseline **63.65%** (CI coverage job artifact, 2026-12-12, **lib tests only — understates**: files exercised only by integration tests read 0%). From 2026-12-13 coverage is measured `--all-targets` (script + Gate G9 check 16). Per-crate all-targets measured 2026-12-13: `autopsy-test-impact` **99.06%**, `autopsy-mining` **99.27%**, `autopsy-telemetry` **94.05%**, `autopsy-catalog` **89.76%**, `autopsy-contracts-distributed` **87.68%**, `autopsy-temporal` **86.89%**, `autopsy-cli` **39.94%** (tui.rs 19% + daemon-mode dispatch dominate). Workspace all-targets number pending CI run. Target NOT met overall — see Known gaps |
+| Line coverage ≥95% | PARTIAL | Workspace all-targets (llvm-cov, `cargo llvm-cov --workspace --all-targets`) measured 2026-12-13 on branch phase9-coverage: **87.55% lines** (58554 total, 7290 missed), up from 83.22% at session start and the 63.65% lib-only CI baseline (2026-12-12). Per-crate highlights: `autopsy-cli` **96.56%** (was 39.94%), `autopsy-contracts` **99.67%**, `autopsy-test-impact` **99.07%**, `autopsy-mining` **99.27%**, `autopsy-storage` **96.78%**, `autopsy-diff` **96.63%**, `autopsy-workspace-registry` **94.77%** (was 59.63%), `autopsy-envelope` **94.50%** (was 67.25%), `autopsy-telemetry` **94.66%**, `autopsy-catalog` **92.97%**, `autopsy-temporal` **90.70%**, `autopsy-contracts-distributed` **90.29%**, `autopsy-git-engine` **85.20%**, `autopsy-daemon` **68.38%** (was 24.90%), `apps/synevid-ui` **67.91%**. Target NOT met overall — see Known gaps |
 | Branch coverage ≥90% | PARTIAL | `cargo llvm-cov` lcov export contains no branch records (0/0 in CI artifact); branch % currently unmeasurable via lcov — region coverage used as documented proxy in `scripts/coverage/run-coverage.sh` |
 | Mutation ≥80% | PARTIAL | Wired: `make mutation` + scheduled CI job `mutation` (cargo-mutants). No baseline measured yet — see Known gaps |
 | Evidence bundles per failure | PARTIAL | Collector implemented + tested in `tests/support/src/evidence_bundle.rs`; per-failure production in Playwright/Electron CI jobs via artifact upload |
@@ -116,7 +116,7 @@ less is `PARTIAL` and listed under *Known gaps*. This matrix being complete
 
 ## Known gaps
 
-1. **Line coverage 63.65% vs 95% target** (measured 2026-12-12 CI artifact). Largest uncovered: `apps/synevid-ui/src/server.rs` (~61%), `experimental/*` (0%). Closing this is a sustained test-writing effort, not a config change.
+1. **Line coverage 87.55% vs 95% target** (workspace all-targets, measured 2026-12-13 on phase9-coverage). Largest uncovered: `apps/synevid-ui/src/server.rs` (2818 missed lines — scattered handler error branches + SSE/WebSocket loops + HTTP dispatch; handlers are now directly tested), `autopsy-daemon` main loop + config `load()` (clap parses process args, untestable in-process), language adapters (~1100 missed combined; dynamic-construct and extraction edge branches), `autopsy-contracts-distributed` (543 missed; parser/diff error branches), `autopsy-git-engine` (449 missed; corrupt-object and merge-conflict internals). `autopsy-cli` remaining 379 missed lines are mostly SQLite/filesystem fault-injection error closures (deterministic mid-operation fault injection is not possible from black-box tests) plus the TTY-bound `run_watch` setup lines; `run_tui`/`run_watch` loops were refactored behind injectable seams and are covered, their terminal-setup lines are not. Closing the rest is sustained per-crate work, not a config change.
 2. **Branch coverage unmeasurable** via llvm-cov lcov export (no BRDA records). Needs a branch-capable coverage path before §11 branch ≥90% can be gated.
 3. **Mutation baseline unmeasured.** `cargo mutants` wired (Makefile `mutation`, scheduled CI). Run baseline, then set ≥80% gate.
 4. **C / C++ adapters do not exist** (spec §11 lists them). Add adapters or amend spec scope.

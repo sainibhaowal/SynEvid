@@ -38,3 +38,82 @@ Matrix: `docs/tests/BEHAVIORAL_COVERAGE_MATRIX.md` (single source for row-level 
 5. C/C++ adapters or spec scope amendment; alternate/shallow git fixtures; defined benches.
 
 CI run for this change: recorded after push (see git history for this file).
+
+## Round 2 (2026-12-13, branch `phase9-coverage`): code-by-code coverage drive
+
+Worked crate-by-crate in an isolated worktree: read each zero-hit cluster,
+wrote real tests (fake TCP daemon for the CLI raw-TCP client, direct
+handler calls for the synevid-ui daemon, temp git repos for the native
+git engine, in-memory SQLite for storage), measured after every batch
+(`cargo llvm-cov --all-targets`, worktree-local target dir — shared
+target dirs poison profraw merges). Full workspace verification at the
+end: `cargo test --workspace --all-targets` **exit 0, 121 test binaries
+ok**; `cargo clippy --workspace --tests -- -D warnings` **exit 0**;
+`cargo fmt --all -- --check` **exit 0**; CI-equivalent doc tests
+(`--exclude tests_* …`) **exit 0**.
+
+Measured line coverage (workspace all-targets, before → after):
+**83.22% → 87.55%** overall. Highlights: `autopsy-cli` 39.85% → **96.56%**
+(daemon.rs 8% → 98.4%, tui.rs 19% → 97.7%, watch.rs 6.6% → 93.3% via
+extracted `handle_watch_key`/`run_watch_loop` seams, git_cmd 71.9% → 90.8%,
+extensions 66% → 94.9%, lib.rs builders/overlays/snapshot-rebuild + inline
+private-helper tests), `autopsy-workspace-registry` 59.63% → **94.77%**,
+`autopsy-envelope` 67.25% → **94.50%**, `autopsy-contracts` → **99.67%**,
+`autopsy-diff` → **96.63%**, `autopsy-storage` → **96.78%**,
+`autopsy-git-engine` 73.56% → **85.20%**, `autopsy-catalog` 89.76% → **92.97%**,
+`autopsy-temporal` 86.89% → **90.70%**, `autopsy-contracts-distributed`
+87.68% → **90.29%**, `autopsy-daemon` 24.90% → **68.38%**, `apps/synevid-ui`
+62.50% → **67.91%** (direct `DashboardServer::handle_*` end-to-end test).
+
+Real bugs found by the new tests and fixed in production code:
+
+1. CLI daemon-mode dispatch recursed infinitely for commands without a
+   daemon handler when the daemon was reachable (fallback re-entered
+   `execute()`); split `execute_local` (`lib.rs`, `daemon.rs`).
+2. `analytics-report --format` collided with the global `--format`
+   (clap panicked on every invocation); renamed to `--report-format`.
+3. CLI `discover_test_files` returned only test files, so every import
+   was unresolvable and selection could never narrow; now returns all files.
+4. Workspace `list` cloned entries *after* re-detection, so changed
+   status was never persisted.
+5. Undo checkpoint selection by filename hash picked a random checkpoint;
+   now ordered by mtime (**found earlier in this workstream, retained**).
+6. TUI Analytics tab (tab 5) unreachable: Tab cycled `%5`, digits stopped
+   at `5 → tab 4`, mouse else-branch mapped to 4; analytics mouse rows
+   were shadowed by the header branch and off-layout — all fixed.
+7. `verify-receipt` compared raw BLAKE3 bytes to the `blake3:<hex>`
+   receipt string (VERIFIED branch unreachable) and only accepted
+   bincode envelopes the system cannot produce for `Value` payloads;
+   now compares hex forms and accepts JSON envelopes. Both binaries
+   return `ExitCode` instead of `process::exit` so coverage flushes.
+8. `autopsy-daemon` re-registering an existing repo **deadlocked**
+   (read lock held while acquiring the write lock).
+9. `autopsy-daemon` `remove_repository` never deleted the central
+   storage row (and its clear-active persist branch was dead), so
+   removed repos resurrected on restart — fixed both.
+10. `autopsy-daemon` `EventStore::append` pre-incremented the sequence,
+   skipping a seq and making `latest_seq()` lag the newest event —
+   now assign-then-increment (gapless).
+
+Measured limitations documented (not fixed here): temporal journal
+replay errors on gitlink (submodule) entries (`TreeExtractor` reads the
+gitlink target as a blob); git-engine status treats `.gitignore` globs
+literally (only exact/prefix patterns honored); Cargo manifest parser
+records renames under their alias and does not model target-specific
+dependencies; `autopsy-daemon`'s analytics/catalog/diff/events/forensic/
+git/graph/impact/telemetry/verify handler files are orphaned (never
+compiled — `handlers/mod.rs` declares only `repo`/`runtime`), and the
+synevid-ui daemon does not route `/api/v1/baseline|verify|diff|…`, so
+CLI daemon-mode analysis commands 404 against both shipped daemons —
+routing those endpoints is feature work beyond this coverage pass.
+
+Remaining vs the 95% line target (workspace 87.55%): `apps/synevid-ui`
+2818 missed lines (handler error branches, SSE/WebSocket loops, HTTP
+dispatch), `autopsy-daemon` main loop + config `load()` (clap parses
+process args — untestable in-process), language adapters (~1100 missed
+combined), `autopsy-contracts-distributed` 543, `autopsy-git-engine` 449,
+`autopsy-cli` 379 (mostly SQLite/filesystem fault-injection error
+closures unreachable from black-box tests, plus TTY setup lines).
+Branch coverage remains unmeasurable via llvm-cov lcov (0 BRDA records;
+regions are the documented proxy). Mutation baseline still unmeasured.
+The 95/90 gate therefore stays **PARTIAL** in the matrix — no fake green.
