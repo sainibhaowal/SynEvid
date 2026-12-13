@@ -189,7 +189,7 @@ jobs:
         run: cargo test -p tests_stress test_galaxy_5000_packed_sample_set_p95 --release -- --ignored --nocapture --test-threads=1 2>&1 | tee perf-galaxy.log
       # Loose-object budget is gated on the CI runner class (controlled FS/AV
       # environment). Locally on Windows hosts first-open AV scanning dominates
-      # (measured 2026-12-13: warm 140 ms PASS, cold >2 s) — see evidence 133.
+      # (measured 2026-12-13: warm 140 ms PASS, cold >2 s) — see evidence 134.
       - name: Galaxy 5,000-commit loose-object strict gate (< 150 ms)
         env:
           SYNEVID_PHASE3_LOOSE_HISTORY_GATE: "1"

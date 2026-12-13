@@ -209,6 +209,8 @@ This directory contains **verification evidence** — not general documentation.
 | `97` | Milestone 3 End-to-End | Milestone 3 |
 | `98` | Milestone 4 End-to-End | Milestone 4 |
 | `99` | Python Runtime & Benchmarks | Benchmarks |
+| `132` | Phase 10 performance baseline (fresh measurements, superseded numbers corrected) | Performance |
+| `134` | Phase 10 close-out: resource ceilings, cancellation/back-pressure, loose fix, first CI performance-gate run green (PR #29) | Performance |
 
 ---
 

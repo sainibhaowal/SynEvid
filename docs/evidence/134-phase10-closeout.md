@@ -1,4 +1,7 @@
-# Evidence 133 — Phase 10 Close-out (Remaining Items 1–4)
+# Evidence 134 — Phase 10 Close-out (Remaining Items 1–4)
+
+> Numbering note (2026-12-13): originally filed as 133, renumbered to 134 because
+> evidence 133 is the parallel Phase 11 dossier (`133-phase11-playwright-mutation-adapters.md`).
 
 **Date:** 2026-12-13
 **Spec:** `Resource/6.1 Fixing/11_PHASE_10_PERFORMANCE_RESOURCE_BUDGETS.md` (Gate G10/G9)
@@ -100,5 +103,30 @@ gh run watch <run-id>   # expect: Performance Gate (Phase 10) green
 | MCP typecheck + tests | typecheck clean; 54 pass / 1 pre-existing stale-binary fail |
 | Packed galaxy (release, single) | 59.33 ms PASS |
 
-Gate G10/G9 status: **implementation complete; gate closes on first green CI
-performance-gate run** (Item 4 above). No claim beyond that is made.
+## Item 4 result — first CI run executed 2026-12-13 (PR #29)
+
+Executed via branch `phase10-ci-first-run` + PR #29 (only Phase 10 files on base
+`ef41c85`; unrelated in-flight tree changes excluded, main untouched):
+
+- Run: https://github.com/sainibhaowal/SynEvid/actions/runs/49067671937
+- **Performance Gate (Phase 10) job: SUCCESS, all steps** (packed sample-set,
+  loose strict, SSE/browse/sim, artifact upload).
+- Measured on runner (ubuntu-latest X64, release), artifact
+  `performance-samples-96fb5ccf…` (id 16657141187):
+  - F-PACK5000 n=30: **p50 11.22 ms, p95 12.47 ms**, max 13.60 ms, HWM 23,412,736 B,
+    cpu_ms 920 — same fixture/result digests as local (`b763af68…` / `d793113e…`)
+  - F-LOOSE5000 strict: **28.64 ms PASS** (< 150 ms) on the Linux runner
+  - SSE wake-up p95: **0.043 ms** PASS · browse p95: **0.280 ms** PASS ·
+    SIM2000 handler p95: **0.787 ms** PASS
+- First attempt (run 49067301025) failed workflow validation: `runner.*` context
+  in job-level env (actionlint `[expression]`). Fixed by moving
+  `SYNEVID_PERF_HOST` to step env; actionlint 1.7.7 then clean.
+- Other jobs in that run red for **pre-existing base reasons, verified from logs**:
+  Format/Clippy/Tests(ubuntu,macos) fail in `autopsy-catalog`/`autopsy-mining`
+  `tests/coverage_gaps.rs` (present at base `ef41c85`, reproduced locally as
+  fmt diffs in those files only); Playwright has no Phase 10 files in this branch.
+  Windows Tests, Node, Determinism, Architecture, Doc Tests, Electron: SUCCESS.
+
+Gate G10/G9 status: **implementation complete and first CI performance-gate run
+green**. Overall PR CI red is attributable to the base commit, not Phase 10;
+merging remains a human review decision.
