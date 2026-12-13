@@ -290,3 +290,145 @@ namespace App {
     assert_eq!(reset.output.as_deref(), Some("void"));
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn visibility_kinds_nested_and_constructor_symbols() {
+    let root = scratch("cs-kinds");
+    let adapter = CSharpAdapter::with_root_dir(&root);
+    let source = "\
+namespace App {
+    public enum Color { Red, Green }
+
+    public record struct Point(int X, int Y);
+
+    public class Outer {
+        public Outer(string seed) { }
+
+        protected string Prot() { return \"p\"; }
+
+        private string Priv() { return \"q\"; }
+
+        internal string Intern() { return \"i\"; }
+
+        public class Inner { }
+    }
+}
+";
+    let symbols = symbols_of(&adapter, &root, "Kinds.cs", source);
+    let by_name = |suffix: &str| {
+        symbols
+            .iter()
+            .find(|s| s.qualified_name.ends_with(suffix))
+            .unwrap_or_else(|| {
+                panic!(
+                    "symbol {suffix}: {:?}",
+                    symbols
+                        .iter()
+                        .map(|s| &s.qualified_name)
+                        .collect::<Vec<_>>()
+                )
+            })
+    };
+
+    let color = by_name("Color");
+    assert_eq!(color.kind, "enum", "{color:?}");
+
+    let point = by_name("Point");
+    assert_eq!(
+        point.kind, "class",
+        "record struct maps to class kind: {point:?}"
+    );
+
+    let prot = by_name("Prot");
+    assert_eq!(prot.visibility, Visibility::Protected, "{prot:?}");
+    let priv_ = by_name("Priv");
+    assert_eq!(priv_.visibility, Visibility::Private, "{priv_:?}");
+    let intern = by_name("Intern");
+    assert_eq!(intern.visibility, Visibility::Internal, "{intern:?}");
+
+    // Constructor: method-kind symbol named for the enclosing type.
+    let ctor = symbols
+        .iter()
+        .find(|s| s.qualified_name.ends_with("Outer") && s.kind == "method")
+        .expect("constructor symbol");
+    assert!(
+        ctor.normalized_signature
+            .clone()
+            .unwrap_or_default()
+            .contains("string"),
+        "{ctor:?}"
+    );
+
+    // Nested type carries the dotted parent scope.
+    let inner = by_name("Inner");
+    assert!(
+        inner.qualified_name.contains("Outer.Inner")
+            || inner.qualified_name.contains("Outer::Inner"),
+        "nested scope in qname: {}",
+        inner.qualified_name
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn invocation_expression_edges_resolved_and_unresolved() {
+    let root = scratch("cs-invocations");
+    let adapter = CSharpAdapter::with_root_dir(&root);
+    let src = "\
+class Service {
+    public string Helper() { return \"h\"; }
+
+    public string Run() {
+        var a = Helper();
+        var b = Ghost();
+        return a + b;
+    }
+}
+";
+    write(&root, "Svc.cs", src);
+    let edges = edges_for(&adapter, &root, &[("Svc.cs", src)]);
+    let invocations: Vec<_> = edges
+        .iter()
+        .filter(|e| e.provenance == "invocation_expression")
+        .collect();
+    assert_eq!(
+        invocations.len(),
+        2,
+        "both call sites edge: {invocations:?}"
+    );
+    assert!(
+        invocations
+            .iter()
+            .any(|e| e.target.to_string().contains("Helper")),
+        "resolved Helper: {invocations:?}"
+    );
+    assert!(
+        invocations
+            .iter()
+            .any(|e| e.target.to_string().contains("symbol::Ghost")),
+        "unresolved Ghost stays name-level: {invocations:?}"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[test]
+fn empty_file_extracts_to_empty_everywhere() {
+    let root = scratch("cs-empty");
+    let adapter = CSharpAdapter::with_root_dir(&root);
+    let parsed = parse(&adapter, &root, "Empty.cs", "");
+    let symbols = adapter.extract_symbols(&parsed).expect("symbols");
+    assert!(
+        symbols.is_empty(),
+        "empty content short-circuits to no symbols: {symbols:?}"
+    );
+    let edges = adapter
+        .extract_edges(&parsed, &index(&symbols))
+        .expect("edges on empty content");
+    assert!(edges.is_empty(), "no edges without content: {edges:?}");
+    let contracts = adapter.extract_contracts(&parsed).expect("contracts");
+    assert!(
+        contracts.is_empty(),
+        "no contracts without content: {contracts:?}"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
