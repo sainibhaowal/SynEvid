@@ -1,0 +1,349 @@
+//! Coverage-gap tests for `session.rs`, `workspace.rs`, `init.rs`, and
+//! `suggestions.rs` handlers (llvm-cov all-targets zero lines, 2026-12-13).
+
+use autopsy_cli::run_cli;
+use autopsy_cli::suggestions;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+static NEXT_SCRATCH: AtomicUsize = AtomicUsize::new(0);
+
+fn scratch(name: &str) -> PathBuf {
+    let id = NEXT_SCRATCH.fetch_add(1, Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!(
+        "autopsy-cli-session-gaps-{}-{id}-{name}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).expect("scratch directory");
+    dir
+}
+
+fn write(root: &Path, relative: &str, content: &str) {
+    let path = root.join(relative);
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).expect("parent directory");
+    }
+    fs::write(&path, content).expect("fixture file");
+}
+
+fn run(repo: &Path, tail: &[&str]) -> i32 {
+    let mut args: Vec<String> = vec![
+        "autopsy".to_string(),
+        "--offline".to_string(),
+        "--repo-root".to_string(),
+        repo.to_string_lossy().replace('\\', "/"),
+    ];
+    args.extend(tail.iter().map(|s| s.to_string()));
+    run_cli(&args)
+}
+
+fn store_json(repo: &Path) -> serde_json::Value {
+    let path = repo.join(".autopsy/sessions.json");
+    serde_json::from_str(&fs::read_to_string(path).expect("sessions.json exists"))
+        .expect("sessions.json parses")
+}
+
+fn only_session_id(repo: &Path) -> String {
+    let store = store_json(repo);
+    let sessions = store["sessions"].as_object().expect("sessions map");
+    assert_eq!(sessions.len(), 1, "store: {store}");
+    sessions.keys().next().unwrap().clone()
+}
+
+// ---------------------------------------------------------------------------
+// session lifecycle + handlers
+// ---------------------------------------------------------------------------
+
+#[test]
+fn session_lifecycle_show_list_report_close() {
+    let repo = scratch("lifecycle");
+    assert_eq!(run(&repo, &["session", "start"]), 0, "start");
+    let id = only_session_id(&repo);
+    assert_eq!(store_json(&repo)["sessions"][&id]["status"], "open");
+
+    assert_eq!(
+        run(&repo, &["session", "record", "--session-id", &id, "--exit-code", "0", "--note", "first", "--", "verify"]),
+        0,
+        "record evidence step"
+    );
+    assert_eq!(
+        run(&repo, &["session", "record", "--session-id", &id, "--exit-code", "0", "--", "find", "x"]),
+        0,
+        "record non-evidence step"
+    );
+
+    assert_eq!(run(&repo, &["session", "show", "--session-id", &id]), 0, "show text");
+    assert_eq!(
+        run(&repo, &["--format", "json", "session", "show", "--session-id", &id]),
+        0,
+        "show json"
+    );
+    assert_eq!(run(&repo, &["session", "list"]), 0, "list text");
+    assert_eq!(run(&repo, &["--format", "json", "session", "list"]), 0, "list json");
+    assert_eq!(run(&repo, &["session", "report", "--session-id", &id]), 0, "report by id");
+    assert_eq!(run(&repo, &["session", "report"]), 0, "report defaults to latest");
+
+    // Close with a passing last evidence step -> exit 0, verdict pass.
+    assert_eq!(run(&repo, &["session", "close", "--session-id", &id]), 0, "close pass");
+    let store = store_json(&repo);
+    assert_eq!(store["sessions"][&id]["status"], "closed");
+    assert_eq!(store["sessions"][&id]["receipt"]["verdict"], "pass");
+    assert!(repo.join(".autopsy/runs/latest.md").exists(), "forensic markdown persisted");
+    assert!(repo.join(".autopsy/runs/latest.json").exists(), "forensic json persisted");
+}
+
+#[test]
+fn session_error_paths_are_exit_3_not_panics() {
+    let repo = scratch("session-errors");
+    let missing = "deadbeefdeadbeefdeadbeefdeadbeef";
+
+    assert_eq!(
+        run(&repo, &["session", "record", "--session-id", missing, "--exit-code", "0", "--", "verify"]),
+        3,
+        "record into missing session"
+    );
+    assert_eq!(run(&repo, &["session", "show", "--session-id", missing]), 3, "show missing");
+    assert_eq!(run(&repo, &["session", "close", "--session-id", missing]), 3, "close missing");
+    assert_eq!(run(&repo, &["session", "report", "--session-id", missing]), 3, "report missing");
+    assert_eq!(run(&repo, &["session", "report"]), 3, "report with no sessions recorded");
+
+    assert_eq!(run(&repo, &["session", "start"]), 0);
+    let id = only_session_id(&repo);
+    assert_eq!(run(&repo, &["session", "close", "--session-id", &id]), 3, "close with no evidence step -> unknown -> 3");
+    assert_eq!(run(&repo, &["session", "close", "--session-id", &id]), 3, "double close rejected");
+    assert_eq!(
+        run(&repo, &["session", "record", "--session-id", &id, "--exit-code", "0", "--", "verify"]),
+        3,
+        "record into closed session rejected"
+    );
+}
+
+#[test]
+fn session_close_verdicts_follow_last_evidence_step() {
+    // Failing evidence step -> close returns that exit code, verdict fail.
+    let repo = scratch("session-fail");
+    assert_eq!(run(&repo, &["session", "start"]), 0);
+    let id = only_session_id(&repo);
+    assert_eq!(
+        run(&repo, &["session", "record", "--session-id", &id, "--exit-code", "2", "--", "verify", "--strict"]),
+        0,
+        "record failing step"
+    );
+    assert_eq!(run(&repo, &["session", "close", "--session-id", &id]), 2, "close propagates evidence failure");
+    assert_eq!(store_json(&repo)["sessions"][&id]["receipt"]["verdict"], "fail");
+}
+
+#[test]
+fn session_corrupt_store_is_storage_error() {
+    let repo = scratch("session-corrupt");
+    write(&repo, ".autopsy/sessions.json", "not json{{");
+    assert_eq!(run(&repo, &["session", "list"]), 3, "corrupt store must error, not panic");
+}
+
+// ---------------------------------------------------------------------------
+// workspace register/list/remove
+// ---------------------------------------------------------------------------
+
+fn workspace_file(repo: &Path) -> serde_json::Value {
+    serde_json::from_str(
+        &fs::read_to_string(repo.join(".autopsy/workspace.json")).expect("workspace.json exists"),
+    )
+    .expect("workspace.json parses")
+}
+
+#[test]
+fn workspace_register_list_remove_roundtrip() {
+    let ws = scratch("ws-root");
+    let repo_a = scratch("ws-repo-a");
+    write(&repo_a, "src/lib.rs", "pub fn f() {}\n");
+    let repo_b = scratch("ws-repo-b");
+
+    assert_eq!(run(&ws, &["workspace", "list"]), 0, "empty list creates store");
+    assert_eq!(run(&ws, &["workspace", "register", &repo_a.to_string_lossy()]), 0, "register a");
+    let id_a = repo_a.file_name().unwrap().to_string_lossy().into_owned();
+    assert_eq!(run(&ws, &["workspace", "register", &repo_b.to_string_lossy(), "--id", "custom-b"]), 0, "register b with id");
+    assert!(workspace_file(&ws)["entries"].as_object().unwrap().contains_key(&id_a));
+    assert!(workspace_file(&ws)["entries"].as_object().unwrap().contains_key("custom-b"));
+
+    assert_eq!(
+        run(&ws, &["workspace", "register", &repo_a.to_string_lossy()]),
+        3,
+        "duplicate id rejected"
+    );
+    assert_eq!(run(&ws, &["workspace", "register", &ws.join("missing").to_string_lossy()]), 0, "missing path registers as inaccessible");
+    assert_eq!(workspace_file(&ws)["entries"]["missing"]["accessible"], false);
+
+    assert_eq!(run(&ws, &["workspace", "list"]), 0, "list re-detects");
+    assert_eq!(run(&ws, &["--format", "json", "workspace", "list"]), 0, "list json");
+
+    // Remove by path (normalised) and by id; missing target errors.
+    let repo_a_norm = repo_a.to_string_lossy().replace('\\', "/");
+    assert_eq!(run(&ws, &["workspace", "remove", "--id", &repo_a_norm]), 0, "remove by path");
+    assert_eq!(run(&ws, &["workspace", "remove", "--id", "custom-b"]), 0, "remove by id");
+    assert_eq!(run(&ws, &["workspace", "remove", "--id", "custom-b"]), 3, "remove missing errors");
+}
+
+#[test]
+fn workspace_list_detects_analyzed_repo() {
+    let ws = scratch("ws-analyzed-root");
+    let repo = scratch("ws-analyzed-repo");
+    write(&repo, "src/lib.rs", "pub fn f() {}\n");
+    write(&repo, "Cargo.toml", "[package]\nname=\"x\"\nversion=\"0.1.0\"\nedition=\"2021\"\n");
+
+    assert_eq!(run(&ws, &["workspace", "register", &repo.to_string_lossy()]), 0);
+    let id = repo.file_name().unwrap().to_string_lossy().into_owned();
+    assert_eq!(workspace_file(&ws)["entries"][&id]["analyzed"], false, "not analyzed yet");
+
+    assert_eq!(run(&repo, &["baseline", "--persist"]), 0, "persist a snapshot");
+    assert_eq!(run(&ws, &["workspace", "list"]), 0, "list re-detects analyzed");
+    assert_eq!(workspace_file(&ws)["entries"][&id]["analyzed"], true, "list must persist re-detected analyzed=true");
+}
+
+#[test]
+fn workspace_corrupt_store_is_storage_error() {
+    let ws = scratch("ws-corrupt");
+    write(&ws, ".autopsy/workspace.json", "not json{{");
+    assert_eq!(run(&ws, &["workspace", "list"]), 3, "corrupt workspace store must error");
+}
+
+// ---------------------------------------------------------------------------
+// init
+// ---------------------------------------------------------------------------
+
+#[test]
+fn init_creates_preserves_and_forces() {
+    let repo = scratch("init");
+    write(&repo, "src/main.rs", "fn main() {}\n");
+
+    assert_eq!(run(&repo, &["init"]), 0, "first init");
+    assert!(repo.join("autopsy.toml").is_file());
+    assert!(repo.join(".autopsy/invariants.yml").is_file());
+    assert!(repo.join(".autopsy/baseline.json").is_file());
+    assert!(repo.join(".autopsy/runs").is_dir());
+
+    // Preserve: user edits survive a non-force re-init.
+    let toml = repo.join("autopsy.toml");
+    let original = fs::read_to_string(&toml).unwrap();
+    fs::write(&toml, format!("{original}\n# MARKER\n")).unwrap();
+    assert_eq!(run(&repo, &["init"]), 0, "re-init preserves");
+    assert!(fs::read_to_string(&toml).unwrap().contains("# MARKER"), "marker preserved");
+
+    assert_eq!(run(&repo, &["init", "--force"]), 0, "force overwrites");
+    assert!(!fs::read_to_string(&toml).unwrap().contains("# MARKER"), "marker overwritten");
+
+    assert_eq!(run(&repo, &["--format", "json", "init", "--force"]), 0, "json init");
+
+    let missing = repo.join("does-not-exist");
+    assert_eq!(run(&missing, &["init"]), 3, "init on missing root is config error");
+}
+
+// ---------------------------------------------------------------------------
+// suggestions receipts
+// ---------------------------------------------------------------------------
+
+#[test]
+fn suggestion_receipt_records_command_name_for_every_subcommand() {
+    use clap::Parser;
+    let root = scratch("suggestions");
+    let root_s = root.to_string_lossy().replace('\\', "/");
+    let salt = "a".repeat(64);
+    let cases: Vec<(Vec<String>, &str)> = vec![
+        (vec![], "attach"),
+        (vec!["status".into()], "status"),
+        (vec!["analytics-report".into()], "analytics-report"),
+        (vec!["active-repo".into()], "active-repo"),
+        (vec!["events".into()], "events"),
+        (vec!["disconnect".into()], "disconnect"),
+        (vec!["baseline".into()], "baseline"),
+        (vec!["impact".into(), "--symbol".into(), "x".into()], "impact"),
+        (vec!["diff".into()], "diff"),
+        (vec!["verify".into()], "verify"),
+        (vec!["explain".into(), "x".into()], "explain"),
+        (vec!["symbols".into()], "symbols"),
+        (vec!["edges".into(), "--source".into(), "x".into()], "edges"),
+        (vec!["find".into(), "x".into()], "find"),
+        (vec!["map".into()], "map"),
+        (vec!["session".into(), "start".into()], "session"),
+        (vec!["workspace".into(), "list".into()], "workspace"),
+        (vec!["temporal".into()], "temporal"),
+        (vec!["lineage".into()], "lineage"),
+        (vec!["test-select".into()], "test-select"),
+        (vec!["contract-dist".into(), "a.json".into(), "b.json".into()], "contract-dist"),
+        (vec!["telemetry".into(), "traces.json".into(), "--salt".into(), salt.clone()], "telemetry"),
+        (vec!["cochange".into()], "cochange"),
+        (vec!["catalog".into()], "catalog"),
+        (vec!["blast-radius".into(), "component:default/x".into()], "blast-radius"),
+        (vec!["doctor".into()], "doctor"),
+        (vec!["tools".into()], "tools"),
+        (vec!["ui".into()], "ui"),
+        (vec!["tui".into()], "tui"),
+        (vec!["watch".into()], "watch"),
+        (vec!["version".into()], "version"),
+        (vec!["init".into()], "init"),
+        (vec!["git".into(), "status".into()], "git"),
+    ];
+    for (tail, expected) in cases {
+        let mut argv: Vec<String> = vec![
+            "autopsy".to_string(),
+            "--repo-root".to_string(),
+            root_s.clone(),
+            "--suggestion".to_string(),
+            "test fix".to_string(),
+        ];
+        if tail.is_empty() {
+            argv.push("attach".to_string());
+            argv.push(".".to_string());
+        } else {
+            argv.extend(tail.iter().cloned());
+        }
+        let cli = autopsy_cli::Cli::try_parse_from(&argv)
+            .unwrap_or_else(|e| panic!("parse {argv:?} for {expected}: {e}"));
+        let id = suggestions::record_suggestion(&cli, &argv, 0)
+            .unwrap_or_else(|e| panic!("record {expected}: {e}"))
+            .expect("receipt id");
+        let store: serde_json::Value = serde_json::from_str(
+            &fs::read_to_string(root.join(".autopsy/suggestions.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            store["suggestions"][&id]["command"], expected,
+            "command name for {tail:?}"
+        );
+        assert_eq!(store["suggestions"][&id]["text"], "test fix");
+    }
+}
+
+#[test]
+fn suggestion_suppression_and_helpers() {
+    use clap::Parser;
+    let root = scratch("suggestions-off");
+    let root_s = root.to_string_lossy().replace('\\', "/");
+
+    // No --suggestion flag: nothing recorded.
+    let cli = autopsy_cli::Cli::try_parse_from(["autopsy", "--repo-root", &root_s, "version"]).unwrap();
+    assert_eq!(suggestions::record_suggestion(&cli, &["autopsy".into(), "version".into()], 0).unwrap(), None);
+
+    // Blank suggestion text is treated as absent.
+    let cli = autopsy_cli::Cli::try_parse_from(["autopsy", "--repo-root", &root_s, "--suggestion", "   ", "version"]).unwrap();
+    assert_eq!(suggestions::record_suggestion(&cli, &["autopsy".into()], 0).unwrap(), None);
+
+    // --disable-suggestion suppresses even with text present.
+    let cli = autopsy_cli::Cli::try_parse_from([
+        "autopsy", "--repo-root", &root_s, "--suggestion", "fix", "--disable-suggestion", "version",
+    ])
+    .unwrap();
+    assert_eq!(suggestions::record_suggestion(&cli, &["autopsy".into()], 0).unwrap(), None);
+    assert_eq!(suggestions::failure_hint(&cli), None, "hint suppressed when disabled");
+
+    // Enabled: hint present, echo format exact, argv helper drops argv0.
+    let cli = autopsy_cli::Cli::try_parse_from(["autopsy", "--repo-root", &root_s, "version"]).unwrap();
+    assert!(suggestions::failure_hint(&cli).unwrap().contains("--suggestion"));
+    assert_eq!(suggestions::receipt_echo("abc123"), "suggestion_recorded: abc123");
+    assert_eq!(
+        suggestions::invoked_argv(&["autopsy".into(), "--offline".into(), "status".into()]),
+        vec!["--offline".to_string(), "status".to_string()]
+    );
+    assert!(suggestions::invoked_argv(&[]).is_empty());
+}

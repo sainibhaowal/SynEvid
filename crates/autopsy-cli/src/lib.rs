@@ -20,7 +20,7 @@ pub mod watch;
 use autopsy_adapter_api::{LanguageAdapter, ParseContext, ParsedFile};
 mod init;
 mod session;
-mod suggestions;
+pub mod suggestions;
 pub mod toolspec;
 mod workspace;
 
@@ -551,7 +551,11 @@ pub enum Commands {
         // long name / definition-access mismatch) — found by daemon
         // coverage-gap tests, 2026-12-13. The subcommand never worked, so
         // `--report-format` breaks no existing usage.
-        #[arg(long = "report-format", id = "analytics_format", default_value = "json")]
+        #[arg(
+            long = "report-format",
+            id = "analytics_format",
+            default_value = "json"
+        )]
         report_format: String,
         /// Show only compact summary (for MCP/agent consumption)
         #[arg(long)]

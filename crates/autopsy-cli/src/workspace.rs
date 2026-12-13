@@ -238,6 +238,10 @@ pub fn handle_workspace_remove(cli: &Cli, target: &str) -> Result<i32, CliError>
 
 pub fn handle_workspace_list(cli: &Cli) -> Result<i32, CliError> {
     let mut workspace = load_workspace(cli)?;
+    // Snapshot BEFORE re-detection: cloning afterwards made `changed`
+    // always false, so re-detected status was never persisted (found by
+    // coverage-gap tests, 2026-12-13).
+    let entries = workspace.entries.clone();
     // Re-detect honest status at read time (registered entries can move).
     for entry in workspace.entries.values_mut() {
         entry.accessible = std::path::Path::new(&entry.path).is_dir();
@@ -247,7 +251,6 @@ pub fn handle_workspace_list(cli: &Cli) -> Result<i32, CliError> {
             false
         };
     }
-    let entries = workspace.entries.clone();
     if workspace.entries.is_empty() {
         save_workspace(cli, &workspace)?;
     } else {
