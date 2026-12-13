@@ -278,7 +278,7 @@ impl GateG9Checklist {
     fn check_coverage_thresholds(&self, root: &Path) -> Result<bool> {
         let ok = self.check_command(
             root,
-            "cargo llvm-cov --workspace --lib --lcov --output-path lcov.info",
+            "cargo llvm-cov --workspace --all-targets --lcov --output-path lcov.info",
         )?;
         if !ok {
             return Ok(false);

@@ -104,7 +104,7 @@ less is `PARTIAL` and listed under *Known gaps*. This matrix being complete
 
 | Requirement | Status | Evidence |
 |---|---|---|
-| Line coverage ≥95% | PARTIAL | Measured baseline **63.65%** (CI coverage job artifact, 2026-12-12, lib tests). Checker wired: `scripts/coverage/check-coverage.py`, `make coverage-threshold`. Target NOT met — see Known gaps |
+| Line coverage ≥95% | PARTIAL | Measured baseline **63.65%** (CI coverage job artifact, 2026-12-12, **lib tests only — understates**: files exercised only by integration tests read 0%). From 2026-12-13 coverage is measured `--all-targets` (script + Gate G9 check 16). Per-crate all-targets measured: `autopsy-test-impact` **99.06%**, `autopsy-contracts-distributed` **87.68%**. Workspace all-targets number pending CI run. Target NOT met overall — see Known gaps |
 | Branch coverage ≥90% | PARTIAL | `cargo llvm-cov` lcov export contains no branch records (0/0 in CI artifact); branch % currently unmeasurable via lcov — region coverage used as documented proxy in `scripts/coverage/run-coverage.sh` |
 | Mutation ≥80% | PARTIAL | Wired: `make mutation` + scheduled CI job `mutation` (cargo-mutants). No baseline measured yet — see Known gaps |
 | Evidence bundles per failure | PARTIAL | Collector implemented + tested in `tests/support/src/evidence_bundle.rs`; per-failure production in Playwright/Electron CI jobs via artifact upload |

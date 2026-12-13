@@ -27,10 +27,14 @@ if ! command -v cargo-llvm-cov &> /dev/null; then
 fi
 
 cargo llvm-cov clean --workspace
-cargo llvm-cov --workspace --lib --lcov --output-path lcov.info
-cargo llvm-cov --workspace --lib --html --output-dir coverage/html
+# --all-targets, not --lib: lib-only measurement reports 0% for files only
+# exercised by integration tests (e.g. openapi_diff, toolspec, daemon
+# client paths) and understates true coverage (measured 2026-12-13:
+# autopsy-test-impact 0% lib-only vs 91% all-targets).
+cargo llvm-cov --workspace --all-targets --lcov --output-path lcov.info
+cargo llvm-cov --workspace --all-targets --html --output-dir coverage/html
 
-SUMMARY=$(cargo llvm-cov --workspace --lib --summary-only)
+SUMMARY=$(cargo llvm-cov --workspace --all-targets --summary-only)
 echo "📊 Coverage Summary:"
 echo "$SUMMARY" | tail -20
 
