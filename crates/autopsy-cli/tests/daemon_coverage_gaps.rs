@@ -67,7 +67,12 @@ fn canned_body(route: &str) -> String {
         return "{\"status\":\"ok\",\"active_repo_id\":\"r1\",\"snapshot_id\":\"s1\",\"last_event_seq\":7}".to_string();
     }
     if route.contains("/api/v1/analytics/report") {
-        return "{\"report_id\":\"rep-1\",\"scope\":{\"repository_id\":\"r1\",\"snapshot_id\":\"s1\"},\"generated_at\":123}"
+        return "{\"report_id\":\"rep-1\",\"scope\":{\"repository_id\":\"r1\",\"snapshot_id\":\"s1\"},\"generated_at\":123,\"coverage_state\":\"partial\",\
+\"static_unreferenced\":{\"status\":\"ok\",\"excluded_count\":3,\
+\"verified_candidates\":[{\"qualified_name\":\"pkg::v\",\"stable_id\":\"id-v\",\"file_path\":\"src/v.ts\",\"line\":11,\"finding_state\":\"verified\",\"evidence\":{\"evidence_basis\":\"static\",\"coverage_state\":\"verified\",\"reason\":\"unused\",\"analysis_method\":\"graph\",\"residual_unknowns\":[\"r1\",\"r2\"]},\"false_positive_controls\":[{\"category\":\"test\",\"description\":\"covered by tests\"}]}],\
+\"unknown_candidates\":[{\"qualified_name\":\"pkg::u\",\"stable_id\":\"id-u\",\"file_path\":\"src/u.ts\",\"line\":22,\"finding_state\":\"unknown\",\"evidence\":{}}]},\
+\"runtime_unobserved\":{\"status\":\"partial\",\"windows_analyzed\":4,\"unobserved_candidates\":[{\"qualified_name\":\"pkg::r\",\"stable_id\":\"id-r\",\"file_path\":\"src/r.ts\",\"line\":33,\"finding_state\":\"candidate\",\"evidence\":{}}]},\
+\"git_evolution\":{\"semantic_git_risk\":{\"status\":\"low\",\"risk_score\":0.25},\"velocity\":{\"commits_analyzed\":42},\"change_concentration\":{\"hot_files\":[\"a\",\"b\"]}}}"
             .to_string();
     }
     "{\"status\":\"ok\"}".to_string()
@@ -395,6 +400,113 @@ fn daemon_mode_commands_end_to_end_over_fake_http() {
             .unwrap()["report_id"],
         "rep-1"
     );
+
+    // --- analytics-report text/evidence branches (offline dispatch) -------
+    assert_eq!(
+        run(&["autopsy", "--offline", "--repo-root", ".", "analytics-report"]),
+        0,
+        "analytics text counts branch"
+    );
+    assert_eq!(
+        run(&["autopsy", "--offline", "--repo-root", ".", "analytics-report", "--evidence"]),
+        0,
+        "analytics evidence findings branch"
+    );
+    assert_eq!(
+        run(&[
+            "autopsy", "--offline", "--repo-root", ".", "analytics-report",
+            "--report-format", "markdown", "--compact", "--state", "verified", "--severity", "error",
+        ]),
+        0,
+        "analytics markdown/compact/state/severity query"
+    );
+    assert_ne!(
+        run(&["autopsy", "--offline", "--repo-root", ".", "analytics-report", "--report-format", "bogus"]),
+        0,
+        "invalid analytics format is a config error before any request"
+    );
+
+    // --- attach via fake daemon -------------------------------------------
+    let attach_target = std::env::temp_dir().join(format!(
+        "autopsy-cli-attach-target-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&attach_target).unwrap();
+    assert_eq!(
+        run(&["autopsy", "--offline", "--repo-root", ".", "attach", &attach_target.to_string_lossy()]),
+        0,
+        "attach registers repo via repos/connect"
+    );
+    let _ = std::fs::remove_dir_all(&attach_target);
+
+    // --- remaining daemon-mode CLI arms -------------------------------------
+    for (label, args) in [
+        ("find", vec!["autopsy", "--repo-root", ".", "find", "calc"]),
+        ("edges", vec!["autopsy", "--repo-root", ".", "edges", "--source", "calculate"]),
+        ("map", vec!["autopsy", "--repo-root", ".", "map"]),
+        (
+            "session record",
+            vec![
+                "autopsy", "--repo-root", ".", "session", "record",
+                "--session-id", "s1", "--exit-code", "0", "--", "verify",
+            ],
+        ),
+        ("git galaxy", vec!["autopsy", "--repo-root", ".", "git", "galaxy", "--limit", "5"]),
+        (
+            "git diff",
+            vec![
+                "autopsy", "--repo-root", ".", "git", "diff",
+                "--base", "abc", "--head", "def",
+            ],
+        ),
+        ("git stage", vec!["autopsy", "--repo-root", ".", "git", "stage", "a.txt"]),
+        (
+            "git commit",
+            vec![
+                "autopsy", "--repo-root", ".", "git", "commit",
+                "--message", "work", "--tag", "v9", "--author", "A U Thor", "--email", "a@b.c",
+            ],
+        ),
+        (
+            "git branch create",
+            vec!["autopsy", "--repo-root", ".", "git", "branch", "feature-x", "--action", "create"],
+        ),
+        (
+            "git tag",
+            vec![
+                "autopsy", "--repo-root", ".", "git", "tag", "v9",
+                "--target", "abc123", "--delete",
+            ],
+        ),
+        ("git merge", vec!["autopsy", "--repo-root", ".", "git", "merge", "feature"]),
+        ("git diff-file", vec!["autopsy", "--repo-root", ".", "git", "diff-file", "a.txt"]),
+        ("git unstage", vec!["autopsy", "--repo-root", ".", "git", "unstage", "a.txt"]),
+        (
+            "git bisect",
+            vec![
+                "autopsy", "--repo-root", ".", "git", "bisect",
+                "--good", "good1", "--bad", "bad1",
+            ],
+        ),
+        ("git undo", vec!["autopsy", "--repo-root", ".", "git", "undo"]),
+    ] {
+        assert_eq!(run(&args), 0, "{label} via daemon");
+    }
+
+    let recorded = requests_text(&fake);
+    for needle in [
+        "/api/v1/repos/connect",
+        "/api/v1/forensics/sessions",
+        "/api/v1/git",
+        "\"galaxy\"",
+        "\"commit\"",
+        "\"bisect\"",
+        "format=markdown",
+        "state=verified",
+        "severity=error",
+    ] {
+        assert!(recorded.contains(needle), "recorded requests missing {needle:?}");
+    }
 
     // --- error surfacing ---------------------------------------------------
     MODE.store(1, Ordering::SeqCst);
