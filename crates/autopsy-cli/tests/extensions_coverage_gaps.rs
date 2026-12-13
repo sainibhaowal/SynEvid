@@ -527,3 +527,55 @@ fn test_select_walk_skips_binary_files() {
         .expect("selection builds despite binary neighbour");
     assert_eq!(outcome.exit_code, 0, "{}", outcome.text);
 }
+
+#[test]
+fn lineage_revision_error_arms() {
+    // Store open failure: .git/objects replaced by a regular file.
+    let repo = init_repo("lineage-store-err");
+    write(&repo, "a.txt", "v1\n");
+    commit_all(&repo, "c1", 1_700_000_000);
+    let objects = repo.join(".git/objects");
+    fs::remove_dir_all(&objects).unwrap();
+    fs::write(&objects, "not a directory").unwrap();
+    let cli = cli_for(&repo);
+    assert!(
+        extensions::lineage(&cli, &extensions::LineageArgs::default()).is_err(),
+        "objects-as-file must error at store open"
+    );
+
+    // Walk past the root with steps to spare (HEAD~5 on 2 commits):
+    // resolves to None inside the walk, surfaced as "does not resolve".
+    let repo2 = init_repo("lineage-walk-past-root");
+    write(&repo2, "a.txt", "v1\n");
+    commit_all(&repo2, "c1", 1_700_000_000);
+    write(&repo2, "a.txt", "v2\n");
+    commit_all(&repo2, "c2", 1_700_001_000);
+    let cli2 = cli_for(&repo2);
+    let args = extensions::LineageArgs {
+        from: Some("HEAD~5".to_string()),
+        ..Default::default()
+    };
+    let err = extensions::lineage(&cli2, &args).expect_err("walk past root errors");
+    assert!(err.to_string().contains("does not resolve"), "{err}");
+
+    // Blob oid as revision: existence check via commit() rejects it.
+    let blob_sha = git(&repo2, &["rev-parse", "HEAD:a.txt"], None);
+    let args = extensions::LineageArgs {
+        from: Some(blob_sha.clone()),
+        ..Default::default()
+    };
+    let err = extensions::lineage(&cli2, &args).expect_err("blob revision rejected");
+    assert!(err.to_string().contains(&blob_sha), "{err}");
+
+    // Deleted parent object mid-walk (HEAD~2 needs commit(c1)).
+    let c1 = git(&repo2, &["rev-parse", "HEAD~1"], None);
+    let c1_path = repo2.join(".git/objects").join(&c1[..2]).join(&c1[2..]);
+    assert!(c1_path.is_file(), "parent loose object present");
+    fs::remove_file(&c1_path).unwrap();
+    let args = extensions::LineageArgs {
+        from: Some("HEAD~2".to_string()),
+        ..Default::default()
+    };
+    let err = extensions::lineage(&cli2, &args).expect_err("missing parent errors");
+    assert!(err.to_string().contains("HEAD~2"), "{err}");
+}
