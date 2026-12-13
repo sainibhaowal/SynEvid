@@ -115,6 +115,26 @@ fn packed_objects_read_and_prefetch_both_delta_flavours() {
             .expect("blob still reads after prefetch");
         assert_eq!(again.len(), text.len());
 
+        // Read EVERY revision's big.txt blob: delta chains (ofs or ref,
+        // per flavour) are traversed when resolving the older versions,
+        // not just the newest full/base object.
+        let revs = git(&repo, &["rev-list", "--reverse", "HEAD"], None);
+        for (index, rev_hex) in revs.lines().enumerate() {
+            let rev_oid = ObjectId::from_hex(rev_hex).expect("rev id");
+            let rev_commit = store.commit(rev_oid).expect("packed rev commit reads");
+            let rev_tree =
+                autopsy_temporal::git::flatten_tree(&store, rev_commit.tree).expect("rev tree");
+            let (_mode, rev_blob) = rev_tree["big.txt"];
+            let rev_bytes = store
+                .blob(rev_blob)
+                .expect("packed rev blob reads (delta applied if chained)");
+            let rev_text = String::from_utf8(rev_bytes).expect("rev blob utf8");
+            assert!(
+                rev_text.contains(&format!("revision {index}")),
+                "revision {index} content"
+            );
+        }
+
         // ObjectId hex roundtrip + from_bytes path via resolve of full id.
         let hex = head.to_hex();
         assert_eq!(ObjectId::from_hex(&hex).unwrap(), head);
