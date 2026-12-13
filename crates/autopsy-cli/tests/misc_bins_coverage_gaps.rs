@@ -50,7 +50,18 @@ fn ui_deprecation_text_and_json_branches() {
     let repo = scratch("ui");
     assert_eq!(run(&repo, &["ui"]), 0, "ui text deprecation notice");
     assert_eq!(
-        run(&repo, &["--format", "json", "ui", "--port", "9999", "--host", "127.0.0.1"]),
+        run(
+            &repo,
+            &[
+                "--format",
+                "json",
+                "ui",
+                "--port",
+                "9999",
+                "--host",
+                "127.0.0.1"
+            ]
+        ),
         0,
         "ui json deprecation document"
     );
@@ -63,7 +74,12 @@ fn autopsy_binary_entrypoint_runs_version() {
         .args(["--offline", "--repo-root", ".", "version"])
         .output()
         .expect("autopsy binary runs");
-    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(
         String::from_utf8_lossy(&out.stdout).contains("Synevid"),
         "stdout: {}",
@@ -85,27 +101,50 @@ fn verify_receipt_binary_all_paths() {
     let bin = bin_path("verify-receipt");
     let dir = scratch("verify-receipt");
     let run_bin = |args: &[&str]| {
-        let out = Command::new(&bin).args(args).output().expect("verify-receipt runs");
-        (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned())
+        let out = Command::new(&bin)
+            .args(args)
+            .output()
+            .expect("verify-receipt runs");
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )
     };
 
     // Usage errors: zero args and two envelope args both exit 1.
     assert_eq!(run_bin(&[]).0, Some(1), "no args");
     let env_path = dir.join("envelope.bin");
-    assert_eq!(run_bin(&[env_path.to_str().unwrap(), "extra.json"]).0, Some(1), "too many args");
+    assert_eq!(
+        run_bin(&[env_path.to_str().unwrap(), "extra.json"]).0,
+        Some(1),
+        "too many args"
+    );
 
     // Missing envelope file.
-    assert_eq!(run_bin(&[dir.join("missing.bin").to_str().unwrap()]).0, Some(1), "missing file");
+    assert_eq!(
+        run_bin(&[dir.join("missing.bin").to_str().unwrap()]).0,
+        Some(1),
+        "missing file"
+    );
 
     // Unparseable envelope bytes.
     let garbage = dir.join("garbage.bin");
     fs::write(&garbage, [9u8, 9, 9, 9]).unwrap();
-    assert_eq!(run_bin(&[garbage.to_str().unwrap()]).0, Some(1), "garbage envelope");
+    assert_eq!(
+        run_bin(&[garbage.to_str().unwrap()]).0,
+        Some(1),
+        "garbage envelope"
+    );
 
     // Valid envelope (JSON form, as the daemon emits): digest matches.
     fs::write(&env_path, serde_json::to_vec(&sample_envelope()).unwrap()).unwrap();
     let (code, stdout, stderr) = run_bin(&[env_path.to_str().unwrap()]);
-    assert_eq!(code, Some(0), "valid envelope must verify: {stdout} {stderr}");
+    assert_eq!(
+        code,
+        Some(0),
+        "valid envelope must verify: {stdout} {stderr}"
+    );
     assert!(stdout.contains("VERIFIED"), "{stdout}");
 
     // Tampered receipt digest: FAILED, exit 1.
