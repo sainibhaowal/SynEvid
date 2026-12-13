@@ -117,3 +117,61 @@ closures unreachable from black-box tests, plus TTY setup lines).
 Branch coverage remains unmeasurable via llvm-cov lcov (0 BRDA records;
 regions are the documented proxy). Mutation baseline still unmeasured.
 The 95/90 gate therefore stays **PARTIAL** in the matrix — no fake green.
+
+## Round 3 (2026-12-13) — adapters, synevid-ui wire tests, daemon handlers
+
+Workspace all-targets re-measure (llvm-cov, `cargo llvm-cov clean` first,
+worktree-local target): **92.96% lines** (58660 total, 4129 missed), up
+from 87.55% round 2. Per-crate: `apps/synevid-ui` 67.91% → **87.88%**,
+`autopsy-daemon` 68.38% → **88.95%**, `autopsy-contracts-distributed`
+90.29% → **94.26%**, `autopsy-git-engine` 85.20% → **86.84%**, adapters
+typescript 86.73% → 89.19%, python 82.84% → 92.10%, rust 86.49% → 93.07%,
+go 88.82% → 90.95%, java 85.18% → 94.24%, csharp 78.98% → 93.44%.
+
+New in-process suites: six language-adapter test files (bridge
+super/self resolution, glob uses, tsconfig extends/paths, overload
+suffixes, decorated defs, interface embedding, block namespaces);
+synevid-ui wire tests (real HTTP dispatch incl. loopback-auth arms and
+a full WebSocket frame-protocol exchange against an in-process server),
+handler-variant suites (simulate/analytics/OTLP gate ladder/report
+tamper-evidence, git+terminal, forensic/AI-cache/runtime, impact +
+trajectory wire arms), constructor/storage/path-helper units and a live
+repository-watcher refresh test; daemon axum-router handler tests
+(tower oneshot) and `DaemonConfig::resolve` unit tests;
+contracts-distributed degradation suites (AsyncAPI/OpenAPI-diff/Pact
+error arms); git-engine round 2 (bisect empty range, corrupt-tree
+forensics, staged-deletion status, UNKNOWN preflight trailer).
+
+Real production bugs found by the new tests and fixed:
+
+11. Go adapter interface embedding was dead code: tree-sitter-go 0.23
+    wraps embedded interface types in `type_elem` nodes, so the bare
+    `type_identifier` check never fired and no `interface_embedding`
+    edges were ever emitted. Now handles `type_elem` (plain, qualified,
+    generic, union members).
+12. C# adapter base lists were dead code: tree-sitter-c-sharp 0.23 gives
+    `base_list` no field name, so `child_by_field_name("bases")` always
+    returned `None` and no inheritance edges were emitted. Now looked
+    up by node kind.
+13. C# `walk_contracts` never descended into `declaration_list` bodies
+    (class/namespace bodies), so contract extraction returned nothing
+    for any real file; its return-type lookup also used field `"type"`
+    instead of `"returns"`. Both fixed — contracts now flow.
+14. `autopsy-daemon` config: figment `Env::prefixed("SYNEVID_").split("_")`
+    mapped `SYNEVID_MAX_BODY_SIZE` to the nested key `max.body.size`, so
+    underscored fields could never be set from the environment (and the
+    zero-value validation bails were unreachable via env). Split removed;
+    `load()` refactored into `load()` + testable `resolve(&Args)` seam.
+
+Also fixed en route (test-side, measured): a self-deadlock in a new
+analytics test (handler called while holding the registry lock), a
+request-framing bug in the wire test client, and a wrong assumption
+that WebSocket `live.poll` replies with a summary frame (it replays
+only newer events — the test now broadcasts via REST first).
+
+Remaining vs the 95% line target (workspace 92.96%): `apps/synevid-ui`
+1064 missed, `autopsy-git-engine` 399, `autopsy-cli` 379 (fault-injection
+closures + TTY setup), `autopsy-contracts-distributed` 321,
+`autopsy-adapter-typescript` 299, `autopsy-temporal` 207,
+`autopsy-daemon` 170 (`main` loop), `apps/synevid-lsp` 156, plus
+adapter/catalog/telemetry/storage singles. The gate stays **PARTIAL**.
