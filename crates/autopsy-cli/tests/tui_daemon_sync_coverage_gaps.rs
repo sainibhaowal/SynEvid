@@ -66,7 +66,7 @@ fn start_fake_daemon(canonical_path: &str) -> u16 {
             } else if route.contains("/api/v1/status") {
                 format!(
                     "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{{\"active_repo_id\":\"r1\",\"canonical_path\":{},\"snapshot_id\":\"snap1\",\"coverage_state\":\"verified\",\"symbol_count\":42,\"edge_count\":88,\"last_event_seq\":9,\"freshness\":\"live\"}}",
-                    serde_json::json!(canonical).to_string()
+                    serde_json::json!(canonical)
                 )
             } else if route.contains("/api/v1/live/poll") {
                 "HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n{\"events\":[{\"seq_id\":10},{\"seq_id\":12}]}".to_string()
@@ -107,7 +107,11 @@ fn tui_daemon_sync_replay_impact_and_unavailable_paths() {
 
     // 2. Full sync: status + replay + impact application.
     let root = scratch_dir("sync");
-    let canonical = root.canonicalize().unwrap().to_string_lossy().replace('\\', "/");
+    let canonical = root
+        .canonicalize()
+        .unwrap()
+        .to_string_lossy()
+        .replace('\\', "/");
     let port = start_fake_daemon(&canonical);
     set_env("SYNEVID_DAEMON_PORT", port.to_string());
     set_env("SYNEVID_LOOPBACK_TOKEN", "test-token-123");
@@ -123,7 +127,10 @@ fn tui_daemon_sync_replay_impact_and_unavailable_paths() {
     assert_eq!(app.coverage_state, "verified");
     assert_eq!(app.symbol_count, 42);
     assert_eq!(app.edge_count, 88);
-    assert_eq!(app.last_event_seq, 12, "replayed cursor advances past status cursor");
+    assert_eq!(
+        app.last_event_seq, 12,
+        "replayed cursor advances past status cursor"
+    );
     assert_eq!(app.freshness, "replay complete");
     assert_eq!(app.likely_affected, vec![("pkg::a".to_string(), 2)]);
     assert_eq!(
@@ -147,15 +154,26 @@ fn tui_daemon_sync_replay_impact_and_unavailable_paths() {
     assert!(app.sync_from_daemon());
     assert!(app.daemon_connected);
     assert!(app.repository_id.is_empty());
-    assert!(app.freshness.contains("no active repository"), "{}", app.freshness);
+    assert!(
+        app.freshness.contains("no active repository"),
+        "{}",
+        app.freshness
+    );
 
     // 4. Impact 500: sync still succeeds overall, impact UNAVAILABLE.
     MODE.store(2, Ordering::SeqCst);
     let mut app = TuiApp::new(root.clone());
     app.impact_seed = "pkg::seed".to_string();
-    assert!(app.sync_from_daemon(), "sync succeeds; only impact is unavailable");
+    assert!(
+        app.sync_from_daemon(),
+        "sync succeeds; only impact is unavailable"
+    );
     assert_eq!(app.impact_verdict, "UNAVAILABLE");
-    assert!(app.freshness.contains("daemon impact unavailable"), "{}", app.freshness);
+    assert!(
+        app.freshness.contains("daemon impact unavailable"),
+        "{}",
+        app.freshness
+    );
 
     // 5. recompute_blast via search submit against the fake daemon.
     MODE.store(0, Ordering::SeqCst);
@@ -167,7 +185,10 @@ fn tui_daemon_sync_replay_impact_and_unavailable_paths() {
     }
     app.on_key(KeyCode::Enter);
     assert_eq!(app.impact_seed, "pkg::seed");
-    assert_eq!(app.impact_verdict, "PASS", "recompute applied daemon impact");
+    assert_eq!(
+        app.impact_verdict, "PASS",
+        "recompute applied daemon impact"
+    );
     assert_eq!(app.impact_digest, "dig123");
 
     // Empty-seed recompute is a no-op (verdict untouched).

@@ -48,10 +48,15 @@ fn git(repo: &Path, args: &[&str], ts: Option<i64>) -> String {
     cmd.args(args).current_dir(repo);
     if let Some(ts) = ts {
         let date = format!("@{ts} +0000");
-        cmd.env("GIT_AUTHOR_DATE", &date).env("GIT_COMMITTER_DATE", &date);
+        cmd.env("GIT_AUTHOR_DATE", &date)
+            .env("GIT_COMMITTER_DATE", &date);
     }
     let out = cmd.output().expect("git must be runnable");
-    assert!(out.status.success(), "git {args:?} failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "git {args:?} failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
@@ -85,8 +90,16 @@ fn compact_projection_truncates_only_top_level_arrays() {
     assert_eq!(out["items"], serde_json::json!([1, 2]));
     assert_eq!(out["items_omitted"], serde_json::json!(3));
     assert_eq!(out["compact"], serde_json::json!(true));
-    assert_eq!(out["small"], serde_json::json!([1, 2]), "at/below top-k untouched");
-    assert_eq!(out["nested"]["deep"], serde_json::json!([9, 9, 9, 9]), "nested arrays are not sliced");
+    assert_eq!(
+        out["small"],
+        serde_json::json!([1, 2]),
+        "at/below top-k untouched"
+    );
+    assert_eq!(
+        out["nested"]["deep"],
+        serde_json::json!([9, 9, 9, 9]),
+        "nested arrays are not sliced"
+    );
     assert_eq!(out["count"], serde_json::json!(5));
 
     // Exactly top_k elements: not truncated, no omitted marker.
@@ -109,7 +122,11 @@ fn compact_projection_truncates_only_top_level_arrays() {
     assert_eq!(extensions::resolve_top_k(None), 20);
     assert_eq!(extensions::resolve_top_k(Some(7)), 7);
     assert_eq!(extensions::resolve_top_k(Some(0)), 1, "clamped to floor 1");
-    assert_eq!(extensions::resolve_top_k(Some(99_999)), 1000, "clamped to ceiling 1000");
+    assert_eq!(
+        extensions::resolve_top_k(Some(99_999)),
+        1000,
+        "clamped to ceiling 1000"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -118,9 +135,21 @@ fn compact_projection_truncates_only_top_level_arrays() {
 
 fn select_repo(name: &str) -> PathBuf {
     let root = scratch(name);
-    write(&root, "src/a.ts", "export function a(): number { return 1; }\n");
-    write(&root, "src/b.ts", "export function b(): number { return 2; }\n");
-    write(&root, "src/c.ts", "export function c(): number { return 3; }\n");
+    write(
+        &root,
+        "src/a.ts",
+        "export function a(): number { return 1; }\n",
+    );
+    write(
+        &root,
+        "src/b.ts",
+        "export function b(): number { return 2; }\n",
+    );
+    write(
+        &root,
+        "src/c.ts",
+        "export function c(): number { return 3; }\n",
+    );
     write(
         &root,
         "src/a.test.ts",
@@ -138,29 +167,21 @@ fn select_repo(name: &str) -> PathBuf {
 fn test_select_picks_static_importers_and_normalises_paths() {
     let root = select_repo("select-static");
     let cli = cli_for(&root);
-    let outcome = extensions::test_select(
-        &cli,
-        &["./src/a.ts".to_string()],
-        &[],
-        false,
-        false,
-    )
-    .expect("test_select builds");
+    let outcome = extensions::test_select(&cli, &["./src/a.ts".to_string()], &[], false, false)
+        .expect("test_select builds");
     assert_eq!(outcome.exit_code, 0, "text: {}", outcome.text);
     let selected = outcome.envelope.payload["selected_suites"].to_string();
     assert!(selected.contains("src/a.test.ts"), "payload: {selected}");
     assert!(!selected.contains("src/b.test.ts"), "payload: {selected}");
-    assert!(outcome.text.contains("test-select:"), "text: {}", outcome.text);
+    assert!(
+        outcome.text.contains("test-select:"),
+        "text: {}",
+        outcome.text
+    );
 
     // Windows separators normalise to the same POSIX inventory path.
-    let outcome2 = extensions::test_select(
-        &cli,
-        &["src\\a.ts".to_string()],
-        &[],
-        false,
-        false,
-    )
-    .expect("backslash path normalises");
+    let outcome2 = extensions::test_select(&cli, &["src\\a.ts".to_string()], &[], false, false)
+        .expect("backslash path normalises");
     assert_eq!(outcome2.exit_code, 0);
 }
 
@@ -169,26 +190,26 @@ fn test_select_unmapped_change_forces_run_all_and_policy_gate() {
     let root = select_repo("select-fallback");
     let cli = cli_for(&root);
 
-    let lenient = extensions::test_select(
-        &cli,
-        &["src/c.ts".to_string()],
-        &[],
-        false,
-        false,
-    )
-    .expect("builds");
-    assert_eq!(lenient.exit_code, 4, "Unknown coverage on full run -> unsupported: {}", lenient.text);
-    assert!(lenient.text.contains("everything must run"), "text: {}", lenient.text);
+    let lenient = extensions::test_select(&cli, &["src/c.ts".to_string()], &[], false, false)
+        .expect("builds");
+    assert_eq!(
+        lenient.exit_code, 4,
+        "Unknown coverage on full run -> unsupported: {}",
+        lenient.text
+    );
+    assert!(
+        lenient.text.contains("everything must run"),
+        "text: {}",
+        lenient.text
+    );
 
-    let gated = extensions::test_select(
-        &cli,
-        &["src/c.ts".to_string()],
-        &[],
-        true,
-        false,
-    )
-    .expect("builds");
-    assert_eq!(gated.exit_code, 2, "fail-if-all-required must outrank coverage exit: {}", gated.text);
+    let gated =
+        extensions::test_select(&cli, &["src/c.ts".to_string()], &[], true, false).expect("builds");
+    assert_eq!(
+        gated.exit_code, 2,
+        "fail-if-all-required must outrank coverage exit: {}",
+        gated.text
+    );
 }
 
 #[test]
@@ -196,8 +217,14 @@ fn test_select_missing_lcov_file_is_an_error() {
     let root = select_repo("select-lcov");
     let cli = cli_for(&root);
     let missing = root.join("nope.lcov");
-    let err = extensions::test_select(&cli, &["src/a.ts".to_string()], std::slice::from_ref(&missing), false, false)
-        .expect_err("missing lcov must fail");
+    let err = extensions::test_select(
+        &cli,
+        &["src/a.ts".to_string()],
+        std::slice::from_ref(&missing),
+        false,
+        false,
+    )
+    .expect_err("missing lcov must fail");
     assert!(err.to_string().contains("nope.lcov"), "{err}");
 }
 
@@ -226,13 +253,31 @@ fn temporal_at_revision_too_large_empty_and_nonrepo() {
     assert!(at.text.contains("temporal at"), "{}", at.text);
     assert!(at.text.contains("entities,"), "{}", at.text);
 
-    let bad = extensions::temporal(&cli, Some("0000000000000000000000000000000000000000"), 100, false)
-        .expect_err("unknown revision must error");
-    assert!(bad.to_string().contains("0000000000000000000000000000000000000000"), "{bad}");
+    let bad = extensions::temporal(
+        &cli,
+        Some("0000000000000000000000000000000000000000"),
+        100,
+        false,
+    )
+    .expect_err("unknown revision must error");
+    assert!(
+        bad.to_string()
+            .contains("0000000000000000000000000000000000000000"),
+        "{bad}"
+    );
 
-    let too_large = extensions::temporal(&cli, None, 1, false).expect("too-large is an outcome, not Err");
-    assert_eq!(too_large.exit_code, 4, "topology too large -> unsupported: {}", too_large.text);
-    assert!(too_large.text.contains("does not fit"), "{}", too_large.text);
+    let too_large =
+        extensions::temporal(&cli, None, 1, false).expect("too-large is an outcome, not Err");
+    assert_eq!(
+        too_large.exit_code, 4,
+        "topology too large -> unsupported: {}",
+        too_large.text
+    );
+    assert!(
+        too_large.text.contains("does not fit"),
+        "{}",
+        too_large.text
+    );
 
     // Empty repository: HEAD does not resolve -> exit 4 outcome, not Err.
     let empty = init_repo("temporal-empty");
@@ -244,7 +289,10 @@ fn temporal_at_revision_too_large_empty_and_nonrepo() {
     // Not a repository at all: git_dir resolution errors.
     let plain = scratch("temporal-plain");
     let cli = cli_for(&plain);
-    assert!(extensions::temporal(&cli, None, 100, false).is_err(), "non-repo must error");
+    assert!(
+        extensions::temporal(&cli, None, 100, false).is_err(),
+        "non-repo must error"
+    );
 }
 
 #[test]
@@ -263,14 +311,16 @@ fn temporal_resolves_worktree_gitdir_and_commondir() {
     fs::write(wt.join(".git"), format!("gitdir: {}\n", wt_git.display())).unwrap();
 
     let cli = cli_for(&wt);
-    let outcome = extensions::temporal(&cli, None, 100, false).expect("worktree resolves via commondir");
+    let outcome =
+        extensions::temporal(&cli, None, 100, false).expect("worktree resolves via commondir");
     assert_eq!(outcome.exit_code, 0, "{}", outcome.text);
 
     // Malformed .git file is a config error naming the pointer problem.
     let bad = scratch("wt-bad");
     fs::write(bad.join(".git"), "garbage\n").unwrap();
     let cli = cli_for(&bad);
-    let err = extensions::temporal(&cli, None, 100, false).expect_err("malformed gitdir must error");
+    let err =
+        extensions::temporal(&cli, None, 100, false).expect_err("malformed gitdir must error");
     assert!(err.to_string().contains("gitdir:"), "{err}");
 }
 
@@ -283,23 +333,31 @@ fn lineage_validation_rejects_bad_bounds_before_touching_git() {
     let root = scratch("lineage-validation");
     let cli = cli_for(&root);
 
-    let mut args = extensions::LineageArgs::default();
-    args.threshold = Some(1.5);
+    let args = extensions::LineageArgs {
+        threshold: Some(1.5),
+        ..Default::default()
+    };
     let e = extensions::lineage(&cli, &args).expect_err("threshold >1");
     assert!(e.to_string().contains("--threshold"), "{e}");
 
-    let mut args = extensions::LineageArgs::default();
-    args.margin = Some(f64::NAN);
+    let args = extensions::LineageArgs {
+        margin: Some(f64::NAN),
+        ..Default::default()
+    };
     let e = extensions::lineage(&cli, &args).expect_err("NaN margin");
     assert!(e.to_string().contains("--margin"), "{e}");
 
-    let mut args = extensions::LineageArgs::default();
-    args.max_files = 0;
+    let args = extensions::LineageArgs {
+        max_files: 0,
+        ..Default::default()
+    };
     let e = extensions::lineage(&cli, &args).expect_err("zero max_files");
     assert!(e.to_string().contains("--max-files"), "{e}");
 
-    let mut args = extensions::LineageArgs::default();
-    args.max_file_bytes = 0;
+    let args = extensions::LineageArgs {
+        max_file_bytes: 0,
+        ..Default::default()
+    };
     let e = extensions::lineage(&cli, &args).expect_err("zero max_file_bytes");
     assert!(e.to_string().contains("--max-file-bytes"), "{e}");
 }
@@ -317,26 +375,34 @@ fn lineage_root_commit_and_bad_revisions() {
     assert_eq!(outcome.exit_code, 0, "{}", outcome.text);
 
     // Unresolvable `to`.
-    let mut args = extensions::LineageArgs::default();
-    args.to = Some("no-such-ref".to_string());
+    let args = extensions::LineageArgs {
+        to: Some("no-such-ref".to_string()),
+        ..Default::default()
+    };
     let e = extensions::lineage(&cli, &args).expect_err("bad to revision");
     assert!(e.to_string().contains("does not resolve"), "{e}");
 
     // `~` with a non-numeric suffix is refused rather than guessed.
-    let mut args = extensions::LineageArgs::default();
-    args.from = Some("HEAD~x".to_string());
+    let args = extensions::LineageArgs {
+        from: Some("HEAD~x".to_string()),
+        ..Default::default()
+    };
     let e = extensions::lineage(&cli, &args).expect_err("bad tilde selector refused");
     assert!(e.to_string().contains("not a supported revision"), "{e}");
 
     // Bare `HEAD^` has no `~`, so it is treated as a (missing) ref name.
-    let mut args = extensions::LineageArgs::default();
-    args.from = Some("HEAD^".to_string());
+    let args = extensions::LineageArgs {
+        from: Some("HEAD^".to_string()),
+        ..Default::default()
+    };
     let e = extensions::lineage(&cli, &args).expect_err("caret name does not resolve");
     assert!(e.to_string().contains("does not resolve"), "{e}");
 
     // HEAD~1 on a root-only history walks past the root -> does not resolve.
-    let mut args = extensions::LineageArgs::default();
-    args.from = Some("HEAD~1".to_string());
+    let args = extensions::LineageArgs {
+        from: Some("HEAD~1".to_string()),
+        ..Default::default()
+    };
     let e = extensions::lineage(&cli, &args).expect_err("walk past root");
     assert!(e.to_string().contains("does not resolve"), "{e}");
 }

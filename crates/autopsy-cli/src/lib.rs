@@ -4933,3 +4933,360 @@ mod plugin_scan_tests {
         std::fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[cfg(test)]
+mod coverage_gap_unit_tests {
+    use super::*;
+    use autopsy_adapter_api::{
+        AdapterCapabilities, AdapterError, DynamicConstruct, DynamicConstructKind,
+    };
+
+    struct UnsupportedStub {
+        caps: AdapterCapabilities,
+    }
+
+    impl LanguageAdapter for UnsupportedStub {
+        fn language_id(&self) -> &str {
+            "stub"
+        }
+        fn version(&self) -> &str {
+            "0.0.0"
+        }
+        fn capabilities(&self) -> &AdapterCapabilities {
+            &self.caps
+        }
+        fn discover(&self, _path: &Path) -> bool {
+            false
+        }
+        fn parse(
+            &self,
+            _context: &ParseContext,
+            file: &FileUnit,
+            content: &str,
+        ) -> Result<ParsedFile, AdapterError> {
+            Ok(ParsedFile {
+                file: file.clone(),
+                syntax_valid: true,
+                coverage: CoverageState::Unsupported,
+                diagnostics: Vec::new(),
+                dynamic_constructs: vec![DynamicConstruct {
+                    kind: DynamicConstructKind::Eval,
+                    description: "eval".to_string(),
+                    location: None,
+                }],
+                raw_ast_summary: None,
+                source_content: Some(content.to_string()),
+            })
+        }
+        fn extract_symbols(&self, _parsed: &ParsedFile) -> Result<Vec<Symbol>, AdapterError> {
+            Ok(Vec::new())
+        }
+        fn extract_edges(
+            &self,
+            _parsed: &ParsedFile,
+            _symbol_index: &BTreeMap<String, SymbolId>,
+        ) -> Result<Vec<Edge>, AdapterError> {
+            Ok(Vec::new())
+        }
+        fn extract_contracts(&self, _parsed: &ParsedFile) -> Result<Vec<Contract>, AdapterError> {
+            Ok(Vec::new())
+        }
+    }
+
+    fn temp_root(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!(
+            "autopsy-cli-unit-gaps-{}-{name}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        root
+    }
+
+    #[test]
+    fn analyze_with_adapter_collects_unsupported_constructs() {
+        let stub = UnsupportedStub {
+            caps: AdapterCapabilities {
+                language_id: "stub".to_string(),
+                adapter_version: "0.0.0".to_string(),
+                supported_extensions: vec![".rs".to_string()],
+                supports_ast_parsing: true,
+                supports_symbol_extraction: true,
+                supports_edge_extraction: true,
+                supports_contract_extraction: true,
+                supports_type_resolution: false,
+                unsupported_constructs: Vec::new(),
+            },
+        };
+        let unit = FileUnit {
+            path: "src/lib.rs".to_string(),
+            language: "rust".to_string(),
+            content_hash: "x".to_string(),
+            is_generated: false,
+        };
+        let ctx = ParseContext::new(".");
+        let local = analyze_with_adapter(&stub, &ctx, &unit, "pub fn f() {}\n").expect("local");
+        assert_eq!(local.coverage, CoverageState::Unsupported);
+        assert_eq!(local.unsupported, vec!["Eval".to_string()]);
+    }
+
+    #[test]
+    fn assemble_artifacts_unsupported_overall_coverage() {
+        let root = temp_root("assemble-unsupported");
+        std::fs::write(root.join("src/lib.rs"), "pub fn f() {}\n").unwrap();
+        let snapshot = scan_repository(&root, &AutopsyConfig::default(), ANALYZER_VERSION, None)
+            .expect("scan");
+        let registry = PluginRegistry::new();
+        let ts = TypeScriptAdapter::with_root_dir(&root);
+        let py = PythonAdapter::with_root_dir(&root);
+        let go = GoAdapter::with_root_dir(&root);
+        let rs = RustAdapter::with_root_dir(&root);
+        let java = JavaAdapter::with_root_dir(&root);
+        let cs = CSharpAdapter::with_root_dir(&root);
+        let ctx = ParseContext::new(&root);
+        let locals = BTreeMap::from([(
+            "src/lib.rs".to_string(),
+            FileLocalAnalysis {
+                symbols: Vec::new(),
+                contracts: Vec::new(),
+                coverage: CoverageState::Unsupported,
+                unsupported: vec!["Eval".to_string()],
+                parsed: None,
+            },
+        )]);
+        let (artifacts, _, _) = assemble_artifacts(
+            &registry,
+            &ts,
+            &py,
+            &go,
+            &rs,
+            &java,
+            &cs,
+            &ctx,
+            snapshot,
+            locals,
+            &BTreeMap::new(),
+            &BTreeMap::new(),
+            false,
+        )
+        .expect("assemble");
+        assert_eq!(artifacts.coverage_state, CoverageState::Unsupported);
+        assert_eq!(artifacts.unsupported_constructs, vec!["Eval".to_string()]);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn read_worktree_file_canonical_error_paths_and_success() {
+        let root = temp_root("canonical-read");
+        let content = b"pub fn f() {}\n";
+        std::fs::write(root.join("src/lib.rs"), content).unwrap();
+        let hash = blake3::hash(content).to_hex().to_string();
+
+        let ok = read_worktree_file_canonical(&root, "src/lib.rs", "rust", &hash, 10_000)
+            .expect("canonical read");
+        assert_eq!(ok, content);
+
+        let e = read_worktree_file_canonical(&root, "../evil.rs", "rust", &hash, 10_000)
+            .expect_err("unsafe path rejected");
+        assert!(e.to_string().contains("unsafe"), "{e}");
+
+        assert!(
+            read_worktree_file_canonical(
+                &root.join("no-such-root"),
+                "src/lib.rs",
+                "rust",
+                &hash,
+                10_000
+            )
+            .is_err(),
+            "missing repo root cannot canonicalize"
+        );
+        assert!(
+            read_worktree_file_canonical(&root, "src/ghost.rs", "rust", &hash, 10_000).is_err(),
+            "missing file segment errors"
+        );
+        let e = read_worktree_file_canonical(&root, "src/lib.rs", "rust", &hash, 1)
+            .expect_err("oversize rejected");
+        assert!(e.to_string().contains("exceeds max_file_bytes"), "{e}");
+        let e = read_worktree_file_canonical(&root, "src/lib.rs", "rust", "bogus-hash", 10_000)
+            .expect_err("hash mismatch rejected");
+        assert!(e.to_string().contains("changed while indexing"), "{e}");
+
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(root.join("src/lib.rs"), root.join("src/link.rs")).unwrap();
+            let e = read_worktree_file_canonical(&root, "src/link.rs", "rust", &hash, 10_000)
+                .err()
+                .expect("symlink rejected");
+            assert!(e.to_string().contains("symlink"), "{e}");
+        }
+        #[cfg(windows)]
+        {
+            if std::os::windows::fs::symlink_file(root.join("src/lib.rs"), root.join("src/link.rs"))
+                .is_ok()
+            {
+                let e = read_worktree_file_canonical(&root, "src/link.rs", "rust", &hash, 10_000)
+                    .expect_err("symlink rejected");
+                assert!(e.to_string().contains("symlink"), "{e}");
+            }
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn remember_file_artifact_evicts_oldest_beyond_capacity() {
+        let scope = format!("coverage-gap-cap-{}", std::process::id());
+        for i in 0..(FILE_ANALYSIS_MEMORY_CACHE_CAPACITY + 2) {
+            remember_file_artifact(
+                &scope,
+                &format!("k{i}"),
+                FileAnalysisArtifact {
+                    content_hash: "x".to_string(),
+                    symbols: Vec::new(),
+                    edges: Vec::new(),
+                    contracts: Vec::new(),
+                    coverage: CoverageState::Verified,
+                    unsupported: Vec::new(),
+                },
+            );
+        }
+        let cache = FILE_ANALYSIS_MEMORY_CACHE.get().expect("cache init");
+        let guard = cache.lock().unwrap();
+        let scoped = guard.keys().filter(|k| k.starts_with(&scope)).count();
+        assert!(
+            scoped <= FILE_ANALYSIS_MEMORY_CACHE_CAPACITY,
+            "scoped entries {scoped} must be evicted down to capacity"
+        );
+    }
+
+    #[test]
+    fn store_and_load_file_artifact_skip_and_corrupt_paths() {
+        let root = temp_root("artifact-store");
+        std::fs::write(root.join("src/lib.rs"), "pub fn f() {}\n").unwrap();
+        let snapshot = scan_repository(&root, &AutopsyConfig::default(), ANALYZER_VERSION, None)
+            .expect("scan");
+        let storage = StorageEngine::open(
+            root.join("s.db"),
+            StorageOptions {
+                use_wal: false,
+                cache_dir: Some(root.join("cache")),
+            },
+        )
+        .expect("storage opens");
+        let registry = PluginRegistry::new();
+
+        // Local analysis for a path absent from the snapshot is skipped.
+        let locals = BTreeMap::from([(
+            "src/ghost.rs".to_string(),
+            FileLocalAnalysis {
+                symbols: Vec::new(),
+                contracts: Vec::new(),
+                coverage: CoverageState::Verified,
+                unsupported: Vec::new(),
+                parsed: None,
+            },
+        )]);
+        let stored = store_file_artifacts(
+            &storage,
+            &snapshot,
+            &locals,
+            &BTreeMap::new(),
+            &registry,
+            &root,
+        )
+        .expect("store skips ghost");
+        assert_eq!(stored, 0);
+
+        // Corrupt cached bytes decode to None (caller falls back to fresh).
+        // (Cache keys must be 64-char hex hashes — the storage layer enforces it.)
+        let corrupt_key = "a".repeat(64);
+        storage
+            .put_file_artifact(&corrupt_key, b"not json")
+            .expect("seed corrupt");
+        assert!(load_file_artifact(&storage, "scope-never-seen", &corrupt_key).is_none());
+
+        // Valid bytes round-trip.
+        let artifact = FileAnalysisArtifact {
+            content_hash: "h".to_string(),
+            symbols: Vec::new(),
+            edges: Vec::new(),
+            contracts: Vec::new(),
+            coverage: CoverageState::Verified,
+            unsupported: Vec::new(),
+        };
+        let valid_key = "b".repeat(64);
+        storage
+            .put_file_artifact(&valid_key, &serde_json::to_vec(&artifact).unwrap())
+            .expect("seed valid");
+        let loaded =
+            load_file_artifact(&storage, "scope-never-seen", &valid_key).expect("valid loads");
+        assert_eq!(loaded.content_hash, "h");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn resolution_context_digest_covers_manifest_names() {
+        let names = [
+            "tsconfig.json",
+            "jsconfig.json",
+            "package.json",
+            "package-lock.json",
+            "yarn.lock",
+            "pnpm-lock.yaml",
+            "pnpm-workspace.yaml",
+            "nx.json",
+            "turbo.json",
+            "pyproject.toml",
+            "setup.cfg",
+            "setup.py",
+            "requirements.txt",
+            "go.mod",
+            "go.work",
+            "Cargo.toml",
+            "Cargo.lock",
+            "pom.xml",
+            "build.gradle",
+            "build.gradle.kts",
+            "settings.gradle",
+            "settings.gradle.kts",
+            "Directory.Build.props",
+            "Directory.Build.targets",
+            "global.json",
+            "src/App.csproj",
+            "src/App.sln",
+            "src/lib.rs",
+        ];
+        let files: BTreeMap<String, FileUnit> = names
+            .iter()
+            .map(|name| {
+                (
+                    (*name).to_string(),
+                    FileUnit {
+                        path: (*name).to_string(),
+                        language: "json".to_string(),
+                        content_hash: "h".to_string(),
+                        is_generated: false,
+                    },
+                )
+            })
+            .collect();
+        let snapshot = RepoSnapshot {
+            snapshot_id: SnapshotId::new("s"),
+            revision: "HEAD".to_string(),
+            config_hash: "cfg".to_string(),
+            file_set_digest: "d".to_string(),
+            files: files.clone(),
+            skipped_oversize_files: Vec::new(),
+            traversal_limit_reached: false,
+        };
+        let digest = resolution_context_digest(&snapshot);
+        assert_eq!(digest.len(), 64);
+        let mut changed = snapshot;
+        changed
+            .files
+            .get_mut("src/App.csproj")
+            .unwrap()
+            .content_hash = "changed".to_string();
+        assert_ne!(resolution_context_digest(&changed), digest);
+    }
+}
