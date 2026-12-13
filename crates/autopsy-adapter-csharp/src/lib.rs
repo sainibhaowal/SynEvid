@@ -605,7 +605,13 @@ impl LanguageAdapter for CSharpAdapter {
                         let class_id = SymbolId::new(format!("{}#class:{}", file_path, name));
                         class_stack.push(class_id.clone());
 
-                        if let Some(base_list) = node.child_by_field_name("bases") {
+                        // tree-sitter-c-sharp gives `base_list` no field
+                        // name (grammar 0.23), so look it up by kind too.
+                        let base_list = node.child_by_field_name("bases").or_else(|| {
+                            let mut bc = node.walk();
+                            node.children(&mut bc).find(|c| c.kind() == "base_list")
+                        });
+                        if let Some(base_list) = base_list {
                             let base_text = content[base_list.byte_range()]
                                 .trim()
                                 .trim_start_matches(':')
@@ -779,8 +785,11 @@ impl LanguageAdapter for CSharpAdapter {
                     if let Some(name_node) = child.child_by_field_name("name") {
                         let name = content[name_node.byte_range()].trim();
                         let (vis, _) = CSharpAdapter::detect_modifiers(child, content);
+                        // tree-sitter-c-sharp names the return-type field
+                        // `returns` (events/properties use `type`).
                         let ret_type = child
-                            .child_by_field_name("type")
+                            .child_by_field_name("returns")
+                            .or_else(|| child.child_by_field_name("type"))
                             .map(|t| content[t.byte_range()].trim().to_string());
 
                         let mut param_types = Vec::new();
@@ -807,6 +816,9 @@ impl LanguageAdapter for CSharpAdapter {
                 } else if child.kind() == "class_declaration"
                     || child.kind() == "interface_declaration"
                     || child.kind() == "namespace_declaration"
+                    // Class/namespace bodies are `declaration_list` nodes;
+                    // without descending into them no method is reachable.
+                    || child.kind() == "declaration_list"
                 {
                     walk_contracts(child, content, file_path, contracts);
                 }
