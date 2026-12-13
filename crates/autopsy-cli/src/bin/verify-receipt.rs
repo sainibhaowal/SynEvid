@@ -23,10 +23,20 @@ fn main() {
         process::exit(1);
     });
 
-    let envelope = EvidenceEnvelope::from_bytes(&envelope_bytes).unwrap_or_else(|e| {
-        eprintln!("Failed to parse envelope: {}", e);
-        process::exit(1);
-    });
+    // Envelopes travel as JSON (daemon responses, golden files): bincode v1
+    // cannot encode the serde_json::Value payload, so to_bytes/from_bytes
+    // round-trips fail upstream. Accept the JSON form as a fallback so the
+    // tool works on the envelopes the system actually emits.
+    let envelope = match EvidenceEnvelope::from_bytes(&envelope_bytes) {
+        Ok(envelope) => envelope,
+        Err(binary_error) => match serde_json::from_slice::<EvidenceEnvelope>(&envelope_bytes) {
+            Ok(envelope) => envelope,
+            Err(_) => {
+                eprintln!("Failed to parse envelope: {}", binary_error);
+                process::exit(1);
+            }
+        },
+    };
 
     // Compute digest
     let canonical_bytes = envelope.canonical_bytes().unwrap();
@@ -39,7 +49,14 @@ fn main() {
     println!("Computed digest: {}", computed_digest.to_hex());
     println!("Receipt digest:  {}", receipt_digest);
 
-    if computed_digest.as_bytes() == receipt_digest.as_bytes() {
+    // Receipt digests are stored as "blake3:<hex>" strings (EnvelopeBuilder);
+    // comparing raw hash bytes to that string could never match, making the
+    // VERIFIED branch unreachable — compare hex forms instead (found by
+    // coverage-gap tests, 2026-12-13).
+    let expected_hex = receipt_digest
+        .strip_prefix("blake3:")
+        .unwrap_or(receipt_digest);
+    if computed_digest.to_hex().as_str() == expected_hex {
         println!("✅ VERIFIED: Digests match");
         process::exit(0);
     } else {
