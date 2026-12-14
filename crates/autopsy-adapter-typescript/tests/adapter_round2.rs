@@ -515,6 +515,115 @@ fn extract_without_source_content_reads_from_disk_and_empty_is_empty() {
     );
 }
 
+fn calls_of<'a>(edges: &'a [autopsy_domain::Edge], needle: &str) -> Vec<&'a autopsy_domain::Edge> {
+    edges
+        .iter()
+        .filter(|e| {
+            e.kind == autopsy_domain::EdgeKind::Calls && e.target.to_string().contains(needle)
+        })
+        .collect()
+}
+
+#[test]
+fn enclosing_function_and_arrow_are_edge_sources() {
+    let root = scratch("enclosing-source");
+    let adapter = TypeScriptAdapter::with_root_dir(&root);
+    let src = "export function helper(): number { return 1; }\nexport function caller(): number { return helper(); }\nexport const arrowCaller = (): number => helper();\n";
+    write(&root, "src/util.ts", src);
+    let edges = edges_for(&adapter, &root, &[("src/util.ts", src)]);
+    let from_caller = calls_of(&edges, "helper");
+    assert!(
+        from_caller
+            .iter()
+            .any(|e| e.source.to_string().contains("caller")),
+        "function_declaration enclosing source: {from_caller:?}"
+    );
+    assert!(
+        from_caller
+            .iter()
+            .any(|e| e.source.to_string().contains("arrowCaller")),
+        "arrow declarator enclosing source: {from_caller:?}"
+    );
+}
+
+#[test]
+fn unresolved_call_shapes_emit_no_edge() {
+    let root = scratch("unresolved-shapes");
+    let adapter = TypeScriptAdapter::with_root_dir(&root);
+    let src = "export class A {\n  #hidden(): number { return 1; }\n  m1(): number { return this.missing(); }\n  m2(): number { return this.#hidden(); }\n  b = { c(): number { return 1; } };\n  m3(): number { return this.b.c(); }\n}\nconst ns = { inner: { go(): number { return 1; } } };\nexport function main(): number { return ns.inner.go(); }\nexport function make(): unknown { return new Ghost(); }\nconst fsx = [(): number => 1];\nexport function viaSubscript(): number { return fsx[0](); }\n";
+    write(&root, "src/shapes.ts", src);
+    let edges = edges_for(&adapter, &root, &[("src/shapes.ts", src)]);
+    for needle in ["missing", "hidden", "Ghost"] {
+        let hits = calls_of(&edges, needle);
+        assert!(
+            hits.is_empty(),
+            "no call edge for unresolved `{needle}`: {hits:?}"
+        );
+    }
+    let subscript = calls_of(&edges, "fsx");
+    assert!(
+        subscript.is_empty(),
+        "subscript call emits no edge: {subscript:?}"
+    );
+}
+
+#[test]
+fn typed_receiver_same_file_with_empty_index() {
+    // Annotated parameter receiver: Svc resolves locally; with an
+    // EMPTY symbol index the method is known only via file_symbols.
+    let root = scratch("typed-receiver");
+    let adapter = TypeScriptAdapter::with_root_dir(&root);
+    let src = "export class Svc {\n  greet(): number { return 1; }\n}\nexport function main(svc: Svc): number { return svc.greet(); }\nexport function bad(svc: Svc): number { return svc.nope(); }\n";
+    write(&root, "src/svc.ts", src);
+    let parsed = parse(&adapter, &root, "src/svc.ts", src);
+    let edges = adapter
+        .extract_edges(&parsed, &BTreeMap::new())
+        .expect("edges with empty index");
+    let greet = calls_of(&edges, "greet");
+    assert_eq!(greet.len(), 1, "typed receiver resolves greet: {edges:?}");
+    let nope = calls_of(&edges, "nope");
+    assert!(
+        nope.is_empty(),
+        "unknown typed method emits no edge: {nope:?}"
+    );
+}
+
+#[test]
+fn barrel_chain_beyond_eight_hops_terminates() {
+    // b1 -> b2 -> ... -> b10 -> util. Traversal must stop at the hop
+    // bound instead of walking the whole chain forever; the call edge
+    // is still emitted (name-level) and nothing hangs.
+    let root = scratch("barrel-long-chain");
+    let adapter = TypeScriptAdapter::with_root_dir(&root);
+    let util_src = "export function helper(): number { return 1; }\n";
+    write(&root, "src/util.ts", util_src);
+    let mut files: Vec<(String, String)> = vec![("src/util.ts".to_string(), util_src.to_string())];
+    write(&root, "src/b10.ts", "export { helper } from './util';\n");
+    files.push((
+        "src/b10.ts".to_string(),
+        "export { helper } from './util';\n".to_string(),
+    ));
+    for i in (1..10).rev() {
+        let src = format!("export {{ helper }} from './b{}';\n", i + 1);
+        write(&root, &format!("src/b{i}.ts"), &src);
+        files.push((format!("src/b{i}.ts"), src));
+    }
+    let main_src =
+        "import { helper } from './b1';\nexport function main(): number { return helper(); }\n";
+    write(&root, "src/main.ts", main_src);
+    files.push(("src/main.ts".to_string(), main_src.to_string()));
+    let refs: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(p, s)| (p.as_str(), s.as_str()))
+        .collect();
+    let edges = edges_for(&adapter, &root, &refs);
+    let call = calls_of(&edges, "helper");
+    assert!(
+        !call.is_empty(),
+        "long barrel chain still yields a helper call edge: {edges:?}"
+    );
+}
+
 #[test]
 fn identical_signature_overloads_order_by_range() {
     // Two overloads with byte-identical signatures: the disambiguation
