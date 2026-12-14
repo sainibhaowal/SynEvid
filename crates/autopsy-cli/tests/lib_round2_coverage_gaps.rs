@@ -14,6 +14,7 @@ use autopsy_cli::{
 };
 use autopsy_domain::{CoverageState, FileUnit};
 use autopsy_plugin_api::{LanguageAdapterPlugin, PluginDescriptor, PluginRegistry};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -155,6 +156,104 @@ fn err_registry() -> PluginRegistry {
     registry
 }
 
+/// Adapter delegating parse/symbols/contracts to the real Rust adapter
+/// but failing edge extraction: drives the overlay pipeline's
+/// extract_edges-Err fallback (replacement edges cannot be built).
+struct EdgeErrAdapter {
+    inner: autopsy_adapter_rust::RustAdapter,
+}
+
+impl LanguageAdapter for EdgeErrAdapter {
+    fn language_id(&self) -> &str {
+        self.inner.language_id()
+    }
+
+    fn version(&self) -> &str {
+        self.inner.version()
+    }
+
+    fn capabilities(&self) -> &AdapterCapabilities {
+        self.inner.capabilities()
+    }
+
+    fn discover(&self, path: &Path) -> bool {
+        self.inner.discover(path)
+    }
+
+    fn parse(
+        &self,
+        context: &ParseContext,
+        file: &FileUnit,
+        content: &str,
+    ) -> Result<ParsedFile, AdapterError> {
+        self.inner.parse(context, file, content)
+    }
+
+    fn extract_symbols(
+        &self,
+        parsed: &ParsedFile,
+    ) -> Result<Vec<autopsy_domain::Symbol>, AdapterError> {
+        self.inner.extract_symbols(parsed)
+    }
+
+    fn extract_edges(
+        &self,
+        _parsed: &ParsedFile,
+        _symbol_index: &std::collections::BTreeMap<String, autopsy_domain::SymbolId>,
+    ) -> Result<Vec<autopsy_domain::Edge>, AdapterError> {
+        Err(AdapterError::ParseFailed(
+            "stub edge extractor exploded".to_string(),
+        ))
+    }
+
+    fn extract_contracts(
+        &self,
+        parsed: &ParsedFile,
+    ) -> Result<Vec<autopsy_domain::Contract>, AdapterError> {
+        self.inner.extract_contracts(parsed)
+    }
+}
+
+struct EdgeErrPlugin;
+
+impl PluginDescriptor for EdgeErrPlugin {
+    fn plugin_id(&self) -> &'static str {
+        "lang.stub-edge-err"
+    }
+
+    fn version(&self) -> &'static str {
+        "0.0.0"
+    }
+
+    fn display_name(&self) -> &'static str {
+        "Stub (edge failing)"
+    }
+
+    fn description(&self) -> &'static str {
+        "Test double whose edge extraction always fails"
+    }
+}
+
+impl LanguageAdapterPlugin for EdgeErrPlugin {
+    fn file_extensions(&self) -> &'static [&'static str] {
+        &[".rs"]
+    }
+
+    fn language_name(&self) -> &'static str {
+        "Rust"
+    }
+
+    fn estimate_coverage(&self, _source: &[u8]) -> CoverageState {
+        CoverageState::Unknown
+    }
+
+    fn analyzer_for_root(&self, root: &Path) -> Option<Arc<dyn LanguageAdapter>> {
+        Some(Arc::new(EdgeErrAdapter {
+            inner: autopsy_adapter_rust::RustAdapter::with_root_dir(root),
+        }))
+    }
+}
+
 #[test]
 fn parse_buffer_registered_adapter_error_arm() {
     let root = repo("parse-err");
@@ -220,4 +319,49 @@ fn overlay_fallback_when_registered_adapter_errors() {
         out.snapshot.files.contains_key("src/lib.rs"),
         "fallback keeps the file"
     );
+}
+
+#[test]
+fn overlay_fallback_when_edge_extraction_errors() {
+    // Parse+symbols succeed through the stub, but extract_edges fails:
+    // the overlay pipeline must take its full-build fallback rather
+    // than propagating the stub error or returning partial edges.
+    let root = repo("overlay-edge-err");
+    let cfg = load_or_default_config(&root).expect("config");
+    let builtin = autopsy_cli::builtin_plugin_registry(&root);
+    let storage = autopsy_storage::StorageEngine::open(
+        root.join(".autopsy/storage.db"),
+        autopsy_storage::StorageOptions {
+            use_wal: false,
+            cache_dir: Some(root.join(".autopsy/cache")),
+        },
+    )
+    .expect("storage");
+    let base = build_snapshot_and_graph_with_registry(&root, &cfg, None, Some(&storage), &builtin)
+        .expect("base artifacts");
+
+    let registry = PluginRegistry::new();
+    registry.register_language(Arc::new(EdgeErrPlugin));
+    let changed = RS.replace("a + b", "a + b + 0");
+    let result = build_snapshot_and_graph_for_overlay_from_artifacts_with_registry(
+        &root,
+        &cfg,
+        &base,
+        &BTreeMap::from([("src/lib.rs".to_string(), changed.as_bytes().to_vec())]),
+        &storage,
+        &registry,
+    );
+    match &result {
+        Ok(out) => assert!(
+            out.symbols
+                .iter()
+                .any(|s| s.qualified_name.contains("calculate")),
+            "fallback build keeps symbols: {:?}",
+            out.symbols.len()
+        ),
+        Err(e) => assert!(
+            e.to_string().contains("edge extractor"),
+            "full-build fallback surfaces the same stub failure: {e}"
+        ),
+    }
 }
