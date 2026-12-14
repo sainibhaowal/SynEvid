@@ -146,3 +146,33 @@ spec:
         "{err}"
     );
 }
+
+#[test]
+fn go_mod_unknown_directive_and_remote_replace_are_unmodelled() {
+    // `godebug`/`retract` lines hit the catch-all directive arm;
+    // a replace to another module (not a local path) is recorded with
+    // the "another module" target wording. Both degrade coverage.
+    let manifest = parse_manifest(
+        "go.mod",
+        "module example.com/app\n\ngo 1.22\n\ngodebug default=go1.22\n\nretract v1.0.0\n\nreplace example.com/a => example.com/b v1.2.3\n\nrequire example.com/c v0.1.0\n",
+    )
+    .expect("go.mod parses");
+    assert!(
+        manifest
+            .unmodelled
+            .keys()
+            .any(|k| k.contains("directive `godebug`")),
+        "godebug recorded unmodelled: {:?}",
+        manifest.unmodelled
+    );
+    assert!(
+        manifest
+            .unmodelled
+            .keys()
+            .any(|k| k.contains("another module")),
+        "remote replace recorded: {:?}",
+        manifest.unmodelled
+    );
+    assert_eq!(manifest.coverage, CoverageState::Partial);
+    assert_eq!(manifest.dependencies.len(), 1, "require still modelled");
+}

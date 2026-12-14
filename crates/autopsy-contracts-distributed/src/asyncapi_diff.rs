@@ -2199,8 +2199,23 @@ mod tests {
 
     #[test]
     fn changes_are_canonically_ordered() {
-        let to = PRODUCER_CONSUMER.replace("\"address\": \"orders\"", "\"address\": \"orders.v2\"");
+        // Two independent edits so the delta carries several changes and
+        // the ordering comparator actually runs (a single-change delta
+        // would sort without ever comparing).
+        let to = PRODUCER_CONSUMER
+            .replace("\"address\": \"orders\"", "\"address\": \"orders.v2\"")
+            .replace("\"required\": [\"id\"]", "\"required\": [\"id\", \"late\" ]")
+            .replace(
+                "\"properties\": { \"id\": { \"type\": \"string\" } }",
+                "\"properties\": { \"id\": { \"type\": \"string\" }, \"late\": { \"type\": \"string\" } }",
+            );
+        assert_ne!(to, PRODUCER_CONSUMER, "fixture edit was a no-op");
         let delta = diff(PRODUCER_CONSUMER, &to);
+        assert!(
+            delta.changes.len() >= 2,
+            "multi-change delta exercises the comparator: {:?}",
+            delta.changes
+        );
         let mut sorted = delta.changes.clone();
         sorted.sort_by(|a, b| {
             a.kind
