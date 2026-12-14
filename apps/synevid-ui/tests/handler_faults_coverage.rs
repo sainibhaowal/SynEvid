@@ -97,6 +97,24 @@ fn connected(name: &str) -> (DashboardServer, PathBuf, String, String) {
     (server, repo, repo_id, snapshot_id)
 }
 
+/// Replace the repo DB file with a directory so reopening fails even
+/// through the corruption-recovery path. On Windows the open engine
+/// holds the file briefly after the cache is cleared, so removal is
+/// retried until it takes.
+fn break_storage_db(repo: &Path) {
+    let db_path = repo.join(".autopsy/storage.db");
+    for _ in 0..60 {
+        let _ = fs::remove_file(&db_path);
+        let _ = fs::remove_file(repo.join(".autopsy/storage.db-wal"));
+        let _ = fs::remove_file(repo.join(".autopsy/storage.db-shm"));
+        if !db_path.exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    fs::create_dir_all(&db_path).expect("db path as directory");
+}
+
 fn drop_repo_table(server: &DashboardServer, table: &str) {
     let engine = server.get_storage_for_active_repo().expect("repo storage");
     let conn = engine.raw_connection();
@@ -397,11 +415,7 @@ fn watcher_refresh_storage_and_index_failures_broadcast() {
     }
     // A directory where the DB file was: even the corruption-recovery
     // open path cannot proceed (garbage bytes would simply be recovered).
-    let db_path = repo.join(".autopsy/storage.db");
-    let _ = fs::remove_file(&db_path);
-    let _ = fs::remove_file(repo.join(".autopsy/storage.db-wal"));
-    let _ = fs::remove_file(repo.join(".autopsy/storage.db-shm"));
-    fs::create_dir_all(&db_path).unwrap();
+    break_storage_db(&repo);
     write(
         &repo,
         "src/util.ts",
@@ -647,11 +661,7 @@ fn watcher_git_head_storage_failure_broadcasts_refresh_error() {
         let mut cache = server.repository_storage_cache.lock().unwrap();
         cache.clear();
     }
-    let db_path = repo.join(".autopsy/storage.db");
-    let _ = fs::remove_file(&db_path);
-    let _ = fs::remove_file(repo.join(".autopsy/storage.db-wal"));
-    let _ = fs::remove_file(repo.join(".autopsy/storage.db-shm"));
-    fs::create_dir_all(&db_path).unwrap();
+    break_storage_db(&repo);
     git(
         &repo,
         &["commit", "--allow-empty", "-m", "head only change"],
