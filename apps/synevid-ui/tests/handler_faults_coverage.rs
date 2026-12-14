@@ -674,6 +674,78 @@ fn watcher_git_head_storage_failure_broadcasts_refresh_error() {
 }
 
 #[test]
+fn watcher_git_head_persist_failure_broadcasts() {
+    // Empty-commit head change with the repo repositories table dropped:
+    // the git-head refresh opens storage fine but register_repository
+    // fails -> error.raised at stage git_head_persist.
+    let (server, repo, _port) = start_watcher_server("watcher-headpersist");
+    let connected =
+        j(&server.handle_connect_repo(&json!({"root_path": canonical(&repo)}).to_string()));
+    assert!(connected["repo_id"].is_string(), "{connected}");
+    std::thread::sleep(Duration::from_millis(800));
+
+    write(
+        &repo,
+        "src/util.ts",
+        "export function helper(): number { return 47; }\n",
+    );
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-m", "warm refresh"]);
+    assert!(
+        wait_for_event(&server, "repo.indexed", Duration::from_secs(20)),
+        "warm refresh indexed"
+    );
+
+    drop_repo_table(&server, "repositories");
+    git(
+        &repo,
+        &["commit", "--allow-empty", "-m", "head only change"],
+    );
+    assert!(
+        wait_for_event(&server, "git_head_persist", Duration::from_secs(20)),
+        "git_head_persist failure broadcast"
+    );
+}
+
+#[test]
+fn connect_cache_object_failure_returns_storage101() {
+    // cache/objects replaced by a regular file: storage OPEN fails
+    // initializing cache storage (measured) -> ERR-STORAGE-101, before
+    // the scan ever runs.
+    let repo = project_repo("connect-cachefail");
+    let cache_dir = repo.join(".autopsy/cache");
+    fs::create_dir_all(&cache_dir).unwrap();
+    fs::write(cache_dir.join("objects"), "not a directory").unwrap();
+    let data_root = scratch("connect-cachefail-data");
+    let server = DashboardServer::new_managed_runtime(data_root, "127.0.0.1".to_string(), 0);
+    let connect =
+        j(&server.handle_connect_repo(&json!({"root_path": canonical(&repo)}).to_string()));
+    assert_eq!(connect["error_code"], "ERR-STORAGE-101", "{connect}");
+}
+
+#[test]
+fn connect_register_failure_returns_index_error() {
+    // Second connect after dropping the repo-local repositories table:
+    // the scan persists snapshot+graph, then register_repository
+    // fails -> ERR-INDEX-001.
+    let (server, repo, _id, _snap) = connected("connect-regfail");
+    drop_repo_table(&server, "repositories");
+    let data_root = scratch("connect-regfail-data");
+    let server2 = DashboardServer::new_managed_runtime(data_root, "127.0.0.1".to_string(), 0);
+    let connect =
+        j(&server2.handle_connect_repo(&json!({"root_path": canonical(&repo)}).to_string()));
+    assert_eq!(connect["error_code"], "ERR-INDEX-001", "{connect}");
+}
+
+// NOTE (measured 2026-12-14): the impact reconstruction-failure arm
+// (server.rs graph reconstruction failed) and compute_impact error arm
+// have no black-box trigger: reconstruction short-circuits through the
+// process-wide in-memory per-file artifact cache populated at connect
+// (cache-object deletion/blocking is healed or bypassed — verified
+// empirically three ways), and compute_impact only errors on a missing
+// seed, which the handler pre-resolves against the same graph.
+
+#[test]
 fn file_content_missing_file_and_deleted_root_arms() {
     let (server, repo, repo_id, _snap) = connected("filecontent-arms");
 
