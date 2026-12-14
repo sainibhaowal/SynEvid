@@ -2,9 +2,11 @@
 //! via a missing pack index, tag-to-non-commit `NotACommit` arms,
 //! `LineageEventKind::as_str` vocabulary, and the timeline size bound.
 
+use autopsy_domain::CoverageState;
+use autopsy_temporal::fact::{FactId, FactPredicate, TemporalFact};
 use autopsy_temporal::git::{GitError, GitObjectStore};
 use autopsy_temporal::lineage::LineageEventKind;
-use autopsy_temporal::timeline::Timeline;
+use autopsy_temporal::timeline::{SourceExtractor, TemporalJournal, Timeline};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -147,4 +149,86 @@ fn timeline_size_bound_is_enforced() {
 
     let timeline = Timeline::build(&store, head, 10).expect("generous bound builds");
     assert_eq!(timeline.len(), 2);
+
+    // Accessors: positional reads, misses, and head/iteration order.
+    assert!(!timeline.is_empty());
+    assert_eq!(timeline.at(0).expect("oldest").index, 0);
+    assert_eq!(timeline.at(1).expect("newest").index, 1);
+    assert!(timeline.at(2).is_none(), "past-the-end is None");
+    assert_eq!(
+        timeline.index_of(&timeline.head().expect("head").oid),
+        Some(1)
+    );
+    assert_eq!(timeline.index_of("f".repeat(40).as_str()), None);
+    assert_eq!(timeline.iter().count(), 2);
+    assert_eq!(
+        timeline.head().expect("head").oid,
+        timeline.at(1).expect("newest").oid
+    );
+}
+
+/// Test extractor emitting one Partial and one Unknown fact per file:
+/// the built-in TreeExtractor only emits Verified facts, so journal
+/// stats Partial/Unknown arms need a custom SourceExtractor — which is
+/// exactly the adapter extension point the trait exists for.
+struct MixedCoverageExtractor;
+
+impl SourceExtractor for MixedCoverageExtractor {
+    fn extract_file(&self, revision: &str, path: &str, content: &[u8]) -> Vec<TemporalFact> {
+        let digest = blake3::hash(content).to_hex().to_string();
+        vec![
+            TemporalFact::new(
+                format!("{path}#partial"),
+                FactPredicate::FilePresent,
+                format!("blake3:{digest}"),
+                revision,
+                digest.clone(),
+                CoverageState::Partial,
+                "test:partial",
+            ),
+            TemporalFact::new(
+                format!("{path}#unknown"),
+                FactPredicate::FilePresent,
+                format!("blake3:{digest}"),
+                revision,
+                digest,
+                CoverageState::Unknown,
+                "test:unknown",
+            ),
+        ]
+    }
+}
+
+#[test]
+fn journal_stats_count_partial_and_unknown_coverage() {
+    let repo = init_repo("journal-stats");
+    write(&repo, "a.txt", "one\n");
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-m", "c1"]);
+
+    let mut store = GitObjectStore::discover(&repo).expect("store");
+    let head = store.resolve_ref("HEAD").expect("head").expect("head oid");
+    let journal =
+        TemporalJournal::build(&store, head, 10, &MixedCoverageExtractor).expect("journal builds");
+
+    let stats = journal.stats();
+    assert!(stats.partial >= 1, "partial facts counted: {stats:?}");
+    assert!(stats.unknown >= 1, "unknown facts counted: {stats:?}");
+    assert_eq!(
+        stats.total,
+        stats.active + stats.retired,
+        "total splits by activity"
+    );
+    assert!(stats.active >= 1, "facts active at head: {stats:?}");
+
+    let canonical = journal.to_canonical_json().expect("canonical json");
+    assert!(canonical.ends_with('\n'), "canonical json LF-terminated");
+    assert!(canonical.contains("partial"), "json carries facts");
+}
+
+#[test]
+fn fact_id_display_is_inner_string() {
+    let id = FactId("abc123".to_string());
+    assert_eq!(id.as_str(), "abc123");
+    assert_eq!(format!("{id}"), "abc123");
 }
