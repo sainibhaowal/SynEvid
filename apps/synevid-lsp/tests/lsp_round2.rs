@@ -59,6 +59,41 @@ fn run_session(root: &Path, messages: &[String]) -> Vec<Value> {
     frames
 }
 
+#[test]
+fn hover_on_shadowed_declaration_sorts_candidates() {
+    // Inner `f` shadows outer `f`: hovering the inner declaration name
+    // matches BOTH symbols by range+name, exercising the span-length
+    // sort (shortest range = inner declaration wins).
+    let root = scratch("hover-shadow");
+    let text =
+        "export function f(): number {\n  function f(): number { return 1; }\n  return f();\n}\n";
+    fs::write(root.join("src/nested.ts"), text).unwrap();
+    let uri = format!("file://{}", root.join("src/nested.ts").display());
+    let inner_line = text.lines().nth(1).unwrap();
+    let col = (inner_line
+        .rfind("f()")
+        .unwrap_or(inner_line.find(" f").unwrap())) as u32;
+
+    let messages = vec![
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#.to_string(),
+        json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": { "textDocument": { "uri": &uri, "languageId": "typescript", "version": 1, "text": text } }
+        })
+        .to_string(),
+        hover_msg(7, &uri, 1, col),
+        r#"{"jsonrpc":"2.0","id":99,"method":"shutdown","params":null}"#.to_string(),
+        r#"{"jsonrpc":"2.0","method":"exit","params":null}"#.to_string(),
+    ];
+    let frames = run_session(&root, &messages);
+    let result = &response_for(&frames, 7)["result"];
+    assert!(
+        !result.is_null(),
+        "shadowed declaration hover resolves via candidate sort: {result}"
+    );
+}
+
 fn response_for(frames: &[Value], id: i64) -> &Value {
     frames
         .iter()

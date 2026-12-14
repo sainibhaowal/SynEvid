@@ -149,3 +149,28 @@ func other() int { return 2 }
         "source is enclosing fn or file fallback: {call:?}"
     );
 }
+
+#[test]
+fn package_level_func_literal_call_source() {
+    // A call inside a package-level func literal has no
+    // function_declaration ancestor: edge_source_for walks func_literal
+    // -> var_declaration -> file, then falls back to a range-covering
+    // symbol or the file node. The edge must exist with an honest source.
+    let adapter = GoAdapter::new();
+    let source = "\
+package p
+
+var F = func() int { return helper() }
+
+func helper() int { return 1 }
+";
+    let edges = edges_for(&adapter, &[("p.go", source)]);
+    let call = edges
+        .iter()
+        .find(|e| e.kind == EdgeKind::Calls && e.target.to_string().contains("helper"))
+        .expect("helper() call edge exists from func literal");
+    assert!(
+        call.source.to_string().contains("F") || call.source.to_string().starts_with("file::"),
+        "source is F or file fallback: {call:?}"
+    );
+}
