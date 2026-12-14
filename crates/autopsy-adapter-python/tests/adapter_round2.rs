@@ -15,8 +15,8 @@ static NEXT: AtomicUsize = AtomicUsize::new(0);
 fn scratch(name: &str) -> PathBuf {
     let id = NEXT.fetch_add(1, Ordering::SeqCst);
     let dir = std::env::temp_dir().join(format!(
-        "autopsy-pyadapter3-{id}-{name}",
-        id = std::process::id()
+        "autopsy-pyadapter3-{}-{id}-{name}",
+        std::process::id()
     ));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).expect("scratch");
