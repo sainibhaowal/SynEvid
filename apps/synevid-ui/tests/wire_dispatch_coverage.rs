@@ -622,3 +622,19 @@ fn websocket_upgrade_and_frame_protocol() {
     let (opcode, _payload) = ws_read_frame(&mut reader);
     assert_eq!(opcode, 0x8, "close echo opcode");
 }
+
+#[test]
+fn sse_without_storage_returns_503() {
+    // A daemon whose storage never opened (repo root is a regular file):
+    // live_event_storage errors and SSE must answer 503, not hang.
+    let dir = scratch("sse-503-root");
+    let file_root = dir.join("not-a-dir.txt");
+    fs::write(&file_root, "plain file").unwrap();
+    let port = pick_port();
+    let server = DashboardServer::new(file_root, "127.0.0.1".to_string(), port);
+    start_server(server, port);
+
+    let r = http(port, "GET", "/api/v1/live?since=0", "", "");
+    assert_eq!(r.status, 503, "SSE storage-unavailable: {}", r.body);
+    assert!(r.body.contains("error"), "{}", r.body);
+}

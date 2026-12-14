@@ -36,3 +36,4 @@ autopsy-telemetry = { path = "../../crates/autopsy-telemetry" }
 
 [dev-dependencies]
 autopsy-adapter-api = { path = "../../crates/autopsy-adapter-api" }
+autopsy-adapter-typescript = { path = "../../crates/autopsy-adapter-typescript" }

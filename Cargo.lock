@@ -3721,6 +3721,7 @@ name = "synevid-ui"
 version = "0.7.2"
 dependencies = [
  "autopsy-adapter-api",
+ "autopsy-adapter-typescript",
  "autopsy-cli",
  "autopsy-diff",
  "autopsy-domain",

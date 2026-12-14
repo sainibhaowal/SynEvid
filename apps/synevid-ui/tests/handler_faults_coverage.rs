@@ -302,6 +302,24 @@ fn otlp_window_persist_failure_envelope() {
     }
 }
 
+fn http_raw(port: u16, path: &str) -> String {
+    use std::io::{BufReader, Read, Write};
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+    stream
+        .set_read_timeout(Some(Duration::from_secs(15)))
+        .unwrap();
+    stream
+        .write_all(
+            format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+                .as_bytes(),
+        )
+        .unwrap();
+    let mut reader = BufReader::new(stream);
+    let mut out = String::new();
+    let _ = reader.read_to_string(&mut out);
+    out
+}
+
 fn wait_for_event(server: &DashboardServer, needle: &str, budget: Duration) -> bool {
     let deadline = Instant::now() + budget;
     loop {
@@ -409,5 +427,76 @@ fn watcher_refresh_storage_and_index_failures_broadcast() {
     assert!(
         wait_for_event(&server, "repo.index_failed", Duration::from_secs(20)),
         "repository_index failure broadcast"
+    );
+}
+
+#[test]
+fn watcher_single_refresh_with_head_change_broadcasts_both() {
+    // File edit + commit land inside one debounce window: the refresh is
+    // repository-shaped (not git-head-only), so it must broadcast BOTH
+    // repo.indexed and git.head_changed from the same refresh pass.
+    let (server, repo, _port) = start_watcher_server("watcher-single-refresh");
+    let connected =
+        j(&server.handle_connect_repo(&json!({"root_path": canonical(&repo)}).to_string()));
+    assert!(connected["repo_id"].is_string(), "{connected}");
+    std::thread::sleep(Duration::from_millis(800));
+
+    write(
+        &repo,
+        "src/util.ts",
+        "export function helper(): number { return 45; }\n",
+    );
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-m", "combined change"]);
+
+    assert!(
+        wait_for_event(&server, "repo.indexed", Duration::from_secs(20)),
+        "single refresh indexed"
+    );
+    assert!(
+        wait_for_event(&server, "git.head_changed", Duration::from_secs(20)),
+        "single refresh also reports the head change"
+    );
+}
+
+#[test]
+fn impact_storage_failure_arms() {
+    // (a) No analyzed snapshot: record has no snapshot identity and the
+    //     reindex fails on the dropped graph table, leaving Ok(None).
+    let (server, repo, port) = start_watcher_server("impact-nosnap");
+    let connected =
+        j(&server.handle_connect_repo(&json!({"root_path": canonical(&repo)}).to_string()));
+    let repo_id = connected["repo_id"].as_str().expect("repo id").to_string();
+    {
+        let mut repos = server.connected_repos.lock().unwrap();
+        repos.get_mut(&repo_id).unwrap().latest_snap_id = None;
+    }
+    drop_repo_table(&server, "graph_nodes");
+    let body = http_raw(port, "/api/impact?seed=src/util.ts::helper");
+    assert!(body.contains("no analyzed snapshot"), "{body}");
+
+    // (b) Snapshot lookup itself errors (snapshots table dropped).
+    let (server, repo, port) = start_watcher_server("impact-snaperr");
+    let connected =
+        j(&server.handle_connect_repo(&json!({"root_path": canonical(&repo)}).to_string()));
+    assert!(connected["repo_id"].is_string(), "{connected}");
+    drop_repo_table(&server, "snapshots");
+    let body = http_raw(port, "/api/impact?seed=src/util.ts::helper");
+    assert!(body.contains("\"ERROR\""), "snapshot error arm: {body}");
+
+    // (c) Graph reconstruction: artifacts are built from the snapshot
+    //     payload, so dropping graph_nodes does NOT fail the impact —
+    //     the reindex fails, the fallback snapshot resolves, and the
+    //     answer is still produced. (The 6914 reconstruction-failure arm
+    //     has no black-box trigger via table drops; documented.)
+    let (server, repo, port) = start_watcher_server("impact-artifacts");
+    let connected =
+        j(&server.handle_connect_repo(&json!({"root_path": canonical(&repo)}).to_string()));
+    assert!(connected["repo_id"].is_string(), "{connected}");
+    drop_repo_table(&server, "graph_nodes");
+    let body = http_raw(port, "/api/impact?seed=src/util.ts::helper");
+    assert!(
+        body.contains("VERIFIED"),
+        "fallback snapshot still answers: {body}"
     );
 }

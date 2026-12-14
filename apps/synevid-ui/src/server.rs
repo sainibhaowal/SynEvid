@@ -2847,9 +2847,25 @@ impl DashboardServer {
             })
             .filter_map(|window| serde_json::from_str(&window.report_json).ok())
             .collect();
+        // Dead-code payloads carry no finding_state of their own; derive it
+        // from their coverage exactly like the static candidates above, so
+        // the ?state= filter retains by the same vocabulary everywhere.
         let runtime_unobserved: Vec<Value> = complete_runtime_reports
             .iter()
             .flat_map(|report| report["dead_code"].as_array().cloned().unwrap_or_default())
+            .map(|mut item| {
+                let verified = item
+                    .get("coverage")
+                    .and_then(Value::as_str)
+                    .is_some_and(|c| c.eq_ignore_ascii_case("verified"));
+                if let Some(obj) = item.as_object_mut() {
+                    obj.insert(
+                        "finding_state".to_string(),
+                        Value::String(if verified { "candidate" } else { "unknown" }.to_string()),
+                    );
+                }
+                item
+            })
             .collect();
         let runtime_report_state = if complete_runtime_reports.is_empty() {
             if runtime_windows.is_empty() {
