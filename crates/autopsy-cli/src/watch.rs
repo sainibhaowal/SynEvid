@@ -682,6 +682,41 @@ mod tests {
     }
 
     #[test]
+    fn execute_verification_analysis_error_and_unsupported_coverage() {
+        // Missing root: config defaults, but the analysis build fails
+        // and the error is printed (no panic).
+        let missing = std::env::temp_dir().join(format!(
+            "autopsy-cli-watch-verify-missing-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&missing);
+        execute_verification(&cli_for(&missing), &[]);
+
+        // Empty repo: no analyzable files -> Unsupported coverage word
+        // on the PASS print path.
+        let empty = std::env::temp_dir().join(format!(
+            "autopsy-cli-watch-verify-empty-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&empty);
+        fs::create_dir_all(&empty).unwrap();
+        execute_verification(&cli_for(&empty), &[]);
+        let _ = fs::remove_dir_all(&empty);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn should_ignore_path_non_utf8_component_does_not_panic() {
+        use std::os::windows::ffi::OsStringExt as _;
+        // Unpaired surrogate: to_str() is None for this component; the
+        // filter must skip it without panicking.
+        let weird = PathBuf::from(std::ffi::OsString::from_wide(&[
+            0xD800, 0x005C, 0x0061, 0xD800,
+        ]));
+        let _ = should_ignore_path(&weird);
+    }
+
+    #[test]
     fn run_watch_missing_root_and_dispatch_error() {
         let missing =
             std::env::temp_dir().join(format!("autopsy-cli-watch-missing-{}", std::process::id()));
