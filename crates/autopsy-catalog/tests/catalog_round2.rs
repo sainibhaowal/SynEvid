@@ -148,6 +148,262 @@ spec:
 }
 
 #[test]
+fn manifest_source_classification_arms() {
+    use autopsy_catalog::manifests::DependencySource;
+    let manifest = parse_manifest(
+        "package.json",
+        r#"{
+          "dependencies": {
+            "local-ws": "workspace:*",
+            "local-file": "file:../shared/lib",
+            "local-link": "link:../shared/lib2",
+            "local-rel": "./local/pkg",
+            "local-parent": "../sibling/pkg",
+            "local-abs": "/opt/pkg",
+            "local-path": "path:../pkg3",
+            "git-pkg": "git+https://github.com/x/y.git",
+            "git-pkg2": "git:ssh://git@github.com/x/y.git",
+            "reg": "^1.2.3"
+          },
+          "devDependencies": { "numeric": 42 }
+        }"#,
+    )
+    .expect("package.json parses");
+    let by_name: std::collections::BTreeMap<String, DependencySource> = manifest
+        .dependencies
+        .iter()
+        .map(|d| (d.package.clone(), d.source.clone()))
+        .collect();
+    assert_eq!(by_name["local-ws"], DependencySource::Workspace);
+    for n in [
+        "local-file",
+        "local-link",
+        "local-rel",
+        "local-parent",
+        "local-abs",
+        "local-path",
+    ] {
+        assert_eq!(by_name[n], DependencySource::Path, "{n}");
+    }
+    assert_eq!(by_name["git-pkg"], DependencySource::Git);
+    assert_eq!(by_name["git-pkg2"], DependencySource::Git);
+    assert_eq!(by_name["reg"], DependencySource::Registry);
+    assert!(
+        manifest
+            .unmodelled
+            .keys()
+            .any(|k| k.contains("devDependencies[numeric] is not a string")),
+        "non-string dep counted unmodelled: {:?}",
+        manifest.unmodelled
+    );
+
+    // Non-object package.json document.
+    let err = parse_manifest("package.json", "[1, 2]").expect_err("array doc rejected");
+    assert!(err.to_string().contains("not an object"), "{err}");
+
+    // Bare pip name: no requirement clause -> Registry source, None req.
+    let pip = parse_manifest("requirements.txt", "requests\nflask==2.0\n").expect("pip parses");
+    let bare = pip
+        .dependencies
+        .iter()
+        .find(|d| d.package == "requests")
+        .expect("bare dep recorded");
+    assert_eq!(bare.source, DependencySource::Registry);
+    assert_eq!(bare.requirement, None);
+}
+
+#[test]
+fn cargo_dependency_shape_arms() {
+    use autopsy_catalog::manifests::DependencySource;
+    let manifest = parse_manifest(
+        "Cargo.toml",
+        "[dependencies]\ngitonly = { git = \"https://github.com/x/y\" }\npathonly = { path = \"../y\" }\nfeatureonly = { features = [\"fast\"] }\nversioned = \"1.0\"\nbroken = 42\n",
+    )
+    .expect("cargo parses");
+    let by_name: std::collections::BTreeMap<String, DependencySource> = manifest
+        .dependencies
+        .iter()
+        .map(|d| (d.package.clone(), d.source.clone()))
+        .collect();
+    assert_eq!(by_name["gitonly"], DependencySource::Git);
+    assert_eq!(by_name["pathonly"], DependencySource::Path);
+    assert_eq!(
+        by_name["featureonly"],
+        DependencySource::Registry,
+        "no version/workspace/path/git keys -> default source"
+    );
+    assert_eq!(by_name["versioned"], DependencySource::Registry);
+    assert!(
+        manifest
+            .unmodelled
+            .keys()
+            .any(|k| k.contains("broken") && k.contains("neither a string nor a table")),
+        "integer dep counted unmodelled: {:?}",
+        manifest.unmodelled
+    );
+    assert!(
+        manifest
+            .unmodelled
+            .keys()
+            .any(|k| k.contains("featureonly") && k.contains("features")),
+        "features recorded unmodelled: {:?}",
+        manifest.unmodelled
+    );
+}
+
+#[test]
+fn backstage_refusals_and_resource_kind() {
+    use autopsy_catalog::backstage::EntityRef;
+    // Empty entity reference is a hard parse error.
+    assert!(EntityRef::parse("   ", "component").is_err());
+
+    // Multi-document stream hitting every refusal arm plus one valid
+    // Resource entity (exercises its modelled-key list).
+    let yaml = "---\napiVersion: backstage.io/v1alpha1\nkind: Resource\nmetadata:\n  name: bucket\nspec:\n  type: storage\n  owner: team-a\n---\n- just\n- a list\n---\napiVersion: example.com/v9\nkind: Component\nmetadata:\n  name: x\n---\nkind: Component\nmetadata:\n  name: y\n---\napiVersion: backstage.io/v1alpha1\nmetadata:\n  name: z\n---\napiVersion: backstage.io/v1alpha1\nkind: Component\nmetadata: {}\n---\n";
+    let parsed = parse_catalog("multi.yaml", yaml).expect("stream parses");
+    assert_eq!(
+        parsed.entities.len(),
+        1,
+        "only the Resource survives: {:?}",
+        parsed.entities
+    );
+    assert!(parsed.entities[0].kind.as_str() == "resource");
+    let refusal_text = format!("{:?}", parsed.refusals);
+    for needle in [
+        "not a mapping",
+        "example.com/v9",
+        "no apiVersion",
+        "no kind",
+        "metadata.name",
+    ] {
+        assert!(
+            refusal_text.contains(needle),
+            "refusal `{needle}` recorded: {refusal_text}"
+        );
+    }
+}
+
+#[test]
+fn discover_non_utf8_and_symlink_skips() {
+    // Non-UTF8 manifest content is a hard NotUtf8 error.
+    let dir = scratch("discover-utf8");
+    fs::write(dir.join("package.json"), [0xff, 0xfe, 0x00]).unwrap();
+    let err = discover(&dir, &DiscoveryOptions::default())
+        .err()
+        .expect("non-utf8 manifest rejected");
+    assert!(
+        err.to_string().contains("UTF-8") || format!("{err:?}").contains("NotUtf8"),
+        "{err:?}"
+    );
+
+    // Symlinked manifest inside the tree is skipped and counted;
+    // scan() surfaces the symbolic-link note.
+    let dir = scratch("discover-symlink");
+    let outside = scratch("discover-symlink-outside");
+    fs::write(outside.join("package.json"), "{\"name\":\"x\"}").unwrap();
+    let link = dir.join("package.json");
+    #[cfg(windows)]
+    let created = std::os::windows::fs::symlink_file(outside.join("package.json"), &link);
+    #[cfg(not(windows))]
+    let created = std::os::unix::fs::symlink(outside.join("package.json"), &link);
+    if created.is_ok() {
+        let (files, report) = discover(&dir, &DiscoveryOptions::default()).expect("discover runs");
+        assert!(files.is_empty(), "symlinked manifest not read: {files:?}");
+        assert_eq!(report.skipped_symlinks, 1, "skip counted: {report:?}");
+        assert!(!report.is_complete());
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn discover_unreadable_manifest_is_io_error() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = scratch("discover-unreadable");
+    let file = dir.join("package.json");
+    fs::write(&file, "{\"name\":\"x\"}").unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
+    let err = discover(&dir, &DiscoveryOptions::default())
+        .err()
+        .expect("unreadable manifest errors");
+    let _ = fs::set_permissions(&file, fs::Permissions::from_mode(0o644));
+    assert!(format!("{err:?}").contains("File"), "{err:?}");
+}
+
+#[test]
+fn ownership_unresolved_references_are_reported() {
+    // Bare dependsOn name (no kind prefix) falls back to the
+    // "component" unmodelled-kind bucket in the index.
+    let yaml = "\
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: a
+spec:
+  dependsOn:
+    - checkout
+    - api:default/ghost-api
+  providesApis:
+    - api:default/ghost-provided
+";
+    let parsed = parse_catalog("a.yaml", yaml).expect("entity parses");
+    let mut entities = parsed.entities;
+    // A colon-less target can only arrive via a hand-built entity
+    // (the parser canonicalises dependsOn entries to kind:ns/name):
+    // push one directly to reach the fallback kind bucket.
+    entities[0].depends_on.push("bare-ref".to_string());
+    let index = OwnershipIndex::new(&entities);
+    assert!(
+        index
+            .unmodelled_reference_kinds
+            .iter()
+            .any(|(kind, _)| kind == "component"),
+        "bare reference bucketed as component: {:?}",
+        index.unmodelled_reference_kinds
+    );
+    let radius = index
+        .blast_radius(&entities, "component:default/a")
+        .expect("radius computes");
+    assert!(
+        radius
+            .unresolved
+            .iter()
+            .any(|u| u.contains("ghost-api") || u.contains("ghost-provided")),
+        "unresolved api references listed: {:?}",
+        radius.unresolved
+    );
+
+    // Missing system + missing subcomponent parent resolve to no
+    // system without a loop note.
+    let yaml = "\
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: orphan
+spec:
+  system: missing-sys
+  subcomponentOf: component:default/ghost-parent
+";
+    let parsed = parse_catalog("orphan.yaml", yaml).expect("orphan parses");
+    let entities = parsed.entities;
+    let index = OwnershipIndex::new(&entities);
+    let radius = index
+        .blast_radius(&entities, "component:default/orphan")
+        .expect("radius computes");
+    assert_eq!(radius.system, None);
+    assert!(
+        radius
+            .notes
+            .iter()
+            .any(|n| n.contains("referenced as the system")
+                || n.contains("golden")
+                || n.contains("missing-sys")),
+        "missing system disclosed (notes may word it via unresolved): {:?} unresolved={:?}",
+        radius.notes,
+        radius.unresolved
+    );
+}
+
+#[test]
 fn go_mod_unknown_directive_and_remote_replace_are_unmodelled() {
     // `godebug`/`retract` lines hit the catch-all directive arm;
     // a replace to another module (not a local path) is recorded with
