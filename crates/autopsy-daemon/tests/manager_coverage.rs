@@ -456,3 +456,156 @@ fn daemon_config_accessors() {
     assert_eq!(cfg.read_timeout(), Duration::from_secs(7));
     let _path: &Path = &cfg.data_dir;
 }
+
+#[tokio::test]
+async fn event_store_replay_dedups_memory_overlap() {
+    let dir = scratch("events-dedup");
+    let store = EventStore::new(&dir).expect("store opens");
+    // No events yet: latest session query is Ok(None), not an error.
+    assert_eq!(store.get_latest_session().await.expect("query runs"), None);
+    store.append(event("boot", Some("s1"))).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    drop(store);
+
+    // Reopened store: memory empty, DB has seq 1. Appending puts seq 2
+    // in memory only (until its async persist lands); a merged read
+    // must dedupe the overlap once persistence catches up.
+    let store2 = EventStore::new(&dir).expect("store reopens");
+    let seq2 = store2.append(event("step", Some("s2"))).await;
+    assert_eq!(seq2, 2);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let mut ids: Vec<i64> = store2
+        .get_events_since(0, 10)
+        .await
+        .iter()
+        .map(|e| e.seq_id)
+        .collect();
+    ids.sort_unstable();
+    assert_eq!(ids, vec![1, 2], "memory+DB merged without duplicates");
+    assert_eq!(
+        store2
+            .get_latest_session()
+            .await
+            .expect("latest session")
+            .as_deref(),
+        Some("s2")
+    );
+    let _ = fs::remove_dir_all(&dir);
+}
+
+fn drop_central_table(data_dir: &Path, table: &str) {
+    let engine = autopsy_storage::StorageEngine::open(
+        data_dir.join("storage.db"),
+        autopsy_storage::StorageOptions {
+            use_wal: true,
+            cache_dir: None,
+        },
+    )
+    .expect("central storage opens a second handle");
+    let conn = engine.raw_connection();
+    let guard = conn.lock().unwrap();
+    guard
+        .execute(&format!("DROP TABLE {table}"), [])
+        .expect("drop central table");
+}
+
+#[tokio::test]
+async fn repository_manager_persist_failure_arms() {
+    // register: central persist fails (repositories dropped) but the
+    // in-memory insert already happened first (order measured).
+    let data_dir = scratch("repo-fault-reg");
+    let mgr = RepositoryManager::new(&data_dir)
+        .await
+        .expect("manager opens");
+    let proj = project_dir("fault-reg");
+    drop_central_table(&data_dir, "repositories");
+    let err = mgr
+        .register_repository(&proj, None)
+        .await
+        .expect_err("register persist fails");
+    assert!(err.contains("Failed to persist repository"), "{err}");
+
+    // switch: set_daemon_state fails (daemon_state dropped).
+    let data_dir = scratch("repo-fault-switch");
+    let mgr = RepositoryManager::new(&data_dir)
+        .await
+        .expect("manager opens");
+    let proj = project_dir("fault-switch");
+    let rec = mgr
+        .register_repository(&proj, None)
+        .await
+        .expect("register ok");
+    drop_central_table(&data_dir, "daemon_state");
+    let err = mgr
+        .switch_repository(&rec.repo_id)
+        .await
+        .expect_err("switch persist fails");
+    assert!(err.contains("Failed to set active repo"), "{err}");
+
+    // remove (active): clear-active persist fails after row removal.
+    let data_dir = scratch("repo-fault-remove");
+    let mgr = RepositoryManager::new(&data_dir)
+        .await
+        .expect("manager opens");
+    let proj = project_dir("fault-remove");
+    let rec = mgr
+        .register_repository(&proj, None)
+        .await
+        .expect("register ok");
+    drop_central_table(&data_dir, "daemon_state");
+    let err = mgr
+        .remove_repository(&rec.repo_id)
+        .await
+        .expect_err("remove clear-active fails");
+    assert!(err.contains("Failed to clear active repo"), "{err}");
+
+    // refresh: repo storage open fails (storage.db as directory).
+    let data_dir = scratch("repo-fault-refresh");
+    let mgr = RepositoryManager::new(&data_dir)
+        .await
+        .expect("manager opens");
+    let proj = project_dir("fault-refresh");
+    let rec = mgr
+        .register_repository(&proj, None)
+        .await
+        .expect("register ok");
+    let db_path = proj.join(".autopsy/storage.db");
+    let _ = fs::remove_file(&db_path);
+    fs::create_dir_all(&db_path).unwrap();
+    let err = mgr
+        .refresh_repository(&rec.repo_id)
+        .await
+        .expect_err("refresh storage open fails");
+    assert!(err.contains("Failed to open repository storage"), "{err}");
+
+    // register with repo storage blocked from the start.
+    let data_dir = scratch("repo-fault-open");
+    let mgr = RepositoryManager::new(&data_dir)
+        .await
+        .expect("manager opens");
+    let proj = project_dir("fault-open");
+    fs::create_dir_all(proj.join(".autopsy/storage.db")).unwrap();
+    let err = mgr
+        .register_repository(&proj, None)
+        .await
+        .expect_err("register storage open fails");
+    assert!(err.contains("Failed to open repository storage"), "{err}");
+
+    // get_storage with no active repository at all.
+    let data_dir = scratch("repo-fault-noactive");
+    let mgr = RepositoryManager::new(&data_dir)
+        .await
+        .expect("manager opens");
+    let err = match mgr.get_storage("any") {
+        Ok(_) => panic!("no active repo must be refused"),
+        Err(e) => e,
+    };
+    assert!(err.contains("No active repository"), "{err}");
+    assert_eq!(
+        mgr.get_stored_active_repo()
+            .await
+            .expect("stored query runs"),
+        None,
+        "nothing persisted yet"
+    );
+}
