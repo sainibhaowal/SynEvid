@@ -1062,6 +1062,17 @@ fn daemon_mode_commands_end_to_end_over_fake_http() {
         );
     }
 
+    // Missing salt file: daemon-mode telemetry reads it before any
+    // network call and fails as an analysis error.
+    let salt_code = run(&[
+        "autopsy",
+        "telemetry",
+        "input.json",
+        "--salt-file",
+        "/definitely/missing-salt-hex.txt",
+    ]);
+    assert_ne!(salt_code, 0, "missing salt file rejected: {salt_code}");
+
     remove_env("SYNEVID_DAEMON_PORT");
     remove_env("SYNEVID_LOOPBACK_TOKEN");
 }
