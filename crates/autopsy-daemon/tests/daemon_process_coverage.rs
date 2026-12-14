@@ -85,6 +85,34 @@ fn daemon_main_startup_branches_exit_on_bind_failure() {
     let (code, err) = spawn_bind_failure(&args);
     assert_ne!(code, 0, "bind failure is a non-success exit: {err}");
 
+    // Default data dir (no --data-dir): resolved from the platform
+    // data dir (APPDATA on Windows) and repo root from the process
+    // working directory (no --repo-root, not managed).
+    let appdata = scratch("appdata");
+    let bin = env!("CARGO_BIN_EXE_autopsy-daemon");
+    let mut cmd = Command::new(bin)
+        .args(["--port", &port])
+        .env("APPDATA", &appdata)
+        .env_remove("SYNEVID_LOOPBACK_TOKEN")
+        .current_dir(&repo)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("daemon spawns with defaults");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let code = loop {
+        if let Some(status) = cmd.try_wait().expect("try_wait") {
+            break status.code().unwrap_or(-1);
+        }
+        if Instant::now() >= deadline {
+            let _ = cmd.kill();
+            panic!("default-dir daemon did not exit on bind failure");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_ne!(code, 0, "bind failure with default data dir");
+
     drop(occupied);
     let _ = fs::remove_dir_all(&data_dir);
     let _ = fs::remove_dir_all(&repo);
