@@ -166,22 +166,11 @@ fn open(repo: &Path) -> GitObjectStore {
     GitObjectStore::discover(repo).expect("store opens")
 }
 
-/// `git gc` writes pack/idx files read-only; clear the bit before
-/// hand-mutating fixture bytes (Windows denies writes otherwise).
-fn writable(path: &Path) {
-    let mut perm = fs::metadata(path).unwrap().permissions();
-    #[cfg(windows)]
-    perm.set_readonly(false);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        perm.set_mode(perm.mode() | 0o200);
-    }
-    fs::set_permissions(path, perm).unwrap();
-}
-
+/// `git gc` writes pack/idx files read-only; replace the file before
+/// hand-mutating fixture bytes (deletion is permitted on read-only
+/// files, and the recreated file is writable).
 fn write_pack(path: &Path, bytes: &[u8]) {
-    writable(path);
+    let _ = fs::remove_file(path);
     fs::write(path, bytes).unwrap();
 }
 
@@ -277,16 +266,21 @@ fn path_relative(from_dir: &str, to: &str) -> String {
 
 #[test]
 fn corrupt_pack_header_fields_are_malformed() {
-    // Unknown object type bits (5).
+    // Unknown object type bits (5), at the physically first entry.
     let repo = packed_repo("corrupt-type", 2, false);
+    let ents = entries(&repo);
+    let first = ents
+        .iter()
+        .min_by_key(|e| e.1)
+        .expect("at least one entry")
+        .clone();
     let (pack_path, _) = pack_and_idx(&repo);
     let mut bytes = fs::read(&pack_path).unwrap();
-    bytes[12] = (bytes[12] & 0x8f) | (5 << 4);
+    let at = first.1 as usize;
+    bytes[at] = (bytes[at] & 0x8f) | (5 << 4);
     write_pack(&pack_path, &bytes);
-    let ents = entries(&repo);
-    let (oid_hex, _, _, _) = ents[0].clone();
     let store = open(&repo);
-    match store.object(ObjectId::from_hex(&oid_hex).unwrap()) {
+    match store.object(ObjectId::from_hex(&first.0).unwrap()) {
         Err(GitError::Malformed(m)) => assert!(m.contains("unknown pack object type"), "{m}"),
         other => panic!("expected Malformed unknown type, got {other:?}"),
     }
