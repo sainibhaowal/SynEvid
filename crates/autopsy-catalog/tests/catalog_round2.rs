@@ -172,7 +172,7 @@ fn manifest_source_classification_arms() {
     let by_name: std::collections::BTreeMap<String, DependencySource> = manifest
         .dependencies
         .iter()
-        .map(|d| (d.package.clone(), d.source.clone()))
+        .map(|d| (d.package.clone(), d.source))
         .collect();
     assert_eq!(by_name["local-ws"], DependencySource::Workspace);
     for n in [
@@ -223,7 +223,7 @@ fn cargo_dependency_shape_arms() {
     let by_name: std::collections::BTreeMap<String, DependencySource> = manifest
         .dependencies
         .iter()
-        .map(|d| (d.package.clone(), d.source.clone()))
+        .map(|d| (d.package.clone(), d.source))
         .collect();
     assert_eq!(by_name["gitonly"], DependencySource::Git);
     assert_eq!(by_name["pathonly"], DependencySource::Path);
@@ -288,9 +288,10 @@ fn discover_non_utf8_and_symlink_skips() {
     // Non-UTF8 manifest content is a hard NotUtf8 error.
     let dir = scratch("discover-utf8");
     fs::write(dir.join("package.json"), [0xff, 0xfe, 0x00]).unwrap();
-    let err = discover(&dir, &DiscoveryOptions::default())
-        .err()
-        .expect("non-utf8 manifest rejected");
+    let err = match discover(&dir, &DiscoveryOptions::default()) {
+        Ok(_) => panic!("non-utf8 manifest must be rejected"),
+        Err(e) => e,
+    };
     assert!(
         err.to_string().contains("UTF-8") || format!("{err:?}").contains("NotUtf8"),
         "{err:?}"
@@ -322,9 +323,10 @@ fn discover_unreadable_manifest_is_io_error() {
     let file = dir.join("package.json");
     fs::write(&file, "{\"name\":\"x\"}").unwrap();
     fs::set_permissions(&file, fs::Permissions::from_mode(0o000)).unwrap();
-    let err = discover(&dir, &DiscoveryOptions::default())
-        .err()
-        .expect("unreadable manifest errors");
+    let err = match discover(&dir, &DiscoveryOptions::default()) {
+        Ok(_) => panic!("unreadable manifest must error"),
+        Err(e) => e,
+    };
     let _ = fs::set_permissions(&file, fs::Permissions::from_mode(0o644));
     assert!(format!("{err:?}").contains("File"), "{err:?}");
 }
@@ -347,17 +349,20 @@ spec:
 ";
     let parsed = parse_catalog("a.yaml", yaml).expect("entity parses");
     let mut entities = parsed.entities;
-    // A colon-less target can only arrive via a hand-built entity
-    // (the parser canonicalises dependsOn entries to kind:ns/name):
-    // push one directly to reach the fallback kind bucket.
-    entities[0].depends_on.push("bare-ref".to_string());
+    // An unmodelled-kind target (`widget:...`) lands in the
+    // unmodelled_reference_kinds bucket. (The colon-less fallback in
+    // that arm is dead: kind defaults to "component" before parse,
+    // which always parses — measured by inspection.)
+    entities[0]
+        .depends_on
+        .push("widget:default/gadget".to_string());
     let index = OwnershipIndex::new(&entities);
     assert!(
         index
             .unmodelled_reference_kinds
             .iter()
-            .any(|(kind, _)| kind == "component"),
-        "bare reference bucketed as component: {:?}",
+            .any(|(kind, _)| kind == "widget"),
+        "unmodelled kind bucketed: {:?}",
         index.unmodelled_reference_kinds
     );
     let radius = index
@@ -389,17 +394,14 @@ spec:
     let radius = index
         .blast_radius(&entities, "component:default/orphan")
         .expect("radius computes");
-    assert_eq!(radius.system, None);
+    // Declared system is reported verbatim; its absence from the
+    // catalog surfaces as an unresolved reference.
+    assert_eq!(radius.system.as_deref(), Some("system:default/missing-sys"));
     assert!(
-        radius
-            .notes
-            .iter()
-            .any(|n| n.contains("referenced as the system")
-                || n.contains("golden")
-                || n.contains("missing-sys")),
-        "missing system disclosed (notes may word it via unresolved): {:?} unresolved={:?}",
-        radius.notes,
-        radius.unresolved
+        radius.unresolved.iter().any(|u| u.contains("missing-sys")),
+        "missing system disclosed: {:?} notes={:?}",
+        radius.unresolved,
+        radius.notes
     );
 }
 
