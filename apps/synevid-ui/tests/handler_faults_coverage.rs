@@ -500,3 +500,165 @@ fn impact_storage_failure_arms() {
         "fallback snapshot still answers: {body}"
     );
 }
+
+#[test]
+fn connect_storage_open_failure_returns_storage101() {
+    // .autopsy/storage.db as a directory: connect fails opening
+    // repo-local storage BEFORE the scan, with ERR-STORAGE-101.
+    let repo = project_repo("connect-scanfail");
+    fs::create_dir_all(repo.join(".autopsy/storage.db")).unwrap();
+    let data_root = scratch("connect-scanfail-data");
+    let server = DashboardServer::new_managed_runtime(data_root, "127.0.0.1".to_string(), 0);
+    let connect =
+        j(&server.handle_connect_repo(&json!({"root_path": canonical(&repo)}).to_string()));
+    assert_eq!(connect["error_code"], "ERR-STORAGE-101", "{connect}");
+}
+
+#[test]
+fn connect_scan_failure_returns_index_error() {
+    // Reopening succeeds (version-gated migrations never restore a
+    // dropped NOT NULL column), but the scan's snapshot save fails:
+    // ERR-INDEX-001 from the connect scan arm.
+    let (server, repo, _id, _snap) = connected("connect-scanfail2");
+    {
+        let engine = server.get_storage_for_active_repo().expect("repo storage");
+        let conn = engine.raw_connection();
+        let guard = conn.lock().unwrap();
+        guard
+            .execute("ALTER TABLE snapshots DROP COLUMN revision", [])
+            .expect("drop revision column");
+    }
+    let data_root = scratch("connect-scanfail2-data");
+    let server2 = DashboardServer::new_managed_runtime(data_root, "127.0.0.1".to_string(), 0);
+    let connect =
+        j(&server2.handle_connect_repo(&json!({"root_path": canonical(&repo)}).to_string()));
+    assert_eq!(connect["error_code"], "ERR-INDEX-001", "{connect}");
+}
+
+#[test]
+fn analytics_history_persist_failure_envelope() {
+    let (server, _r, _id, _snap) = connected("fault-history");
+    drop_repo_table(&server, "report_history");
+    let report = j(&server.handle_analytics_report(""));
+    assert_eq!(
+        report["error_code"], "ERR-ANALYTICS-HISTORY-PERSIST",
+        "{report}"
+    );
+}
+
+#[test]
+fn simulate_removing_only_caller_marks_helper_newly_dead() {
+    // Newly-dead requires a Private/Internal symbol: a non-exported
+    // helper whose only caller (entryPoint) stops calling it, while the
+    // import stays (so this is not the broken-import path).
+    let repo = scratch("simulate-newlydead-repo");
+    git(&repo, &["init", "-b", "main"]);
+    git(&repo, &["config", "user.name", "Test User"]);
+    git(&repo, &["config", "user.email", "test@test.com"]);
+    git(&repo, &["config", "commit.gpgsign", "false"]);
+    write(
+        &repo,
+        "src/util.ts",
+        "function helper(): number { return 41; }\n",
+    );
+    write(
+        &repo,
+        "src/main.ts",
+        "import { helper } from './util';\nexport function entryPoint(): number { return helper() + 1; }\n",
+    );
+    write(
+        &repo,
+        "package.json",
+        "{\"name\":\"demo\",\"version\":\"1.0.0\"}",
+    );
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-m", "c1"]);
+
+    let data_root = scratch("simulate-newlydead-data");
+    let server = DashboardServer::new_managed_runtime(data_root, "127.0.0.1".to_string(), 0);
+    let connected =
+        j(&server.handle_connect_repo(&json!({"root_path": canonical(&repo)}).to_string()));
+    assert!(connected["repo_id"].is_string(), "{connected}");
+
+    let simulated = j(&server.handle_simulate_edit(
+        &json!({
+            "file_path": "src/main.ts",
+            "unsaved_buffer": "import { helper } from './util';\nexport function entryPoint(): number { return 42; }\n"
+        })
+        .to_string(),
+    ));
+    let dead = simulated["newly_dead_symbols"]
+        .as_array()
+        .expect("newly_dead_symbols array");
+    assert!(
+        dead.iter().any(|d| d["stable_id"]
+            .as_str()
+            .is_some_and(|s| s.contains("helper"))),
+        "helper newly dead after removing its only caller: {simulated}"
+    );
+}
+
+#[test]
+fn git_diff_and_time_travel_request_arms() {
+    let (server, _r, _id, _snap) = connected("git-req-arms");
+
+    // No base/head params and too few path segments.
+    let bare = j(&server.handle_git_diff("/api/git/diff"));
+    assert_eq!(bare["error_code"], "ERR-GIT-DIFF-REQUEST", "{bare}");
+
+    // Bogus oids reach the differ and error there.
+    let bogus = j(&server.handle_git_diff("?base=deadbeef&head=cafebabe"));
+    assert_eq!(bogus["error_code"], "ERR-GIT-DIFF", "{bogus}");
+
+    // Bare time-travel path defaults the oid segment to HEAD and builds
+    // a frame instead of erroring.
+    let tt = j(&server.handle_git_time_travel("/api/git/time-travel"));
+    assert!(
+        tt.get("error_code").is_none(),
+        "bare time travel builds HEAD frame: {tt:.200}"
+    );
+}
+
+#[test]
+fn watcher_git_head_storage_failure_broadcasts_refresh_error() {
+    let (server, repo, _port) = start_watcher_server("watcher-headstorefail");
+    let connected =
+        j(&server.handle_connect_repo(&json!({"root_path": canonical(&repo)}).to_string()));
+    assert!(connected["repo_id"].is_string(), "{connected}");
+    std::thread::sleep(Duration::from_millis(800));
+
+    // A normal edit+commit refresh first, so the watcher caches storage.
+    write(
+        &repo,
+        "src/util.ts",
+        "export function helper(): number { return 46; }\n",
+    );
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-m", "warm refresh"]);
+    assert!(
+        wait_for_event(&server, "repo.indexed", Duration::from_secs(20)),
+        "warm refresh indexed"
+    );
+
+    // Break repo-local storage reopening, then change ONLY git head via
+    // an empty commit: the git-head refresh must broadcast its
+    // storage-open failure (stage git_head_refresh), not silence it.
+    {
+        let mut cache = server.repository_storage_cache.lock().unwrap();
+        cache.clear();
+    }
+    let db_path = repo.join(".autopsy/storage.db");
+    let _ = fs::remove_file(&db_path);
+    let _ = fs::remove_file(repo.join(".autopsy/storage.db-wal"));
+    let _ = fs::remove_file(repo.join(".autopsy/storage.db-shm"));
+    fs::create_dir_all(&db_path).unwrap();
+    git(
+        &repo,
+        &["commit", "--allow-empty", "-m", "head only change"],
+    );
+
+    assert!(
+        wait_for_event(&server, "git_head_refresh", Duration::from_secs(20)),
+        "git_head_refresh storage failure broadcast"
+    );
+}

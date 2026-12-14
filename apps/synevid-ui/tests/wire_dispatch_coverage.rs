@@ -638,3 +638,51 @@ fn sse_without_storage_returns_503() {
     assert_eq!(r.status, 503, "SSE storage-unavailable: {}", r.body);
     assert!(r.body.contains("error"), "{}", r.body);
 }
+
+#[test]
+fn websocket_oversize_frame_header_closes_connection() {
+    // A masked text frame declaring 512KiB+1 payload bytes (one over the
+    // server limit) must be rejected from the header alone: the handler
+    // errors and closes the connection without reading a payload.
+    let repo = project_repo("ws-oversize");
+    let data_root = scratch("ws-oversize-data");
+    let port = pick_port();
+    let server = DashboardServer::new_managed_runtime(data_root, "127.0.0.1".to_string(), port);
+    start_server(server, port);
+    let _ = http(
+        port,
+        "POST",
+        "/api/v1/repos/connect",
+        &format!("{{\"root_path\":\"{}\"}}", canonical(&repo)),
+        "",
+    );
+
+    let (mut reader, head) = ws_connect(port, true);
+    assert!(head.contains("101"), "ws upgrade: {head}");
+
+    use std::io::{Read, Write};
+    let mut header = vec![0x81u8, 0xFF]; // FIN+text, masked, 127-form length
+    header.extend_from_slice(&(512 * 1024u64 + 1).to_be_bytes());
+    reader.get_mut().write_all(&header).unwrap();
+    reader.get_mut().flush().unwrap();
+
+    // Server closes: after draining anything already buffered (e.g. a
+    // close frame), reads reach EOF instead of hanging open.
+    reader
+        .get_mut()
+        .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+        .unwrap();
+    let mut buf = [0u8; 1024];
+    let mut saw_eof = false;
+    for _ in 0..32 {
+        match reader.read(&mut buf) {
+            Ok(0) => {
+                saw_eof = true;
+                break;
+            }
+            Ok(_) => continue,
+            Err(_) => break,
+        }
+    }
+    assert!(saw_eof, "server closed the oversize-frame connection (EOF)");
+}
