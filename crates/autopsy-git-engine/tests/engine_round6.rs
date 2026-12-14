@@ -10,6 +10,7 @@ use autopsy_git_engine::index::{
     IndexEntry, clean_worktree_bytes, index_digest, is_safe_index_path, read_index, write_index,
 };
 use autopsy_git_engine::model::StageHunk;
+use autopsy_git_engine::model::{MergeRequest, RevertRequest};
 use autopsy_git_engine::semantic::{analyze_tree, impacted_boundary};
 use autopsy_git_engine::{GitDiffEngine, GitMutationManager, GitStatusScanner, VirtualTreeBuilder};
 use autopsy_temporal::git::{GitError, GitObjectStore, ObjectId};
@@ -756,4 +757,56 @@ fn differ_on_missing_tree_object_errors_honestly() {
         result.is_err(),
         "missing tree object must error: {result:?}"
     );
+}
+
+/* ---------------- ref-write Io arms (commit / merge / revert) ---------------- */
+
+fn block_branch_ref(repo: &Path) {
+    let ref_path = repo.join(".git/refs/heads/main");
+    fs::remove_file(&ref_path).unwrap();
+    fs::create_dir_all(&ref_path).unwrap();
+}
+
+#[test]
+fn ref_write_failures_surface_as_errors() {
+    // Commit: staged change, branch ref replaced by a directory.
+    let repo = init_repo("refwrite-commit");
+    write(&repo, "a.txt", "a\n");
+    commit_all(&repo, "c1");
+    write(&repo, "a.txt", "a2\n");
+    let m = GitMutationManager::new(&repo);
+    m.stage(&["a.txt".to_string()]).expect("stage");
+    block_branch_ref(&repo);
+    let err = m.commit("c2", None, None).expect_err("commit must fail");
+    assert!(format!("{err:?}").contains("Io"), "{err:?}");
+
+    // Merge: feature branch ready, main ref blocked.
+    let repo = init_repo("refwrite-merge");
+    write(&repo, "a.txt", "a\n");
+    commit_all(&repo, "c1");
+    git(&repo, &["checkout", "-b", "feature"]);
+    write(&repo, "b.txt", "b\n");
+    commit_all(&repo, "feature c");
+    git(&repo, &["checkout", "main"]);
+    block_branch_ref(&repo);
+    let err = GitMutationManager::new(&repo)
+        .merge(&MergeRequest {
+            source_branch: "feature".to_string(),
+            strategy: None,
+        })
+        .expect_err("merge must fail");
+    assert!(format!("{err:?}").contains("Io"), "{err:?}");
+
+    // Revert: HEAD~1 revert with main ref blocked.
+    let repo = init_repo("refwrite-revert");
+    write(&repo, "a.txt", "a\n");
+    commit_all(&repo, "c1");
+    write(&repo, "a.txt", "a2\n");
+    commit_all(&repo, "c2");
+    let c2 = git(&repo, &["rev-parse", "HEAD"]);
+    block_branch_ref(&repo);
+    let err = GitMutationManager::new(&repo)
+        .revert(&RevertRequest { commit_oid: c2 })
+        .expect_err("revert must fail");
+    assert!(format!("{err:?}").contains("Io"), "{err:?}");
 }
