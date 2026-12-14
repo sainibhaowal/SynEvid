@@ -212,6 +212,12 @@ impl EventStore {
             }
         }
 
+        // The DB-side dedup above only compares against other DB rows,
+        // so an event present in BOTH memory and SQLite (the overlap
+        // after a restart + new appends) was returned twice ([1,2,2]
+        // measured). Dedupe the merged stream by seq here.
+        events.sort_by_key(|e| e.seq_id);
+        events.dedup_by(|a, b| a.seq_id == b.seq_id);
         events
     }
 
