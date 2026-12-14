@@ -227,10 +227,11 @@ fn unsafe_historical_tree_path_is_rejected_on_checkout() {
     write(&repo, "a.txt", "one\n");
     commit_all(&repo, "c1");
     let blob = git(&repo, &["rev-parse", "HEAD:a.txt"]);
-    let blob_bytes: Vec<u8> = (0..20)
+    let blob_bytes: Vec<u8> = (0..40)
         .step_by(2)
         .map(|i| u8::from_str_radix(&blob[i..i + 2], 16).unwrap())
         .collect();
+    assert_eq!(blob_bytes.len(), 20);
     // Hand-built tree object with a traversal entry name.
     let mut tree_bytes: Vec<u8> = b"100644 ../evil\0".to_vec();
     tree_bytes.extend_from_slice(&blob_bytes);
