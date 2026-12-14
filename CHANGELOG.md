@@ -6,6 +6,31 @@
 - Fresh release baselines on this host (evidence 132): F-PACK5000 122.95/122.96 ms PASS (1 spike FAIL in 3 runs), F-LOOSE5000 573.59 ms FAIL on Windows, F-SSE p95 0.503 ms PASS, F-SIM2000 p95 10.203 ms PASS, F-FRAME 39.94 ms PASS, F-BROWSE1000 p95 7.879 ms PASS. (An unrelated in-flight `tests/parity` restructure briefly blocked reruns; resolved same day by its own workstream, untouched by this prep.)
 - Aligned tracking docs: F-009/F-010 (`19_CURRENT_FINDINGS_REGISTER.md`), TR-020 (`15_TRACEABILITY_MATRIX.md`), gate-number alias note (`00_MASTER_PRODUCTION_PROGRAM.md`), performance wiring summary (`26_EXACT_CODE_WIRING_MAP.md`), P10 rows (`docs/requirements/TRACEABILITY.md`). No engine, UI, or canvas code changed.
 
+## [0.7.5](https://github.com/sainibhaowal/SynEvid/compare/v0.7.4...v0.7.5) (2026-12-14)
+
+
+### Bug Fixes
+
+* **vscode:** TypeScript 7 removed node10 moduleResolution; use node16 ([566a5ba](https://github.com/sainibhaowal/SynEvid/commit/566a5ba46d2cbdcd5fdb534593d9485c2aadbc5e))
+
+
+### Miscellaneous Chores
+
+* **desktop:** bump electron from 45.4.1 to 45.6.2 in /apps/desktop-electron ([1af9319](https://github.com/sainibhaowal/SynEvid/commit/1af9319122dabb5d460a77d8a37020745894f5b3))
+* **desktop:** bump electron in /apps/desktop-electron ([deaa7b0](https://github.com/sainibhaowal/SynEvid/commit/deaa7b0223ee8e4f06d5203836fc23dfe91ebc56))
+* **mcp:** bump eslint from 9.39.5 to 10.16.0 in /apps/mcp-server ([b54d316](https://github.com/sainibhaowal/SynEvid/commit/b54d3160c47dbc72115864d10a82575c8c8a235d))
+* **mcp:** bump eslint from 9.39.5 to 10.16.0 in /apps/mcp-server ([a721886](https://github.com/sainibhaowal/SynEvid/commit/a72188682c13ab90a99ad2c4a15df785bd35e5e6))
+* **mcp:** bump typescript-eslint from 8.73.0 to 8.75.0 in /apps/mcp-server ([d2f0636](https://github.com/sainibhaowal/SynEvid/commit/d2f06368aefa4b69346dd4ad24a4ece8b340b77a))
+* **mcp:** bump typescript-eslint in /apps/mcp-server ([b16a1aa](https://github.com/sainibhaowal/SynEvid/commit/b16a1aa1347ba688f4a82bd883a10029e7647357))
+* **vscode:** bump @types/node from 20.19.43 to 26.6.11 in /apps/vscode-extension ([0710716](https://github.com/sainibhaowal/SynEvid/commit/07107161a5a6d2640f11367d81ceb4529ea9a9e1))
+* **vscode:** bump @types/node in /apps/vscode-extension ([a272d52](https://github.com/sainibhaowal/SynEvid/commit/a272d52bac79c55bb9c2ff8d211efdbdf93ddc9b))
+* **vscode:** bump typescript from 5.9.3 to 7.0.2 in /apps/vscode-extension ([e2aaa39](https://github.com/sainibhaowal/SynEvid/commit/e2aaa3955273f45cbb9d80d92738814e09af654b))
+* **vscode:** bump typescript in /apps/vscode-extension ([0f11750](https://github.com/sainibhaowal/SynEvid/commit/0f117500ea3270673d73a74a43cacb7f60f7d545))
+* **web:** bump @tailwindcss/postcss from 4.3.3 to 4.3.5 in /apps/web ([9f0d355](https://github.com/sainibhaowal/SynEvid/commit/9f0d3554204b07a8c5c40040a328c8f474e394da))
+* **web:** bump @tailwindcss/postcss from 4.3.3 to 4.3.5 in /apps/web ([cd9349f](https://github.com/sainibhaowal/SynEvid/commit/cd9349f0d1f1ef41a25bb7ae3f1e65f7b4bf8830))
+* **web:** bump next from 16.4.6 to 16.5.1 in /apps/web ([709c4eb](https://github.com/sainibhaowal/SynEvid/commit/709c4eb9f6119252dc84f62ce6248ab612df338c))
+* **web:** bump next from 16.4.6 to 16.5.1 in /apps/web ([d08bd7f](https://github.com/sainibhaowal/SynEvid/commit/d08bd7f918e114263c735963816c858e850a5834))
+
 ## [0.7.4](https://github.com/sainibhaowal/SynEvid/compare/v0.7.3...v0.7.4) (2026-12-13)
 
 
