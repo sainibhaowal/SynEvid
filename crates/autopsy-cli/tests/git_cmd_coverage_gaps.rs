@@ -530,3 +530,53 @@ fn git_bisect_text_mode_reports_breaking_commit() {
         "json bisect completes"
     );
 }
+
+#[test]
+fn git_text_diff_modified_unstage_json_tag_error_broken_undo() {
+    let repo = init_repo("gitcmd-arms");
+    write(&repo, "a.txt", "a\n");
+    commit_all(&repo, "c1", 1_700_000_000);
+    let c1 = git(&repo, &["rev-parse", "HEAD"], None);
+    write(&repo, "a.txt", "a modified\n");
+    commit_all(&repo, "c2", 1_700_001_000);
+    let c2 = git(&repo, &["rev-parse", "HEAD"], None);
+
+    // Text-mode diff prints the modified-files line.
+    assert_eq!(
+        run(&repo, &["git", "diff", "--base", &c1, "--head", &c2]),
+        0,
+        "text diff with modified file"
+    );
+
+    // JSON unstage print arm.
+    write(&repo, "a.txt", "a again\n");
+    assert_eq!(
+        run(&repo, &["git", "stage", "a.txt"]),
+        0,
+        "stage for unstage"
+    );
+    assert_eq!(
+        run(&repo, &["--format", "json", "git", "unstage", "a.txt"]),
+        0,
+        "unstage json"
+    );
+
+    // Tagging a nonexistent target oid is an analysis error.
+    let tag_code = run(
+        &repo,
+        &["git", "tag", "bogus-tag", "--target", "deadbeefcafe0123"],
+    );
+    assert_eq!(tag_code, 3, "bogus tag target rejected, got {tag_code}");
+
+    // A checkpoint file whose content is not a valid oid makes undo
+    // fail in the engine (malformed checkpoint), surfaced as analysis
+    // error rather than a silent no-op.
+    let undo_dir = repo.join(".git/refs/autopsy/undo");
+    fs::create_dir_all(&undo_dir).unwrap();
+    fs::write(undo_dir.join("broken-checkpoint"), "not-a-hex-oid").unwrap();
+    let undo_code = run(&repo, &["git", "undo"]);
+    assert_eq!(
+        undo_code, 3,
+        "broken checkpoint undo rejected, got {undo_code}"
+    );
+}
