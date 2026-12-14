@@ -516,6 +516,115 @@ fn extract_without_source_content_reads_from_disk_and_empty_is_empty() {
 }
 
 #[test]
+fn identical_signature_overloads_order_by_range() {
+    // Two overloads with byte-identical signatures: the disambiguation
+    // sort must fall through to the range tie-break.
+    let root = scratch("overload-identical");
+    let adapter = TypeScriptAdapter::with_root_dir(&root);
+    let src = "export function f(a: string): void;\nexport function f(a: string): void;\nexport function f(a: unknown): void {}\n";
+    write(&root, "src/f.ts", src);
+    let parsed = parse(&adapter, &root, "src/f.ts", src);
+    let symbols = adapter.extract_symbols(&parsed).expect("symbols");
+    let fns: Vec<_> = symbols
+        .iter()
+        .filter(|s| s.qualified_name.contains("f"))
+        .collect();
+    assert_eq!(fns.len(), 3, "two overloads + implementation: {symbols:?}");
+    let mut ids: Vec<(u32, String)> = fns
+        .iter()
+        .map(|s| {
+            (
+                s.range.as_ref().map(|r| r.start_line).unwrap_or(0),
+                s.stable_id.to_string(),
+            )
+        })
+        .collect();
+    ids.sort();
+    // Measured ranking: signature sort, then range tie-break; the
+    // earliest identical-signature overload keeps the base stable id
+    // and later signatures get :overload:<rank> suffixes.
+    assert_eq!(
+        ids[0].1, "src/f.ts#fn:f",
+        "earliest overload keeps base id: {ids:?}"
+    );
+    assert!(
+        ids[1].1.contains(":overload:"),
+        "later overload suffixed: {ids:?}"
+    );
+}
+
+#[test]
+fn default_import_binding_resolves_calls() {
+    // `import helper from './util'` (no braces): the import clause's
+    // bare identifier child is the local binding.
+    let root = scratch("default-import");
+    let adapter = TypeScriptAdapter::with_root_dir(&root);
+    let util_src = "export default function helper(): number { return 1; }\n";
+    let main_src =
+        "import helper from './util';\nexport function main(): number { return helper(); }\n";
+    write(&root, "src/util.ts", util_src);
+    write(&root, "src/main.ts", main_src);
+    let edges = edges_for(
+        &adapter,
+        &root,
+        &[("src/util.ts", util_src), ("src/main.ts", main_src)],
+    );
+    let call = edges
+        .iter()
+        .find(|e| e.kind == autopsy_domain::EdgeKind::Calls)
+        .expect("default-imported call edge exists");
+    assert!(
+        call.target.to_string().contains("helper"),
+        "default import resolves to helper: {call:?}"
+    );
+}
+
+#[test]
+fn named_function_expression_const_symbol() {
+    // `const f = function g() {}`: signature does not start with
+    // "anonymous", exercising the keep-signature branch.
+    let root = scratch("named-fn-expr");
+    let adapter = TypeScriptAdapter::with_root_dir(&root);
+    let src = "export const f = function g(): number { return 1; };\n";
+    write(&root, "src/f.ts", src);
+    let parsed = parse(&adapter, &root, "src/f.ts", src);
+    let symbols = adapter.extract_symbols(&parsed).expect("symbols");
+    assert!(
+        symbols
+            .iter()
+            .any(|s| s.qualified_name.contains("f") && s.kind == "function"),
+        "const function-expression symbol: {symbols:?}"
+    );
+}
+
+#[test]
+fn contracts_disk_fallback_and_empty_content() {
+    let root = scratch("contracts-fallback");
+    let adapter = TypeScriptAdapter::with_root_dir(&root);
+    let src = "export function helper(x: number): number { return x; }\n";
+    write(&root, "src/util.ts", src);
+    let mut parsed = parse(&adapter, &root, "src/util.ts", src);
+    parsed.source_content = None;
+    parsed.file.path = root
+        .join("src/util.ts")
+        .to_string_lossy()
+        .replace('\\', "/");
+    let contracts = adapter
+        .extract_contracts(&parsed)
+        .expect("contracts read from disk");
+    assert!(
+        contracts
+            .iter()
+            .any(|c| c.owner.to_string().contains("helper")),
+        "disk fallback contract for helper: {contracts:?}"
+    );
+
+    parsed.source_content = Some(String::new());
+    let contracts = adapter.extract_contracts(&parsed).expect("empty contracts");
+    assert!(contracts.is_empty(), "empty content yields no contracts");
+}
+
+#[test]
 fn barrel_with_unterminated_reexport_quote_does_not_panic() {
     // The barrel chain scan extracts specifiers line-by-line; an
     // unterminated quote yields no specifier (None arm) and resolution
