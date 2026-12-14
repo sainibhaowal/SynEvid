@@ -294,7 +294,7 @@ fn malformed_calls_do_not_panic() {
         .extract_edges(&parsed, &BTreeMap::new())
         .expect("malformed scoped call must not panic");
     assert!(
-        calls_of(&edges, "helper").len() >= 1,
+        !calls_of(&edges, "helper").is_empty(),
         "well-formed call still emitted: {edges:?}"
     );
 }
