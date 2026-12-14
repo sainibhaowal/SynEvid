@@ -579,3 +579,202 @@ fn lineage_revision_error_arms() {
     let err = extensions::lineage(&cli2, &args).expect_err("missing parent errors");
     assert!(err.to_string().contains("HEAD~2"), "{err}");
 }
+
+#[test]
+fn temporal_and_cochange_store_open_errors() {
+    // .git/objects replaced by a regular file: GitObjectStore::open
+    // fails in both temporal (432) and cochange (1468).
+    let repo = init_repo("ext-store-open");
+    write(&repo, "a.txt", "v1\n");
+    commit_all(&repo, "c1", 1_700_000_000);
+    let objects = repo.join(".git/objects");
+    fs::remove_dir_all(&objects).unwrap();
+    fs::write(&objects, "not a directory").unwrap();
+    let cli = cli_for(&repo);
+    assert!(
+        extensions::temporal(&cli, None, 100, false).is_err(),
+        "temporal store open must error"
+    );
+    assert!(
+        extensions::cochange(&repo, 3600, 100, 100, 1, false).is_err(),
+        "cochange store open must error"
+    );
+
+    // HEAD as a directory: cochange's resolve_ref errors (not None).
+    let repo2 = init_repo("cochange-head-dir");
+    write(&repo2, "a.txt", "v1\n");
+    commit_all(&repo2, "c1", 1_700_000_000);
+    let head = repo2.join(".git/HEAD");
+    fs::remove_file(&head).unwrap();
+    fs::create_dir_all(&head).unwrap();
+    assert!(
+        extensions::cochange(&repo2, 3600, 100, 100, 1, false).is_err(),
+        "cochange HEAD-as-directory must error"
+    );
+}
+
+#[test]
+fn lineage_head_ref_error_and_missing_slash_name() {
+    // HEAD replaced by a directory: resolve_ref("HEAD") errors (not
+    // None) inside resolve_revision_base.
+    let repo = init_repo("lineage-head-dir");
+    write(&repo, "a.txt", "v1\n");
+    commit_all(&repo, "c1", 1_700_000_000);
+    let head = repo.join(".git/HEAD");
+    fs::remove_file(&head).unwrap();
+    fs::create_dir_all(&head).unwrap();
+    let cli = cli_for(&repo);
+    assert!(
+        extensions::lineage(&cli, &extensions::LineageArgs::default()).is_err(),
+        "HEAD-as-directory must error"
+    );
+
+    // Slash-bearing name with no match: prefix search skipped, Ok(None)
+    // base case surfaces as "does not resolve".
+    let repo2 = init_repo("lineage-missing-slash");
+    write(&repo2, "a.txt", "v1\n");
+    commit_all(&repo2, "c1", 1_700_000_000);
+    let cli2 = cli_for(&repo2);
+    let args = extensions::LineageArgs {
+        from: Some("missing/branch".to_string()),
+        ..Default::default()
+    };
+    let err = extensions::lineage(&cli2, &args).expect_err("missing slash name errors");
+    assert!(err.to_string().contains("does not resolve"), "{err}");
+}
+
+#[test]
+fn catalog_and_blast_radius_missing_root_errors() {
+    let repo = init_repo("catalog-missing");
+    let cli = cli_for(&repo);
+    let missing = repo.join("does-not-exist");
+    assert!(
+        extensions::catalog(&cli, Some(&missing), None, false).is_err(),
+        "catalog scan of missing root errors"
+    );
+    assert!(
+        extensions::blast_radius(&cli, "team/app", Some(&missing), None, false).is_err(),
+        "blast-radius scan of missing root errors"
+    );
+}
+
+#[test]
+fn contract_dist_asyncapi_flows_parse_error_and_strict_partial() {
+    let root = scratch("contract-flows");
+    let invalid = root.join("bad.json");
+    fs::write(&invalid, "{}").unwrap();
+    let err = extensions::contract_dist(
+        &invalid,
+        &invalid,
+        extensions::ContractProtocol::AsyncapiFlows,
+        None,
+        false,
+    )
+    .expect_err("invalid AsyncAPI document rejected");
+    assert!(err.to_string().contains("bad.json"), "{err}");
+
+    // Valid document, one operation whose message ref does not resolve:
+    // unchecked flow -> Partial coverage -> strict exits unsupported.
+    let doc = root.join("flows.json");
+    fs::write(
+        &doc,
+        r##"{
+          "asyncapi": "3.0.0",
+          "info": {"title": "t", "version": "1"},
+          "channels": {
+            "userSignedup": {
+              "address": "user/signedup",
+              "messages": {
+                "UserSignedUp": {"$ref": "#/components/messages/Missing"}
+              }
+            }
+          },
+          "operations": {
+            "onUserSignedUp": {
+              "action": "receive",
+              "channel": {"$ref": "#/channels/userSignedup"}
+            }
+          },
+          "components": {"messages": {}}
+        }"##,
+    )
+    .unwrap();
+    let outcome = extensions::contract_dist(
+        &doc,
+        &doc,
+        extensions::ContractProtocol::AsyncapiFlows,
+        None,
+        true,
+    )
+    .expect("flows verify builds");
+    assert_eq!(
+        outcome.exit_code, 4,
+        "strict Partial flows exit unsupported: {}",
+        outcome.text
+    );
+}
+
+#[test]
+fn telemetry_topology_strict_partial_and_insufficient_evidence() {
+    // One window observed of three required: the declared-but-unseen
+    // symbol lands in insufficient_evidence (printed), the unmatched
+    // span makes coverage Partial, and strict exits unsupported.
+    let root = scratch("telemetry-topology");
+    let input = root.join("export.json");
+    fs::write(
+        &input,
+        r#"{
+          "resourceSpans": [{
+            "resource": {},
+            "scopeSpans": [{
+              "scope": {},
+              "spans": [{
+                "traceId": "0123456789abcdef0123456789abcdef",
+                "spanId": "0123456789abcdef",
+                "name": "ghost",
+                "kind": 1,
+                "startTimeUnixNano": "1700000000000000000",
+                "endTimeUnixNano": "1700000001000000000",
+                "attributes": [
+                  {"key":"code.function","value":{"stringValue":"ghost"}},
+                  {"key":"code.filepath","value":{"stringValue":"src/ghost.ts"}}
+                ]
+              }]
+            }]
+          }]
+        }"#,
+    )
+    .unwrap();
+    let surface = root.join("surface.json");
+    fs::write(
+        &surface,
+        r#"{
+          "routes": [{"method": "GET", "template": "/api/helper", "operation_id": null}],
+          "symbols": [{
+            "id": "src/util.ts#fn:helper",
+            "name": "helper",
+            "path": "src/util.ts",
+            "kind": "function"
+          }]
+        }"#,
+    )
+    .unwrap();
+    let args = extensions::TelemetryArgs {
+        salt_hex: Some("ab".repeat(32)),
+        surface: Some(surface),
+        windows: 3,
+        strict: true,
+        ..Default::default()
+    };
+    let outcome = extensions::telemetry(&input, &args).expect("topology builds");
+    assert_eq!(
+        outcome.exit_code, 4,
+        "strict Partial topology exits unsupported: {}",
+        outcome.text
+    );
+    assert!(
+        outcome.text.contains("insufficient evidence"),
+        "unseen symbol reported as insufficient evidence: {}",
+        outcome.text
+    );
+}
