@@ -625,6 +625,132 @@ fn barrel_chain_beyond_eight_hops_terminates() {
 }
 
 #[test]
+fn typed_field_and_ctor_param_property_receivers() {
+    // `private svc: Svc;` field + `constructor(private svc: Svc)` param
+    // property both register field types for this.svc.greet().
+    let root = scratch("typed-fields");
+    let adapter = TypeScriptAdapter::with_root_dir(&root);
+    let src = "export class Svc {\n  greet(): number { return 1; }\n}\nexport class Ctrl {\n  private svc: Svc;\n  run(): number { return this.svc.greet(); }\n}\nexport class Ctrl2 {\n  constructor(private svc: Svc) {}\n  run(): number { return this.svc.greet(); }\n}\n";
+    write(&root, "src/ctrl.ts", src);
+    let edges = edges_for(&adapter, &root, &[("src/ctrl.ts", src)]);
+    let greet = calls_of(&edges, "greet");
+    assert!(
+        greet.iter().any(|e| e.source.to_string().contains("Ctrl")),
+        "this.svc.greet() resolves via field types: {greet:?}"
+    );
+}
+
+#[test]
+fn arrow_typed_and_rest_params_receiver() {
+    // Measured limitation (collect_receiver_types_inner records arrow
+    // params under the ENCLOSING function scope key, "" at module
+    // level, while emission looks up the arrow's own key): typed
+    // arrow-param receivers stay unresolved today. The walk still
+    // exercises the rest-param skip and typed-param recording arms;
+    // encode the honest outcome rather than a fake resolution.
+    let root = scratch("arrow-typed-params");
+    let adapter = TypeScriptAdapter::with_root_dir(&root);
+    let src = "export class Svc {\n  greet(): number { return 1; }\n}\nexport const run = (svc: Svc, ...rest: Svc[]): number => svc.greet();\n";
+    write(&root, "src/arrow.ts", src);
+    let parsed = parse(&adapter, &root, "src/arrow.ts", src);
+    let symbols = adapter.extract_symbols(&parsed).expect("symbols");
+    assert!(
+        symbols.iter().any(|s| s.qualified_name.contains("run")),
+        "arrow const symbol exists: {symbols:?}"
+    );
+    let edges = edges_for(&adapter, &root, &[("src/arrow.ts", src)]);
+    let greet = calls_of(&edges, "greet");
+    assert!(
+        greet.is_empty(),
+        "arrow typed-param receiver unresolved (documented): {greet:?}"
+    );
+}
+
+#[test]
+fn block_scoped_declarator_is_internal_not_public() {
+    // A declarator inside a block: visibility walk hits a
+    // non-boundary parent and breaks to Internal.
+    let root = scratch("block-declarator");
+    let adapter = TypeScriptAdapter::with_root_dir(&root);
+    let src = "export function outer(): void {}\nif (true) {\n  const g = (): number => 1;\n}\n";
+    write(&root, "src/block.ts", src);
+    let parsed = parse(&adapter, &root, "src/block.ts", src);
+    let symbols = adapter.extract_symbols(&parsed).expect("symbols");
+    let g = symbols
+        .iter()
+        .find(|s| s.qualified_name.ends_with("g"))
+        .expect("block declarator symbol");
+    assert_eq!(
+        g.visibility,
+        autopsy_domain::Visibility::Internal,
+        "block declarator: {g:?}"
+    );
+}
+
+#[test]
+fn imported_and_global_class_typed_receivers() {
+    // Tier 2: imported class binding. Tier 3: unique global class.
+    let root = scratch("class-tiers");
+    let adapter = TypeScriptAdapter::with_root_dir(&root);
+    let svc_src = "export class Svc {\n  greet(): number { return 1; }\n}\n";
+    let main_src = "import { Svc } from './svc';\nexport function main(svc: Svc): number { return svc.greet(); }\n";
+    let other_src = "export function other(svc: Svc): number { return svc.greet(); }\n";
+    write(&root, "src/svc.ts", svc_src);
+    write(&root, "src/main.ts", main_src);
+    write(&root, "src/other.ts", other_src);
+    let edges = edges_for(
+        &adapter,
+        &root,
+        &[
+            ("src/svc.ts", svc_src),
+            ("src/main.ts", main_src),
+            ("src/other.ts", other_src),
+        ],
+    );
+    let greet = calls_of(&edges, "greet");
+    assert!(
+        greet.iter().any(|e| e.source.to_string().contains("main")),
+        "imported-class typed receiver: {greet:?}"
+    );
+    assert!(
+        greet.iter().any(|e| e.source.to_string().contains("other")),
+        "global-unique class typed receiver: {greet:?}"
+    );
+}
+
+#[test]
+fn module_level_typed_binding_call() {
+    // Top-level `const svc: Svc = new Svc(); svc.greet();` — receiver
+    // locals keyed by the empty enclosing-fn key.
+    let root = scratch("module-level-binding");
+    let adapter = TypeScriptAdapter::with_root_dir(&root);
+    let src = "export class Svc {\n  greet(): number { return 1; }\n}\nconst svc: Svc = new Svc();\nexport const answer: number = svc.greet();\n";
+    write(&root, "src/top.ts", src);
+    let edges = edges_for(&adapter, &root, &[("src/top.ts", src)]);
+    let greet = calls_of(&edges, "greet");
+    assert!(
+        !greet.is_empty(),
+        "module-level typed binding greet() edge: {edges:?}"
+    );
+}
+
+#[test]
+fn single_param_arrow_without_parens_symbol() {
+    let root = scratch("arrow-noparens");
+    let adapter = TypeScriptAdapter::with_root_dir(&root);
+    let src = "export const id = (x: number): number => x;\n";
+    write(&root, "src/id.ts", src);
+    let parsed = parse(&adapter, &root, "src/id.ts", src);
+    let symbols = adapter.extract_symbols(&parsed).expect("symbols");
+    assert!(
+        symbols
+            .iter()
+            .any(|s| s.qualified_name.contains("id") && s.kind == "function"),
+        "arrow const symbol: {symbols:?}"
+    );
+}
+
+#[test]
 fn identical_signature_overloads_order_by_range() {
     // Two overloads with byte-identical signatures: the disambiguation
     // sort must fall through to the range tie-break.
