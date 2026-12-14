@@ -402,6 +402,77 @@ fn tsconfig_path_targets_normalise_dots() {
 }
 
 #[test]
+fn resolver_branch_coverage() {
+    let root = scratch("resolver-branches");
+    write(
+        &root,
+        "util.ts",
+        "export function helper(): number { return 1; }\n",
+    );
+    write(
+        &root,
+        "src/lib/exact.ts",
+        "export function exact(): number { return 1; }\n",
+    );
+    write(
+        &root,
+        "src/lib/util.tsx",
+        "export function helper(): number { return 1; }\n",
+    );
+
+    // Importing file at the repo root: the joined "./util" keeps a
+    // leading CurDir component that normalisation must drop.
+    let plain = TypeScriptCompilerBridge::new(&root);
+    assert_eq!(
+        plain.resolve_module_specifier("main.ts", "./util"),
+        "util.ts"
+    );
+
+    // Absolute importing path: Prefix/RootDir components hit the
+    // catch-all arm of the component normaliser.
+    let abs = plain.resolve_module_specifier("C:/proj/src/main.ts", "./util");
+    assert!(
+        abs.ends_with("util.ts"),
+        "absolute importing path resolves: {abs}"
+    );
+
+    // Wildcard pattern whose target has NO trailing '*': the target is
+    // used verbatim for every match.
+    let b2 = TypeScriptCompilerBridge::new(&root).with_tsconfig_str(
+        r##"{ "compilerOptions": { "baseUrl": "src", "paths": { "@lib/*": ["lib/exact"] } } }"##,
+    );
+    assert_eq!(
+        b2.resolve_module_specifier("src/main.ts", "@lib/anything"),
+        "src/lib/exact.ts"
+    );
+
+    // No baseUrl configured: target used as-is from the root.
+    let b3 = TypeScriptCompilerBridge::new(&root)
+        .with_tsconfig_str(r##"{ "compilerOptions": { "paths": { "@lib/*": ["src/lib/*"] } } }"##);
+    assert_eq!(
+        b3.resolve_module_specifier("src/main.ts", "@lib/exact"),
+        "src/lib/exact.ts"
+    );
+
+    // Exact (non-wildcard) pattern match.
+    let b4 = TypeScriptCompilerBridge::new(&root).with_tsconfig_str(
+        r##"{ "compilerOptions": { "baseUrl": "src", "paths": { "@lib": ["lib/exact"] } } }"##,
+    );
+    assert_eq!(
+        b4.resolve_module_specifier("src/main.ts", "@lib"),
+        "src/lib/exact.ts"
+    );
+
+    // baseUrl-only resolution probing past .ts to .tsx.
+    let b5 = TypeScriptCompilerBridge::new(&root)
+        .with_tsconfig_str(r##"{ "compilerOptions": { "baseUrl": "src" } }"##);
+    assert_eq!(
+        b5.resolve_module_specifier("src/main.ts", "lib/util"),
+        "src/lib/util.tsx"
+    );
+}
+
+#[test]
 fn tsconfig_malformed_json_falls_back_to_relative_resolution() {
     let root = scratch("tsconfig-malformed");
     write(
