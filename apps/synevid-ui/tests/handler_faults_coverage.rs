@@ -662,3 +662,30 @@ fn watcher_git_head_storage_failure_broadcasts_refresh_error() {
         "git_head_refresh storage failure broadcast"
     );
 }
+
+#[test]
+fn file_content_missing_file_and_deleted_root_arms() {
+    let (server, repo, repo_id, _snap) = connected("filecontent-arms");
+
+    // Safe relative path that does not exist: candidate canonicalize
+    // fails -> ERR-FS-404 (distinct from the outside-root ERR-FS-403).
+    let missing = j(&server.handle_file_content("?path=src/does-not-exist.ts"));
+    assert_eq!(missing["error_code"], "ERR-FS-404", "{missing}");
+
+    // Root no longer resolves (record repointed at a vanished dir —
+    // deleting the real dir is impossible while its DB is open on
+    // Windows): root canonicalize fails -> ERR-REPO-404.
+    let vanished = repo.join("vanished-project-root");
+    {
+        let mut repos = server.connected_repos.lock().unwrap();
+        repos.get_mut(&repo_id).unwrap().root_path = vanished.to_string_lossy().replace('\\', "/");
+    }
+    let gone = j(&server.handle_file_content("?path=src/util.ts"));
+    assert_eq!(gone["error_code"], "ERR-REPO-404", "{gone}");
+    assert!(
+        gone["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("repository root is unavailable")),
+        "{gone}"
+    );
+}
