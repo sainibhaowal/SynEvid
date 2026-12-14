@@ -473,6 +473,49 @@ fn resolver_branch_coverage() {
 }
 
 #[test]
+fn extract_without_source_content_reads_from_disk_and_empty_is_empty() {
+    // ParsedFile without source_content: extraction re-reads the file
+    // from disk. With empty content both extractors return empty.
+    let root = scratch("extract-fallback");
+    let adapter = TypeScriptAdapter::with_root_dir(&root);
+    let src = "export function helper(): number { return helper2(); }\nfunction helper2(): number { return 1; }\n";
+    write(&root, "src/util.ts", src);
+    let mut parsed = parse(&adapter, &root, "src/util.ts", src);
+    parsed.source_content = None;
+    parsed.file.path = root
+        .join("src/util.ts")
+        .to_string_lossy()
+        .replace('\\', "/");
+    let symbols = adapter
+        .extract_symbols(&parsed)
+        .expect("symbols read from disk");
+    assert!(
+        symbols.iter().any(|s| s.qualified_name.contains("helper")),
+        "disk fallback symbol: {symbols:?}"
+    );
+    let edges = adapter
+        .extract_edges(&parsed, &BTreeMap::new())
+        .expect("edges read from disk");
+    assert!(!edges.is_empty(), "disk fallback produced edges");
+
+    parsed.source_content = Some(String::new());
+    assert!(
+        adapter
+            .extract_symbols(&parsed)
+            .expect("empty symbols")
+            .is_empty(),
+        "empty content yields no symbols"
+    );
+    assert!(
+        adapter
+            .extract_edges(&parsed, &BTreeMap::new())
+            .expect("empty edges")
+            .is_empty(),
+        "empty content yields no edges"
+    );
+}
+
+#[test]
 fn barrel_with_unterminated_reexport_quote_does_not_panic() {
     // The barrel chain scan extracts specifiers line-by-line; an
     // unterminated quote yields no specifier (None arm) and resolution
