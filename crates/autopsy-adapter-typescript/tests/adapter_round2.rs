@@ -473,6 +473,60 @@ fn resolver_branch_coverage() {
 }
 
 #[test]
+fn barrel_with_unterminated_reexport_quote_does_not_panic() {
+    // The barrel chain scan extracts specifiers line-by-line; an
+    // unterminated quote yields no specifier (None arm) and resolution
+    // degrades instead of panicking or hanging.
+    let root = scratch("barrel-unterminated");
+    let adapter = TypeScriptAdapter::with_root_dir(&root);
+    let util_src = "export function helper(): number { return 1; }\n";
+    let barrel_src = "export { helper } from './util;\n";
+    let main_src =
+        "import { helper } from './barrel';\nexport function main(): number { return helper(); }\n";
+    write(&root, "src/util.ts", util_src);
+    write(&root, "src/barrel.ts", barrel_src);
+    write(&root, "src/main.ts", main_src);
+    let edges = edges_for(
+        &adapter,
+        &root,
+        &[
+            ("src/util.ts", util_src),
+            ("src/barrel.ts", barrel_src),
+            ("src/main.ts", main_src),
+        ],
+    );
+    let call = edges
+        .iter()
+        .find(|e| e.kind == autopsy_domain::EdgeKind::Calls)
+        .expect("call edge produced despite unterminated barrel line");
+    assert!(
+        call.target.to_string().contains("helper"),
+        "call still names helper: {call:?}"
+    );
+}
+
+#[test]
+fn tsx_file_parses_with_jsx_grammar() {
+    let root = scratch("tsx-parse");
+    let adapter = TypeScriptAdapter::with_root_dir(&root);
+    let src = "export function Badge(): string {\n  return '<span>hi</span>';\n}\n";
+    write(&root, "src/Badge.tsx", src);
+    let parsed = parse(&adapter, &root, "src/Badge.tsx", src);
+    let symbols = adapter.extract_symbols(&parsed).expect("tsx symbols");
+    assert!(
+        symbols.iter().any(|s| s.qualified_name.contains("Badge")),
+        "tsx symbol extracted: {symbols:?}"
+    );
+}
+
+#[test]
+fn default_adapter_has_typescript_identity() {
+    let adapter = TypeScriptAdapter::default();
+    assert_eq!(adapter.language_id(), "typescript");
+    assert!(!adapter.version().is_empty());
+}
+
+#[test]
 fn tsconfig_malformed_json_falls_back_to_relative_resolution() {
     let root = scratch("tsconfig-malformed");
     write(
