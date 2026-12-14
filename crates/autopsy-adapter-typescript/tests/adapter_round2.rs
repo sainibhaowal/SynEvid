@@ -751,6 +751,123 @@ fn single_param_arrow_without_parens_symbol() {
 }
 
 #[test]
+fn arrow_const_declared_return_type_flows_to_receiver() {
+    // `export const makeSvc = (): Svc => ...` registers a declared
+    // return for the const-arrow, so `const svc = makeSvc()` types svc.
+    let root = scratch("arrow-returns");
+    let adapter = TypeScriptAdapter::with_root_dir(&root);
+    let util_src = "export class Svc {\n  greet(): number { return 1; }\n}\nexport const makeSvc = (): Svc => new Svc();\n";
+    let main_src = "import { makeSvc } from './util';\nexport function main(): number { const svc = makeSvc(); return svc.greet(); }\n";
+    write(&root, "src/util.ts", util_src);
+    write(&root, "src/main.ts", main_src);
+    let edges = edges_for(
+        &adapter,
+        &root,
+        &[("src/util.ts", util_src), ("src/main.ts", main_src)],
+    );
+    let greet = calls_of(&edges, "greet");
+    assert!(
+        !greet.is_empty(),
+        "arrow-const return type resolves receiver: {greet:?}"
+    );
+}
+
+#[test]
+fn phantom_declaring_file_return_resolution_is_none() {
+    // makeService indexed under src/phantom.ts, but that file does not
+    // exist on disk: read_file_content returns None and the receiver
+    // stays unresolved (no panic, no fabricated type).
+    let root = scratch("phantom-return");
+    let adapter = TypeScriptAdapter::with_root_dir(&root);
+    let phantom_src = "export class Svc {\n  greet(): number { return 1; }\n}\nexport function makeService(): Svc { return new Svc(); }\n";
+    let main_src = "import { makeService } from './phantom';\nexport function main(): string { const svc = makeService(); return svc.greet(); }\n";
+    write(&root, "src/main.ts", main_src);
+    // NOTE: src/phantom.ts intentionally NOT written.
+    let edges = edges_for(
+        &adapter,
+        &root,
+        &[("src/phantom.ts", phantom_src), ("src/main.ts", main_src)],
+    );
+    let greet = calls_of(&edges, "greet");
+    assert!(
+        greet.is_empty(),
+        "phantom declaring file leaves receiver unresolved: {greet:?}"
+    );
+}
+
+#[test]
+fn external_and_ambiguous_imported_returns_are_none() {
+    // External module: return-type resolution exits at the external
+    // guard; the debounce call itself is still a name-level edge.
+    // Ambiguous global: two makeSvc symbols, prefix miss -> None.
+    let root = scratch("external-ambiguous");
+    let adapter = TypeScriptAdapter::with_root_dir(&root);
+    let a_src = "export class Ka {\n  greet(): number { return 1; }\n}\nexport function makeSvc(): Ka { return new Ka(); }\n";
+    let b_src = "export class Kb {\n  greet(): number { return 2; }\n}\nexport function makeSvc(): Kb { return new Kb(); }\n";
+    let main_src = "import { debounce } from 'lodash-es';\nimport { makeSvc } from './nowhere/x';\nexport function main(): number {\n  const d = debounce((): number => 1);\n  const svc = makeSvc();\n  return svc.greet();\n}\n";
+    write(&root, "src/a.ts", a_src);
+    write(&root, "src/b.ts", b_src);
+    write(&root, "src/main.ts", main_src);
+    let edges = edges_for(
+        &adapter,
+        &root,
+        &[
+            ("src/a.ts", a_src),
+            ("src/b.ts", b_src),
+            ("src/main.ts", main_src),
+        ],
+    );
+    let debounce = calls_of(&edges, "debounce");
+    assert!(
+        !debounce.is_empty(),
+        "external call still emitted name-level: {edges:?}"
+    );
+    let greet = calls_of(&edges, "greet");
+    assert!(
+        greet.is_empty(),
+        "ambiguous global return type stays unresolved: {greet:?}"
+    );
+}
+
+#[test]
+fn index_barrel_ambiguity_falls_back_to_directory_prefix() {
+    // lib/index.ts re-exports helper from two shared modules (chain
+    // candidates = 2, ambiguous) — the directory-prefix fallback finds
+    // the single helper declared under src/lib/ itself.
+    let root = scratch("index-dir-fallback");
+    let adapter = TypeScriptAdapter::with_root_dir(&root);
+    let a_src = "export function helper(): number { return 1; }\n";
+    let b_src = "export function helper(): number { return 2; }\n";
+    let local_src = "export function helper(): number { return 3; }\n";
+    let index_src =
+        "export { helper } from '../shared/a';\nexport { helper } from '../shared/b';\n";
+    let main_src =
+        "import { helper } from './lib';\nexport function main(): number { return helper(); }\n";
+    write(&root, "src/shared/a.ts", a_src);
+    write(&root, "src/shared/b.ts", b_src);
+    write(&root, "src/lib/local.ts", local_src);
+    write(&root, "src/lib/index.ts", index_src);
+    write(&root, "src/main.ts", main_src);
+    let edges = edges_for(
+        &adapter,
+        &root,
+        &[
+            ("src/shared/a.ts", a_src),
+            ("src/shared/b.ts", b_src),
+            ("src/lib/local.ts", local_src),
+            ("src/lib/index.ts", index_src),
+            ("src/main.ts", main_src),
+        ],
+    );
+    let call = calls_of(&edges, "helper");
+    assert!(
+        call.iter()
+            .any(|e| e.target.to_string().contains("src/lib/local")),
+        "dir-prefix fallback resolves to src/lib local helper: {call:?}"
+    );
+}
+
+#[test]
 fn identical_signature_overloads_order_by_range() {
     // Two overloads with byte-identical signatures: the disambiguation
     // sort must fall through to the range tie-break.
