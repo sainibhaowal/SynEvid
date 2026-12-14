@@ -253,3 +253,166 @@ fn tsconfig_with_comments_still_resolves() {
         "baseUrl resolution unaffected by url-like strings"
     );
 }
+
+#[test]
+fn tsconfig_extends_without_extension_loads_parent() {
+    // `extends: "./base"` (no .json suffix) must still load base.json.
+    let root = scratch("tsconfig-extends-noext");
+    write(
+        &root,
+        "src/lib/util.ts",
+        "export function helper(): number { return 1; }\n",
+    );
+    write(
+        &root,
+        "tsconfig.json",
+        r##"{ "extends": "./base", "compilerOptions": {} }"##,
+    );
+    write(
+        &root,
+        "base.json",
+        r##"{ "compilerOptions": { "baseUrl": "src", "paths": { "@lib/*": ["lib/*"] } } }"##,
+    );
+    let bridge = TypeScriptCompilerBridge::new(&root);
+    assert_eq!(
+        bridge.resolve_module_specifier("src/main.ts", "@lib/util"),
+        "src/lib/util.ts",
+        "extensionless extends loads the parent config"
+    );
+}
+
+#[test]
+fn tsconfig_extends_cycle_terminates_and_child_wins() {
+    let root = scratch("tsconfig-cycle");
+    write(
+        &root,
+        "src/lib/util.ts",
+        "export function helper(): number { return 1; }\n",
+    );
+    write(
+        &root,
+        "tsconfig.json",
+        r##"{ "extends": "./loop.json", "compilerOptions": { "baseUrl": "src", "paths": { "@lib/*": ["lib/*"] } } }"##,
+    );
+    write(
+        &root,
+        "loop.json",
+        r##"{ "extends": "./tsconfig.json", "compilerOptions": {} }"##,
+    );
+    let bridge = TypeScriptCompilerBridge::new(&root);
+    assert_eq!(
+        bridge.resolve_module_specifier("src/main.ts", "@lib/util"),
+        "src/lib/util.ts",
+        "cyclic extends terminates via visited-set; child mapping wins"
+    );
+}
+
+#[test]
+fn tsconfig_deep_extends_chain_is_capped() {
+    // Chain deeper than the loader cap (depth > 4): mappings living
+    // only in the deepest ancestor must NOT take effect.
+    let root = scratch("tsconfig-deep");
+    write(
+        &root,
+        "src/lib/util.ts",
+        "export function helper(): number { return 1; }\n",
+    );
+    write(
+        &root,
+        "tsconfig.json",
+        r##"{ "extends": "./c1.json", "compilerOptions": {} }"##,
+    );
+    for i in 1..6 {
+        write(
+            &root,
+            &format!("c{i}.json"),
+            &format!(
+                r##"{{ "extends": "./c{}.json", "compilerOptions": {{}} }}"##,
+                i + 1
+            ),
+        );
+    }
+    write(
+        &root,
+        "c6.json",
+        r##"{ "compilerOptions": { "baseUrl": "src", "paths": { "@lib/*": ["lib/*"] } } }"##,
+    );
+    let bridge = TypeScriptCompilerBridge::new(&root);
+    assert_ne!(
+        bridge.resolve_module_specifier("src/main.ts", "@lib/util"),
+        "src/lib/util.ts",
+        "deep ancestor beyond depth cap is not consulted"
+    );
+}
+
+#[test]
+fn tsconfig_paths_string_form_and_nonstring_targets() {
+    let root = scratch("tsconfig-paths-forms");
+    write(
+        &root,
+        "src/lib/util.ts",
+        "export function helper(): number { return 1; }\n",
+    );
+    // Bare-string target form (lenient parser): still a mapping.
+    let bridge = TypeScriptCompilerBridge::new(&root).with_tsconfig_str(
+        r##"{ "compilerOptions": { "baseUrl": "src", "paths": { "@lib/*": "lib/*" } } }"##,
+    );
+    assert_eq!(
+        bridge.resolve_module_specifier("src/main.ts", "@lib/util"),
+        "src/lib/util.ts",
+        "string-form paths target resolves"
+    );
+    // Array of non-strings: no usable targets, mapping skipped.
+    let bridge2 = TypeScriptCompilerBridge::new(&root).with_tsconfig_str(
+        r##"{ "compilerOptions": { "baseUrl": "src", "paths": { "@lib/*": [42, null] } } }"##,
+    );
+    assert_ne!(
+        bridge2.resolve_module_specifier("src/main.ts", "@lib/util"),
+        "src/lib/util.ts",
+        "non-string targets yield no mapping"
+    );
+}
+
+#[test]
+fn tsconfig_path_targets_normalise_dots() {
+    // "./" and "../" segments inside baseUrl-joined targets are
+    // normalised away (CurDir skip + ParentDir pop).
+    let root = scratch("tsconfig-dots");
+    write(
+        &root,
+        "src/lib/util.ts",
+        "export function helper(): number { return 1; }\n",
+    );
+    let bridge = TypeScriptCompilerBridge::new(&root).with_tsconfig_str(
+        r##"{ "compilerOptions": { "baseUrl": "src/nested", "paths": { "@lib/*": ["../lib/*"] } } }"##,
+    );
+    assert_eq!(
+        bridge.resolve_module_specifier("src/main.ts", "@lib/util"),
+        "src/lib/util.ts",
+        "parent-dir segment in target pops correctly"
+    );
+    let bridge2 = TypeScriptCompilerBridge::new(&root).with_tsconfig_str(
+        r##"{ "compilerOptions": { "baseUrl": "src", "paths": { "@lib/*": ["./lib/*"] } } }"##,
+    );
+    assert_eq!(
+        bridge2.resolve_module_specifier("src/main.ts", "@lib/util"),
+        "src/lib/util.ts",
+        "cur-dir segment in target is dropped"
+    );
+}
+
+#[test]
+fn tsconfig_malformed_json_falls_back_to_relative_resolution() {
+    let root = scratch("tsconfig-malformed");
+    write(
+        &root,
+        "src/util.ts",
+        "export function helper(): number { return 1; }\n",
+    );
+    let bridge = TypeScriptCompilerBridge::new(&root).with_tsconfig_str("{ not json");
+    assert_eq!(
+        bridge.resolve_module_specifier("src/main.ts", "./util"),
+        "src/util.ts",
+        "malformed tsconfig leaves relative resolution intact"
+    );
+}
