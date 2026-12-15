@@ -36,7 +36,7 @@
     "package": "vsce package"
   },
   "devDependencies": {
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/vscode": "^1.85.0",
     "typescript": "^7.0.2",
     "vscode-test": "^1.6.0"
