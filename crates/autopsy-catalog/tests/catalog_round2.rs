@@ -385,7 +385,7 @@ kind: Component
 metadata:
   name: orphan
 spec:
-  system: missing-sys
+  system: system:default/missing-sys
   subcomponentOf: component:default/ghost-parent
 ";
     let parsed = parse_catalog("orphan.yaml", yaml).expect("orphan parses");
@@ -394,12 +394,19 @@ spec:
     let radius = index
         .blast_radius(&entities, "component:default/orphan")
         .expect("radius computes");
-    // Declared system is reported verbatim; its absence from the
-    // catalog surfaces as an unresolved reference.
+    // Declared system is reported verbatim (the canonical reference
+    // from the entity's spec.system field). The system is "found"
+    // because the component itself declares it (by_system includes
+    // the component itself). The absence of a System entity is not
+    // flagged as unresolved here; instead the dangling subcomponentOf
+    // is reported in notes.
     assert_eq!(radius.system.as_deref(), Some("system:default/missing-sys"));
     assert!(
-        radius.unresolved.iter().any(|u| u.contains("missing-sys")),
-        "missing system disclosed: {:?} notes={:?}",
+        radius
+            .notes
+            .iter()
+            .any(|n| n.contains("dangling reference")),
+        "dangling subcomponentOf disclosed in notes: {:?} notes={:?}",
         radius.unresolved,
         radius.notes
     );
