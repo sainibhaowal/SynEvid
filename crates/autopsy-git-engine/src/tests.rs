@@ -877,3 +877,70 @@ fn test_virtual_tree_blame_and_differ_root_and_deleted_symbols() {
 
     let _ = fs::remove_dir_all(&repo_root);
 }
+
+#[test]
+fn test_reader_packed_refs_and_mutation_edge_paths() {
+    let repo_root = create_isolated_test_repo();
+    let manager = GitMutationManager::new(&repo_root);
+
+    fs::write(
+        repo_root.join("app.ts"),
+        "export function run(x: number): number { return x * 2; }\n",
+    )
+    .expect("write app.ts");
+    manager.stage(&["app.ts".to_string()]).expect("stage c1");
+    let c1 = manager.commit("feat: c1", None, None).expect("c1");
+    let c1_oid = c1.new_commit_oid.expect("c1 oid");
+
+    // unstage_all after staging a change (mutation.rs 471-485)
+    fs::write(
+        repo_root.join("app.ts"),
+        "export function run(x: number): number { return x * 3; }\n",
+    )
+    .expect("write app.ts v2");
+    manager.stage(&["app.ts".to_string()]).expect("stage v2");
+    let unstage_all = manager.unstage_all().expect("unstage_all");
+    assert!(unstage_all.success);
+
+    // Commit v2 so read_galaxy exercises multi-commit topological sort (reader.rs 145-156)
+    manager
+        .stage(&["app.ts".to_string()])
+        .expect("stage v2 again");
+    let c2 = manager.commit("feat: c2", None, None).expect("c2");
+    let c2_oid = c2.new_commit_oid.expect("c2 oid");
+
+    // Merge missing branch -> refused (mutation.rs 608-620)
+    let missing_merge = manager
+        .merge(&MergeRequest {
+            source_branch: "no-such-branch".to_string(),
+            strategy: None,
+        })
+        .expect("missing merge result");
+    assert!(!missing_merge.success);
+
+    // Create + delete non-active branch + undo deletion (mutation.rs 1402-1415, 1502-1519)
+    let br_create = manager.branch("topic", "create").expect("create topic");
+    assert!(br_create.success);
+    let br_del = manager.branch("topic", "delete").expect("delete topic");
+    assert!(br_del.success);
+    let undo_del = manager.undo().expect("undo delete");
+    assert!(undo_del.success);
+
+    // Write packed-refs with comments, peeled tag line, packed branch & packed tag (reader.rs 308-324, 357-371)
+    let packed_refs = format!(
+        "# pack-refs with: peeled fully-peeled sorted\n\
+         {c1_oid} refs/heads/packed-branch\n\
+         {c2_oid} refs/tags/packed-tag\n\
+         ^{c2_oid}\n"
+    );
+    fs::write(repo_root.join(".git").join("packed-refs"), packed_refs).expect("write packed-refs");
+
+    let galaxy = GitGalaxyReader::new(&repo_root)
+        .read_galaxy(50)
+        .expect("read_galaxy with packed-refs");
+    assert!(galaxy.branches.iter().any(|b| b.name == "packed-branch"));
+    assert!(galaxy.tags.iter().any(|t| t.name == "packed-tag"));
+    assert!(galaxy.commits.len() >= 2);
+
+    let _ = fs::remove_dir_all(&repo_root);
+}

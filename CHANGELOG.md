@@ -1,5 +1,10 @@
 ## Unreleased
 
+### `synevid-ui` (`81.41%` `lcov`) & `autopsy-git-engine` (`75.25%` `lcov`) coverage (2026-12-18)
+
+- **`apps/synevid-ui`:** Added `sse_503_otlp_valid_ingest_watcher_refresh_errors_and_impact_errors` covering full `handle_otlp_ingest` (`snapshot_id` + `SYNEVID_TELEMETRY_SALT`), SSE `200 text/event-stream` and `503` storage-unavailable responses, watcher refresh failure arms, and `handle_impact` error/unavailable paths (`synevid-ui` `lcov` **81.41%**: `server.rs` **80.64%**, `indexer.rs` **94.32%**; `44/44` unit + `2/2` native integration tests passing, `2` ignored).
+- **`crates/autopsy-git-engine`:** Added `test_reader_packed_refs_and_mutation_edge_paths` covering `unstage_all()`, missing-branch `merge()` refusal, branch create/delete + `undo()`, and `packed-refs` + multi-commit DAG discovery (`autopsy-git-engine` `lcov` **75.25%**: `reader.rs` **65.46%**, `mutation.rs` **72.72%**; `14/14` passing, `1` ignored). Evidence: `docs/evidence/110-phase9-real-testing-coverage.md` (Round 6).
+
 ### `synevid-ui` `lcov` coverage boost (`64.13%` → `79.22%`, 2026-12-18)
 
 - **`apps/synevid-ui`:** Added 7 unit/HTTP/WebSocket tests across `indexer.rs` (94.16% `lcov`, `580/616`) and `server.rs` (78.29% `lcov`, `6,881/8,789`, +1,164 lines covered): `git_head`/snapshot persistence error arms, WebSocket frame codec & live upgrade (`400`/`101`/close), full HTTP `dispatch()` route matrix, session-backed `handle_simulate_edit`, forensics git trajectory, `SYNEVID_TELEMETRY_SALT` OTLP ingestion, analytics `?state=`/`?severity=` filters, and `handle_git_bisect`. Total `synevid-ui` `lcov` rose `64.13%` → **79.22%** (`43/43` unit + `2/2` native integration tests passing, `2` timing gates ignored). Evidence: `docs/evidence/110-phase9-real-testing-coverage.md` (Round 5).

@@ -138,6 +138,24 @@ CI run for this change: recorded after push (see git history for this file).
 - `cargo test -p synevid-ui`: **43/43 unit tests passed (2 ignored), 1/1 `phase1_native_process`, 1/1 `phase4_runtime_native`**
 - `cargo llvm-cov -p synevid-ui --all-targets --lcov`: **79.22% (`7,461/9,418`)** total (`indexer.rs` **94.16%**, `server.rs` **78.29%**)
 
+## Round 6 — `synevid-ui` `81.41%` (`server.rs` `80.64%`) & `autopsy-git-engine` `75.25%` (`reader.rs` `65.46%`, `mutation.rs` `72.72%`, 2026-12-18)
+
+### Tests added
+- `apps/synevid-ui/src/server.rs` (`sse_503_otlp_valid_ingest_watcher_refresh_errors_and_impact_errors`):
+  - Full `handle_otlp_ingest` with matching `snapshot_id`, 64-hex `SYNEVID_TELEMETRY_SALT`, and valid OTLP `resourceSpans` payload + missing/mismatched `snapshot_id` (`400`/`409`) arms.
+  - `/api/v1/live` SSE `200 text/event-stream` delivery on healthy server and SSE `503` on storage-unavailable server.
+  - Watcher refresh failure arms (`refresh_active_git_head`, `refresh_active_repository`) and `handle_impact` unavailable/error arms.
+  - `synevid-ui` `lcov` rose `79.22%` → **81.41%** (`7,801/9,582`: `indexer.rs` **94.32%**, `server.rs` **80.64%**), with **44/44** unit tests (`2` ignored) and **2/2** native integration tests passing.
+- `crates/autopsy-git-engine/src/tests.rs` (`test_reader_packed_refs_and_mutation_edge_paths`):
+  - `GitMutationManager::unstage_all()`, missing-branch `merge()` refusal, non-active `branch(..., "create")` / `"delete"` + `undo()`, and `GitGalaxyReader::read_galaxy` with `packed-refs` (`#` comments, `refs/heads/*`, `refs/tags/*`, `^` peeled-tag lines) and multi-commit topological sort.
+  - `autopsy-git-engine` `lcov` rose `72.38%` → **75.25%** (`2,226/2,958`: `reader.rs` `56.08%` → **65.46%**, `mutation.rs` `69.78%` → **72.72%**), with **14/14** unit tests (`1` timing gate ignored) passing.
+
+### Verification
+- `cargo fmt --all -- --check`: exit 0
+- `cargo clippy -p synevid-ui -p autopsy-git-engine --all-targets -- -D warnings`: exit 0
+- `cargo test -p synevid-ui -p autopsy-git-engine`: all passing (`44+2` in `synevid-ui`, `14` in `autopsy-git-engine`; timing gates `#[ignore]`d)
+
+
 
 
 

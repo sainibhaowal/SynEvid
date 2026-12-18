@@ -11333,4 +11333,217 @@ mod tests {
         drop(server);
         let _ = fs::remove_dir_all(temp);
     }
+
+    #[test]
+    fn sse_503_otlp_valid_ingest_watcher_refresh_errors_and_impact_errors() {
+        use std::io::{Read as _, Write as _};
+        use std::net::TcpStream;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let temp = std::env::temp_dir().join(format!(
+            "synevid_sse503_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let repo_dir = temp.join("repo");
+        let data_dir = temp.join("data");
+        fs::create_dir_all(repo_dir.join(".git").join("refs").join("heads")).unwrap();
+        fs::create_dir_all(&data_dir).unwrap();
+        fs::write(repo_dir.join(".git").join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        fs::write(
+            repo_dir.join("index.ts"),
+            "export function observedOperation(): number { return 1; }\n",
+        )
+        .unwrap();
+
+        let server = DashboardServer::new_with_loopback_token(
+            data_dir.clone(),
+            "127.0.0.1".to_string(),
+            0,
+            Some("tok-sse".to_string()),
+        );
+
+        // 1. Impact before any repo is connected -> UNAVAILABLE (hits 6894-6900)
+        let unavail_impact: Value =
+            serde_json::from_str(&server.handle_impact("/api/impact?symbol=observedOperation"))
+                .unwrap();
+        assert!(
+            unavail_impact["status"] == "UNKNOWN" || unavail_impact["status"] == "UNAVAILABLE",
+            "unavail_impact={unavail_impact}"
+        );
+
+        // Connect repo
+        let conn: Value = serde_json::from_str(
+            &server.handle_connect_repo(
+                &serde_json::json!({
+                    "root_path": repo_dir.to_string_lossy(),
+                    "display_name": "sse-otlp-repo"
+                })
+                .to_string(),
+            ),
+        )
+        .unwrap();
+        assert_eq!(conn["status"], "connected");
+
+        let status: Value = serde_json::from_str(&server.handle_status()).unwrap();
+        let snapshot_id = status["snapshot_id"].as_str().unwrap().to_string();
+
+        // 2. Valid OTLP ingest with snapshot_id + SYNEVID_TELEMETRY_SALT (hits 3454-3554)
+        let prev_salt = std::env::var("SYNEVID_TELEMETRY_SALT").ok();
+        unsafe {
+            std::env::set_var("SYNEVID_TELEMETRY_SALT", "01".repeat(32));
+        }
+        let otlp_body = serde_json::json!({
+            "snapshot_id": snapshot_id,
+            "otlp_export": {
+                "resourceSpans": [{
+                    "resource": {
+                        "attributes": [
+                            { "key": "service.name", "value": { "stringValue": "sse-otlp-repo" } }
+                        ]
+                    },
+                    "scopeSpans": [{
+                        "spans": [{
+                            "traceId": "01234567890123456789012345678901",
+                            "spanId": "0123456789abcdef",
+                            "name": "observedOperation",
+                            "kind": 1,
+                            "startTimeUnixNano": "1",
+                            "endTimeUnixNano": "2",
+                            "attributes": [
+                                { "key": "code.function", "value": { "stringValue": "observedOperation" } },
+                                { "key": "code.filepath", "value": { "stringValue": "index.ts" } }
+                            ],
+                            "droppedAttributesCount": 0,
+                            "droppedEventsCount": 0,
+                            "droppedLinksCount": 0
+                        }]
+                    }]
+                }]
+            }
+        })
+        .to_string();
+        let otlp_ok: Value = serde_json::from_str(&server.handle_otlp_ingest(&otlp_body)).unwrap();
+        assert!(
+            otlp_ok.get("ingestion_id").is_some(),
+            "expected ingestion_id in otlp_ok={otlp_ok}"
+        );
+
+        // Missing & mismatched snapshot_id arms (3409-3414)
+        let otlp_no_snap: Value =
+            serde_json::from_str(&server.handle_otlp_ingest(r#"{"otlp_export":{}}"#)).unwrap();
+        assert_eq!(otlp_no_snap["error_code"], "ERR-ANALYTICS-OTLP-400");
+        let otlp_mismatch: Value = serde_json::from_str(
+            &server.handle_otlp_ingest(r#"{"snapshot_id":"wrong","otlp_export":{}}"#),
+        )
+        .unwrap();
+        assert_eq!(otlp_mismatch["error_code"], "ERR-ANALYTICS-OTLP-409");
+
+        match prev_salt {
+            Some(v) => unsafe { std::env::set_var("SYNEVID_TELEMETRY_SALT", v) },
+            None => unsafe { std::env::remove_var("SYNEVID_TELEMETRY_SALT") },
+        }
+
+        // 3. SSE event delivery (200 text/event-stream) on healthy server
+        server.broadcast_event("test.ping", serde_json::json!({ "ok": true }));
+        {
+            let http = tiny_http::Server::http("127.0.0.1:0").unwrap();
+            let addr = http.server_addr().to_ip().unwrap();
+            let stop = Arc::new(AtomicBool::new(false));
+            let stop_bg = Arc::clone(&stop);
+            let srv_bg = server.clone();
+            let handle = std::thread::spawn(move || {
+                while !stop_bg.load(Ordering::Relaxed) {
+                    match http.recv_timeout(std::time::Duration::from_millis(15)) {
+                        Ok(Some(req)) => srv_bg.dispatch(req),
+                        Ok(None) => continue,
+                        Err(_) => break,
+                    }
+                }
+            });
+
+            let mut stream = TcpStream::connect(addr).unwrap();
+            let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(3)));
+            stream
+                .write_all(
+                    b"GET /api/v1/live?since=0 HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer tok-sse\r\nConnection: close\r\n\r\n",
+                )
+                .unwrap();
+            let mut resp = String::new();
+            let _ = stream.read_to_string(&mut resp);
+            assert!(resp.contains("text/event-stream"), "resp={resp}");
+            assert!(resp.contains("test.ping"), "resp={resp}");
+
+            stop.store(true, Ordering::Relaxed);
+            let _ = handle.join();
+        }
+
+        // 4. SSE 503 on storage-unavailable server (hits 5094-5101)
+        let bad_root = temp.join("bad_sse_root");
+        fs::create_dir_all(&bad_root).unwrap();
+        fs::write(bad_root.join(".autopsy"), "not-a-directory").unwrap();
+        let bad_server = DashboardServer::new_with_loopback_token(
+            bad_root.clone(),
+            "127.0.0.1".to_string(),
+            0,
+            Some("tok-bad".to_string()),
+        );
+        {
+            let http = tiny_http::Server::http("127.0.0.1:0").unwrap();
+            let addr = http.server_addr().to_ip().unwrap();
+            let stop = Arc::new(AtomicBool::new(false));
+            let stop_bg = Arc::clone(&stop);
+            let srv_bg = bad_server.clone();
+            let handle = std::thread::spawn(move || {
+                while !stop_bg.load(Ordering::Relaxed) {
+                    match http.recv_timeout(std::time::Duration::from_millis(15)) {
+                        Ok(Some(req)) => srv_bg.dispatch(req),
+                        Ok(None) => continue,
+                        Err(_) => break,
+                    }
+                }
+            });
+
+            let mut stream = TcpStream::connect(addr).unwrap();
+            let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(3)));
+            stream
+                .write_all(
+                    b"GET /api/v1/live?since=0 HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer tok-bad\r\nConnection: close\r\n\r\n",
+                )
+                .unwrap();
+            let mut resp = String::new();
+            let _ = stream.read_to_string(&mut resp);
+            assert!(resp.contains("503"), "expected 503, resp={resp}");
+
+            stop.store(true, Ordering::Relaxed);
+            let _ = handle.join();
+        }
+        drop(bad_server);
+
+        // 5. Watcher refresh failure & impact storage-unavailable arms (hits 1326-1333, 6907-6913)
+        let missing_repo = temp.join("vanished_repo");
+        fs::create_dir_all(&missing_repo).unwrap();
+        fs::write(missing_repo.join(".autopsy"), "blocked").unwrap();
+        let active_id = server.active_repo_id.lock().unwrap().clone();
+        if let Ok(mut repos) = server.connected_repos.lock()
+            && let Some(rec) = repos.get_mut(&active_id)
+        {
+            rec.root_path = missing_repo.to_string_lossy().to_string();
+        }
+        server.refresh_active_git_head();
+        server.refresh_active_repository(&["index.ts".to_string()]);
+        let err_impact: Value =
+            serde_json::from_str(&server.handle_impact("/api/impact?symbol=observedOperation"))
+                .unwrap();
+        assert!(
+            err_impact["status"] == "ERROR" || err_impact["status"] == "UNKNOWN",
+            "err_impact={err_impact}"
+        );
+
+        drop(server);
+        let _ = fs::remove_dir_all(temp);
+    }
 }
