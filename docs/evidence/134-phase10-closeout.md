@@ -150,3 +150,29 @@ https://github.com/sainibhaowal/SynEvid/actions/runs/49141353727 —
   (a11y heading-hierarchy/landmark/click failures in base web UI; this branch
   contains zero web changes). Both are other workstreams' active areas and are
   not fixable within Phase 10 scope without damaging parallel work.
+
+### Addendum 2026-12-18 — Daemon `budget_middleware` & Multi-Stack Verification
+
+- **Daemon budget middleware** (`crates/autopsy-daemon/src/server.rs`):
+  `budget_middleware` measures wall-clock request latency, parses `?budget_ms=`,
+  injects `latency_ms`, optional `budget_ms`, and `budget_exhausted` into JSON
+  responses, and downgrades `"verdict": "PASS"` → `"PARTIAL"` when
+  `budget_exhausted` is true.
+- **Added unit tests** (`crates/autopsy-daemon/src/server.rs`):
+  - `budget_middleware_downgrades_pass_to_partial` (verifies both over-budget
+    `PASS` → `PARTIAL` and within-budget `PASS` preservation)
+  - `budget_middleware_ignores_invalid_budget_and_preserves_non_json` (verifies
+    `0`, `-5`, `abc`, `NaN`, `inf` are ignored and `text/plain` passes through)
+- **Verified checks (2026-12-18):**
+  - `cargo fmt --all -- --check`: exit 0
+  - `cargo clippy -p autopsy-daemon -p autopsy-cli --all-targets -- -D warnings`: exit 0
+  - `cargo test -p autopsy-daemon`: 8 passed, 0 failed
+  - `cargo test -p autopsy-cli`: passed (including `test_tui_app_*` and `step47_presentation_suite`)
+  - `cargo test -p tests_integration`: 16 passed, 0 failed
+  - `scripts/verify/verify-arch-boundaries.sh`: PASSED
+  - `apps/mcp-server`: `typecheck`, `lint`, `build`, `build:bundle` passed; `npm test` 54/55 passed (all 3 Phase 10 budget tests passed; 1 CI-skipped `temporal` workspace history test failed locally due to missing git object `8a2299a562a4878b47641968bcf315421d2b1e6e`)
+  - `apps/web`: `npm run typecheck`, `npm run build` passed; `node --test apps/web/test/phase2_ui.test.mjs apps/web/test/phase3_ui.test.mjs` 18 passed, 0 failed
+  - `apps/web-inspector`: 37 passed, 0 failed
+  - `apps/vscode-extension`: 6 passed, 0 failed
+  - `apps/desktop-electron`: 21 passed, 0 failed (3 skipped by design)
+

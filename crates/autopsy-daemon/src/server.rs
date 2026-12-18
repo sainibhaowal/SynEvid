@@ -3,14 +3,15 @@
 use axum::{
     body::Body,
     extract::State,
-    http::{Request, StatusCode},
+    http::{Request, StatusCode, Uri},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
-use serde_json::json;
+use serde_json::{json, Value};
 use std::sync::Arc;
+use std::time::Instant;
 
 use crate::handlers::{repo, runtime};
 use crate::{error::AppError, AppState};
@@ -49,7 +50,10 @@ pub fn router(state: AppState) -> Result<axum::Router<AppState>, AppError> {
         // Root
         .route("/", get(root))
         // Request ID middleware for correlation across all routes
-        .layer(middleware::from_fn(request_id_middleware));
+        .layer(middleware::from_fn(request_id_middleware))
+        // Phase 10: performance budget middleware — measures latency and applies
+        // budget exhaustion (PASS -> PARTIAL) for all API responses
+        .layer(middleware::from_fn(budget_middleware));
 
     Ok(router)
 }
@@ -132,6 +136,87 @@ async fn request_id_middleware(mut request: Request<Body>, next: Next) -> Respon
     response
         .headers_mut()
         .insert(REQUEST_ID_HEADER, request_id.parse().unwrap());
+
+    response
+}
+
+/// Parse `budget_ms` query parameter from request URI
+fn parse_budget_ms_from_uri(uri: &Uri) -> Option<f64> {
+    let query = uri.query()?;
+    for param in query.split('&') {
+        if let Some((key, value)) = param.split_once('=') {
+            if key == "budget_ms" {
+                return value
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|v| v.is_finite() && *v > 0.0);
+            }
+        }
+    }
+    None
+}
+
+/// Budget middleware - measures request latency and applies budget exhaustion logic.
+///
+/// Measures wall-clock latency from request start to response completion.
+/// Parses optional `budget_ms` query parameter. If measured latency exceeds
+/// the budget, `budget_exhausted` is set to true and any `PASS` verdict in
+/// the JSON response body is downgraded to `PARTIAL`.
+async fn budget_middleware(request: Request<Body>, next: Next) -> Response {
+    let start_time = Instant::now();
+    let budget_ms = parse_budget_ms_from_uri(request.uri());
+
+    let mut response = next.run(request).await;
+
+    let latency_ms = start_time.elapsed().as_secs_f64() * 1000.0;
+    let budget_exhausted = budget_ms.is_some_and(|b| latency_ms > b);
+
+    // Only decorate JSON responses
+    if response
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.contains("application/json"))
+        .unwrap_or(false)
+    {
+        let (mut parts, body) = response.into_parts();
+        let bytes = match axum::body::to_bytes(body, 1024 * 1024).await {
+            Ok(b) => b,
+            Err(_) => {
+                return Response::from_parts(parts, Body::from(Vec::new()));
+            }
+        };
+
+        let mut value: Value = match serde_json::from_slice(&bytes) {
+            Ok(v) => v,
+            Err(_) => return Response::from_parts(parts, Body::from(bytes)),
+        };
+
+        if let Some(obj) = value.as_object_mut() {
+            obj.insert("latency_ms".to_string(), json!(latency_ms));
+            if let Some(b) = budget_ms {
+                obj.insert("budget_ms".to_string(), json!(b));
+            }
+            obj.insert("budget_exhausted".to_string(), json!(budget_exhausted));
+
+            // Budget exhaustion downgrades PASS to PARTIAL — never PASS on over-budget
+            if budget_exhausted {
+                if let Some(verdict) = obj.get("verdict").and_then(|v| v.as_str()) {
+                    if verdict == "PASS" {
+                        obj.insert("verdict".to_string(), json!("PARTIAL"));
+                    }
+                }
+            }
+        }
+
+        if let Ok(new_bytes) = serde_json::to_vec(&value) {
+            // Remove content-length since body length changed
+            parts.headers.remove("content-length");
+            response = Response::from_parts(parts, Body::from(new_bytes));
+        } else {
+            response = Response::from_parts(parts, Body::from(bytes));
+        }
+    }
 
     response
 }
@@ -235,5 +320,208 @@ mod tests {
             .await
             .expect("health response");
         assert_eq!(health.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn budget_middleware_adds_latency_ms_to_response() {
+        let (app, token, _data_dir) = test_app().await;
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/health")
+                    .header(axum::http::header::AUTHORIZATION, format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .expect("health request"),
+            )
+            .await
+            .expect("health response");
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), 4096)
+            .await
+            .expect("response body");
+        let value: Value = serde_json::from_slice(&body).expect("health JSON");
+        assert!(
+            value.get("latency_ms").is_some(),
+            "latency_ms field missing: {value}"
+        );
+        assert!(
+            value.get("latency_ms").and_then(|v| v.as_f64()).is_some(),
+            "latency_ms should be a number"
+        );
+    }
+
+    #[tokio::test]
+    async fn budget_middleware_adds_budget_ms_when_requested() {
+        let (app, token, _data_dir) = test_app().await;
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/health?budget_ms=500")
+                    .header(axum::http::header::AUTHORIZATION, format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .expect("health request"),
+            )
+            .await
+            .expect("health response");
+
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = to_bytes(response.into_body(), 4096)
+            .await
+            .expect("response body");
+        let value: Value = serde_json::from_slice(&body).expect("health JSON");
+        assert_eq!(value.get("budget_ms").and_then(|v| v.as_f64()), Some(500.0));
+        assert_eq!(
+            value.get("budget_exhausted").and_then(|v| v.as_bool()),
+            Some(false)
+        );
+        assert!(
+            value.get("latency_ms").and_then(|v| v.as_f64()).is_some(),
+            "latency_ms should be present"
+        );
+    }
+
+    #[tokio::test]
+    async fn budget_middleware_no_budget_param_returns_null() {
+        let (app, token, _data_dir) = test_app().await;
+        let response = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/health")
+                    .header(axum::http::header::AUTHORIZATION, format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .expect("health request"),
+            )
+            .await
+            .expect("health response");
+
+        let body = to_bytes(response.into_body(), 4096)
+            .await
+            .expect("response body");
+        let value: Value = serde_json::from_slice(&body).expect("health JSON");
+        assert_eq!(value.get("budget_ms"), None);
+        assert_eq!(
+            value.get("budget_exhausted").and_then(|v| v.as_bool()),
+            Some(false)
+        );
+    }
+
+    #[tokio::test]
+    async fn budget_middleware_downgrades_pass_to_partial() {
+        let test_router = Router::new()
+            .route(
+                "/verdict-pass",
+                get(|| async {
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                    Json(json!({ "verdict": "PASS" }))
+                }),
+            )
+            .layer(middleware::from_fn(budget_middleware));
+
+        // Over budget -> PASS must downgrade to PARTIAL
+        let over_budget = test_router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/verdict-pass?budget_ms=0.5")
+                    .body(Body::empty())
+                    .expect("over-budget request"),
+            )
+            .await
+            .expect("over-budget response");
+
+        assert_eq!(over_budget.status(), StatusCode::OK);
+        let body = to_bytes(over_budget.into_body(), 4096)
+            .await
+            .expect("response body");
+        let value: Value = serde_json::from_slice(&body).expect("verdict JSON");
+
+        assert_eq!(
+            value.get("budget_exhausted").and_then(|v| v.as_bool()),
+            Some(true),
+            "budget_exhausted should be true when latency exceeds budget_ms"
+        );
+        assert_eq!(
+            value.get("verdict").and_then(|v| v.as_str()),
+            Some("PARTIAL"),
+            "PASS verdict must downgrade to PARTIAL when budget is exhausted"
+        );
+        assert_eq!(value.get("budget_ms").and_then(|v| v.as_f64()), Some(0.5));
+        assert!(
+            value.get("latency_ms").and_then(|v| v.as_f64()).is_some(),
+            "latency_ms should be present"
+        );
+
+        // Within budget -> PASS remains PASS
+        let within_budget = test_router
+            .oneshot(
+                Request::builder()
+                    .uri("/verdict-pass?budget_ms=5000")
+                    .body(Body::empty())
+                    .expect("within-budget request"),
+            )
+            .await
+            .expect("within-budget response");
+
+        let body_ok = to_bytes(within_budget.into_body(), 4096)
+            .await
+            .expect("within-budget body");
+        let value_ok: Value = serde_json::from_slice(&body_ok).expect("within-budget JSON");
+        assert_eq!(
+            value_ok.get("budget_exhausted").and_then(|v| v.as_bool()),
+            Some(false)
+        );
+        assert_eq!(
+            value_ok.get("verdict").and_then(|v| v.as_str()),
+            Some("PASS")
+        );
+    }
+
+    #[tokio::test]
+    async fn budget_middleware_ignores_invalid_budget_and_preserves_non_json() {
+        let test_router = Router::new()
+            .route("/plain", get(|| async { "plain text" }))
+            .route("/json", get(|| async { Json(json!({ "ok": true })) }))
+            .layer(middleware::from_fn(budget_middleware));
+
+        for bad in ["0", "-5", "abc", "NaN", "inf"] {
+            let res = test_router
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .uri(format!("/json?budget_ms={bad}"))
+                        .body(Body::empty())
+                        .expect("bad budget request"),
+                )
+                .await
+                .expect("bad budget response");
+            let body = to_bytes(res.into_body(), 4096).await.expect("body");
+            let value: Value = serde_json::from_slice(&body).expect("json");
+            assert_eq!(
+                value.get("budget_ms"),
+                None,
+                "invalid budget {bad} must be ignored"
+            );
+            assert_eq!(
+                value.get("budget_exhausted").and_then(|v| v.as_bool()),
+                Some(false)
+            );
+        }
+
+        let plain = test_router
+            .oneshot(
+                Request::builder()
+                    .uri("/plain?budget_ms=10")
+                    .body(Body::empty())
+                    .expect("plain request"),
+            )
+            .await
+            .expect("plain response");
+        assert_eq!(plain.status(), StatusCode::OK);
+        let plain_body = to_bytes(plain.into_body(), 4096).await.expect("plain body");
+        assert_eq!(&plain_body[..], b"plain text");
     }
 }

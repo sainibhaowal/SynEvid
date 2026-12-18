@@ -1,5 +1,10 @@
 ## Unreleased
 
+### Phase 10 daemon budget middleware & multi-stack verification (2026-12-18)
+
+- **Daemon budget middleware (`crates/autopsy-daemon/src/server.rs`):** Added `budget_middleware` measuring wall-clock latency, parsing `?budget_ms=`, injecting `latency_ms`/`budget_ms`/`budget_exhausted` into JSON responses, and downgrading `PASS` → `PARTIAL` on budget exhaustion; added 5 unit tests covering `PASS` → `PARTIAL` downgrade, within-budget `PASS` preservation, invalid `budget_ms` handling, and non-JSON passthrough.
+- **Verification & traceability:** Verified `cargo fmt`, `cargo clippy -p autopsy-daemon -p autopsy-cli`, `cargo test -p autopsy-daemon` (8/8), `cargo test -p autopsy-cli`, `cargo test -p tests_integration` (16/16), `scripts/verify/verify-arch-boundaries.sh`, `apps/mcp-server` (54/55; 3/3 Phase 10 budget tests), `apps/web` (`typecheck`, `next build`, 18/18 canvas unit tests), `apps/web-inspector` (37/37), `apps/vscode-extension` (6/6), and `apps/desktop-electron` (21/21). Updated `docs/evidence/134-phase10-closeout.md` and `docs/requirements/TRACEABILITY.md` (`P10-03`–`P10-12`).
+
 ### Rust production dependency upgrade (2026-12-17)
 
 - **Dependabot `rust-prod-dependencies` applied:** serde 1.0.230, serde_json 1.0.157, thiserror 2.0.21, blake3 1.8.9, clap 4.6.10, toml 1.2.3, ignore 0.4.35, rusqlite 0.44.0, flate2 1.1.11, sha1 0.11.0, crossterm 0.29.0, notify 9.0.0, chrono 0.4.46, jsonschema 0.61.2, schemars 1.2.3, axum 0.8.9, parking_lot 0.13.0, serial_test 4.0.1, dirs 7.0.0, wasmi 2.0.6, wat 1.264.0, tree-sitter 0.27.3 with grammar crates (python 0.25, go 0.25, rust 0.24.2, c-sharp 0.24.0).
