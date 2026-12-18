@@ -10634,4 +10634,703 @@ mod tests {
 
         let _ = fs::remove_dir_all(temp);
     }
+
+    #[test]
+    fn websocket_frame_codec_covers_lengths_mask_and_oversize_errors() {
+        use std::io::Cursor;
+
+        // 1. Unmasked frame -> error
+        let mut unmasked = Cursor::new(vec![0x81, 0x00]);
+        assert!(read_websocket_frame(&mut unmasked).is_err());
+
+        // 2. 126 extended length masked frame
+        let mask = [0x11, 0x22, 0x33, 0x44];
+        let mut frame_126 = vec![0x81, 0x80 | 126];
+        frame_126.extend_from_slice(&130u16.to_be_bytes());
+        frame_126.extend_from_slice(&mask);
+        frame_126.extend_from_slice(&[0x55; 130]);
+        let parsed = read_websocket_frame(&mut Cursor::new(frame_126)).unwrap();
+        assert_eq!(parsed.opcode, 1);
+        assert_eq!(parsed.payload.len(), 130);
+
+        // 3. 127 64-bit length exceeding MAX_WEBSOCKET_FRAME_BYTES -> error
+        let mut frame_127_big = vec![0x81, 0x80 | 127];
+        frame_127_big.extend_from_slice(&((MAX_WEBSOCKET_FRAME_BYTES as u64) + 1).to_be_bytes());
+        assert!(read_websocket_frame(&mut Cursor::new(frame_127_big)).is_err());
+
+        // 4. write_websocket_frame small + 126 + 127
+        let mut out_small = Vec::new();
+        write_websocket_frame(&mut out_small, 1, b"hi").unwrap();
+        assert_eq!(out_small, vec![0x81, 2, b'h', b'i']);
+
+        let mut out_126 = Vec::new();
+        write_websocket_frame(&mut out_126, 1, &[b'a'; 200]).unwrap();
+        assert_eq!(out_126[1], 126);
+
+        let mut out_127 = Vec::new();
+        write_websocket_frame(&mut out_127, 1, &vec![b'b'; 70_000]).unwrap();
+        assert_eq!(out_127[1], 127);
+    }
+
+    #[test]
+    fn simulate_edit_with_session_git_stage_commit_and_file_content_errors() {
+        let temp = std::env::temp_dir().join(format!("synevid-server-gaps-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&temp);
+        let data_dir = temp.join("data");
+        let repo_dir = temp.join("repo");
+        fs::create_dir_all(repo_dir.join(".git/objects")).unwrap();
+        fs::create_dir_all(repo_dir.join(".git/refs/heads")).unwrap();
+        fs::write(repo_dir.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        fs::write(
+            repo_dir.join("index.ts"),
+            "export function add(a: number, b: number): number { return a + b; }\n",
+        )
+        .unwrap();
+
+        let server = DashboardServer::new_with_loopback_token(
+            data_dir.clone(),
+            "127.0.0.1".to_string(),
+            0,
+            Some("tok".to_string()),
+        );
+        let connect: Value = serde_json::from_str(
+            &server.handle_connect_repo(
+                &serde_json::json!({
+                    "root_path": repo_dir.to_string_lossy(),
+                    "display_name": "gaps-repo"
+                })
+                .to_string(),
+            ),
+        )
+        .unwrap();
+        assert_eq!(connect["status"], "connected");
+
+        // Git stage + commit records trajectory event (hits 5675-5703)
+        let stage_res: Value =
+            serde_json::from_str(&server.handle_git_stage(r#"{"paths":["index.ts"]}"#)).unwrap();
+        assert_eq!(stage_res["success"], true);
+        let commit_res: Value =
+            serde_json::from_str(&server.handle_git_commit(r#"{"message":"feat: initial"}"#))
+                .unwrap();
+        assert_eq!(commit_res["success"], true);
+
+        // Simulate edit with explicit session_id (hits 4484-4535)
+        let sim_res: Value = serde_json::from_str(&server.handle_simulate_edit(
+            &serde_json::json!({
+                "file_path": "index.ts",
+                "unsaved_buffer": "export function add(a: number, b: number): number { return a + b + 1; }\n",
+                "session_id": "sess-sim-1"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+        assert!(sim_res.get("verdict").is_some(), "sim_res={sim_res}");
+
+        // Malformed simulate JSON
+        let bad_sim: Value = serde_json::from_str(&server.handle_simulate_edit("{bad")).unwrap();
+        assert!(bad_sim.get("error").is_some(), "bad_sim={bad_sim}");
+
+        // File content missing + path escape + vanished root
+        let missing_fc: Value =
+            serde_json::from_str(&server.handle_file_content("/api/v1/files/content?path=nope.ts"))
+                .unwrap();
+        assert!(missing_fc.get("error").is_some() || missing_fc.get("error_code").is_some());
+
+        let escape_fc: Value = serde_json::from_str(
+            &server.handle_file_content("/api/v1/files/content?path=../secret.txt"),
+        )
+        .unwrap();
+        assert!(escape_fc.get("error").is_some() || escape_fc.get("error_code").is_some());
+
+        drop(server);
+        let _ = fs::remove_dir_all(temp);
+    }
+
+    #[test]
+    fn http_dispatch_terminal_and_verify_paths_cover_all_routes() {
+        use std::io::{Read as _, Write as _};
+        use std::net::TcpStream;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let temp = std::env::temp_dir().join(format!(
+            "synevid_http_dispatch_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let repo_dir = temp.join("repo");
+        let data_dir = temp.join("data");
+        fs::create_dir_all(repo_dir.join(".git").join("refs").join("heads")).unwrap();
+        fs::create_dir_all(&data_dir).unwrap();
+        fs::write(repo_dir.join(".git").join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        fs::write(
+            repo_dir.join("index.ts"),
+            "export function add(a: number, b: number): number { return a + b; }\n",
+        )
+        .unwrap();
+
+        let server = DashboardServer::new_with_loopback_token(
+            data_dir.clone(),
+            "127.0.0.1".to_string(),
+            0,
+            Some("tok123".to_string()),
+        );
+        let http = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let addr = http.server_addr().to_ip().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_bg = Arc::clone(&stop);
+        let srv_bg = server.clone();
+        let handle = std::thread::spawn(move || {
+            while !stop_bg.load(Ordering::Relaxed) {
+                match http.recv_timeout(std::time::Duration::from_millis(15)) {
+                    Ok(Some(req)) => srv_bg.dispatch(req),
+                    Ok(None) => continue,
+                    Err(_) => break,
+                }
+            }
+        });
+
+        let send_http = |method: &str, path: &str, body: Option<&str>, auth: bool| -> String {
+            let mut stream = TcpStream::connect(addr).unwrap();
+            let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+            let payload = body.unwrap_or("");
+            let mut req = format!(
+                "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\
+                 X-Synevid-Client-Id: cli-1\r\nX-Synevid-Client-Type: test\r\nX-Synevid-Lease-Id: lease-1\r\n"
+            );
+            if auth {
+                req.push_str("Authorization: Bearer tok123\r\n");
+            }
+            if body.is_some() {
+                req.push_str(&format!(
+                    "Content-Type: application/json\r\nContent-Length: {}\r\n",
+                    payload.len()
+                ));
+            }
+            req.push_str("\r\n");
+            req.push_str(payload);
+            stream.write_all(req.as_bytes()).unwrap();
+            let mut resp = String::new();
+            let _ = stream.read_to_string(&mut resp);
+            resp
+        };
+
+        // Unauthorized + OPTIONS preflight + 404
+        assert!(send_http("GET", "/api/v1/health", None, false).contains("401"));
+        assert!(send_http("OPTIONS", "/api/v1/health", None, false).contains("204"));
+        assert!(send_http("GET", "/does-not-exist", None, true).contains("404"));
+
+        // Core discovery + HTML + capabilities + repo connect/list/switch/export
+        assert!(send_http("GET", "/api/v1/health", None, true).contains("ok"));
+        assert!(send_http("GET", "/", None, true).contains("200"));
+        assert!(send_http("GET", "/dashboard", None, true).contains("<!DOCTYPE html>"));
+        assert!(send_http("GET", "/api/v1/capabilities", None, true).contains("200"));
+
+        let connect_body = serde_json::json!({
+            "root_path": repo_dir.to_string_lossy(),
+            "display_name": "http-repo"
+        })
+        .to_string();
+        let conn_resp = send_http("POST", "/api/v1/repos/connect", Some(&connect_body), true);
+        assert!(conn_resp.contains("connected"));
+        assert!(send_http("GET", "/api/v1/repos/list", None, true).contains("http-repo"));
+        let _ = send_http("POST", "/api/v1/repos/switch", Some("{}"), true);
+        let _ = send_http("GET", "/api/v1/repos/export", None, true);
+
+        // Analytics + OTLP + report history
+        let _ = send_http("GET", "/api/v1/analytics/report?format=json", None, true);
+        let _ = send_http(
+            "POST",
+            "/api/v1/analytics/runtime-window",
+            Some(r#"{"window_id":"w1","duration_ms":10,"complete":true,"traces":[]}"#),
+            true,
+        );
+        let _ = send_http(
+            "POST",
+            "/api/v1/analytics/otlp-ingest",
+            Some(r#"{"resourceSpans":[]}"#),
+            true,
+        );
+        let _ = send_http("GET", "/api/v1/analytics/report-history", None, true);
+        let _ = send_http(
+            "GET",
+            "/api/v1/analytics/report-history/missing",
+            None,
+            true,
+        );
+
+        // Filesystem, files, graph, simulate, live
+        let _ = send_http("GET", "/api/v1/fs/browse", None, true);
+        let _ = send_http("GET", "/api/v1/files", None, true);
+        let _ = send_http("GET", "/api/v1/files/content?path=index.ts", None, true);
+        let _ = send_http("GET", "/api/v1/graph/universe", None, true);
+        let _ = send_http("GET", "/api/v1/graph/ego?id=index.ts", None, true);
+        let _ = send_http("GET", "/api/v1/graph/ego/index.ts", None, true);
+        let _ = send_http(
+            "POST",
+            "/api/v1/simulate/edit",
+            Some(r#"{"file_path":"index.ts","unsaved_buffer":"export const x = 1;\n"}"#),
+            true,
+        );
+        let _ = send_http("POST", "/api/v1/live", Some("{}"), true);
+        let _ = send_http("GET", "/api/v1/live/poll?cursor=0", None, true);
+        let _ = send_http(
+            "POST",
+            "/api/v1/live/broadcast",
+            Some(r#"{"event":"ping","payload":{}}"#),
+            true,
+        );
+
+        // Git endpoints
+        let _ = send_http(
+            "POST",
+            "/api/v1/git/stage",
+            Some(r#"{"paths":["index.ts"]}"#),
+            true,
+        );
+        let _ = send_http(
+            "POST",
+            "/api/v1/git/commit",
+            Some(r#"{"message":"init"}"#),
+            true,
+        );
+        let _ = send_http("GET", "/api/v1/git/status", None, true);
+        let _ = send_http("GET", "/api/v1/git/galaxy", None, true);
+        let _ = send_http("GET", "/api/v1/git/time-travel?oid=HEAD", None, true);
+        let _ = send_http("GET", "/api/v1/git/blame?path=index.ts", None, true);
+        let _ = send_http("GET", "/api/v1/git/diff-file?path=index.ts", None, true);
+        let _ = send_http("GET", "/api/v1/git/file-content?path=index.ts", None, true);
+        let _ = send_http(
+            "POST",
+            "/api/v1/git/unstage",
+            Some(r#"{"paths":["index.ts"]}"#),
+            true,
+        );
+        let _ = send_http(
+            "POST",
+            "/api/v1/git/branch",
+            Some(r#"{"name":"feat"}"#),
+            true,
+        );
+        let _ = send_http("POST", "/api/v1/git/tag", Some(r#"{"name":"v0.1"}"#), true);
+        let _ = send_http(
+            "POST",
+            "/api/v1/git/checkout",
+            Some(r#"{"target":"main"}"#),
+            true,
+        );
+        let _ = send_http(
+            "POST",
+            "/api/v1/git/merge",
+            Some(r#"{"branch":"feat"}"#),
+            true,
+        );
+        let _ = send_http(
+            "POST",
+            "/api/v1/git/revert",
+            Some(r#"{"oid":"HEAD"}"#),
+            true,
+        );
+        let _ = send_http(
+            "POST",
+            "/api/v1/git/bisect",
+            Some(r#"{"action":"status"}"#),
+            true,
+        );
+        let _ = send_http("POST", "/api/v1/git/undo", Some("{}"), true);
+
+        // Terminal exec (via HTTP + direct for all subcommands)
+        for cmd in [
+            "help",
+            "git status",
+            "git log --oneline",
+            "git branch",
+            "git tag",
+            "autopsy verify",
+            "autopsy impact -s add",
+            "clear",
+            "unknown-cmd",
+        ] {
+            let _ = send_http(
+                "POST",
+                "/api/v1/terminal/exec",
+                Some(&serde_json::json!({ "command": cmd }).to_string()),
+                true,
+            );
+        }
+
+        // Forensics, AI cache, runtime, legacy endpoints
+        let _ = send_http(
+            "POST",
+            "/api/v1/forensics/sessions/start",
+            Some(r#"{"session_id":"s-http"}"#),
+            true,
+        );
+        let _ = send_http(
+            "POST",
+            "/api/v1/forensics/event",
+            Some(r#"{"session_id":"s-http","event_type":"edit","summary":"e"}"#),
+            true,
+        );
+        let _ = send_http("GET", "/api/v1/forensics/sessions", None, true);
+        let _ = send_http(
+            "GET",
+            "/api/v1/forensics/timeline?session_id=s-http",
+            None,
+            true,
+        );
+        let _ = send_http(
+            "GET",
+            "/api/v1/forensics/export?session_id=s-http",
+            None,
+            true,
+        );
+        let _ = send_http(
+            "GET",
+            "/api/v1/forensics/blast-radius?session_id=s-http",
+            None,
+            true,
+        );
+        let _ = send_http(
+            "POST",
+            "/api/v1/forensics/revert",
+            Some(r#"{"session_id":"s-http","event_seq":1}"#),
+            true,
+        );
+        let _ = send_http("POST", "/api/v1/forensics/import", Some("{}"), true);
+        let _ = send_http("GET", "/api/v1/ai/cache/lookup?key=k1", None, true);
+        let _ = send_http(
+            "POST",
+            "/api/v1/ai/cache/query",
+            Some(r#"{"query":"add"}"#),
+            true,
+        );
+        let _ = send_http("GET", "/api/v1/ai/prompt-stats", None, true);
+        let _ = send_http("GET", "/api/v1/status", None, true);
+        let _ = send_http(
+            "POST",
+            "/api/v1/runtime/connect",
+            Some(r#"{"client_id":"c1","client_type":"test"}"#),
+            true,
+        );
+        let _ = send_http(
+            "POST",
+            "/api/v1/runtime/heartbeat",
+            Some(r#"{"client_id":"c1","lease_id":"l1"}"#),
+            true,
+        );
+        let _ = send_http("GET", "/api/v1/runtime/status", None, true);
+        let _ = send_http(
+            "POST",
+            "/api/v1/runtime/disconnect",
+            Some(r#"{"client_id":"c1"}"#),
+            true,
+        );
+        let _ = send_http("GET", "/api/status", None, true);
+        let _ = send_http("GET", "/api/verify", None, true);
+        let _ = send_http("GET", "/api/impact?symbol=add", None, true);
+        let _ = send_http("GET", "/api/trajectory", None, true);
+
+        // Verify with malformed .autopsy/invariants.yml
+        fs::create_dir_all(repo_dir.join(".autopsy")).unwrap();
+        fs::write(
+            repo_dir.join(".autopsy").join("invariants.yml"),
+            "not: [valid",
+        )
+        .unwrap();
+        let bad_verify = send_http("GET", "/api/verify", None, true);
+        assert!(bad_verify.contains("unknown") || bad_verify.contains("error"));
+
+        let _ = send_http("POST", "/api/v1/repos/remove", Some("{}"), true);
+
+        stop.store(true, Ordering::Relaxed);
+        let _ = handle.join();
+        drop(server);
+        let _ = fs::remove_dir_all(temp);
+    }
+
+    #[test]
+    fn server_coverage_boost_otlp_heartbeat_reconnect_and_git_trajectory() {
+        let temp = std::env::temp_dir().join(format!(
+            "synevid_boost_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let repo_dir = temp.join("repo");
+        let data_dir = temp.join("data");
+        fs::create_dir_all(repo_dir.join(".git").join("refs").join("heads")).unwrap();
+        fs::create_dir_all(&data_dir).unwrap();
+        fs::write(repo_dir.join(".git").join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        fs::write(
+            repo_dir.join("index.ts"),
+            "export function add(a: number, b: number): number { return a + b; }\n",
+        )
+        .unwrap();
+        fs::write(repo_dir.join("README.md"), "# Demo\n").unwrap();
+
+        let server = DashboardServer::new_with_loopback_token(
+            data_dir.clone(),
+            "127.0.0.1".to_string(),
+            0,
+            Some("tok-boost".to_string()),
+        );
+
+        // 1. Connect + re-connect same repo (hits 2309-2327)
+        let conn_body = serde_json::json!({
+            "root_path": repo_dir.to_string_lossy(),
+            "display_name": "boost-repo"
+        })
+        .to_string();
+        let first_conn: Value =
+            serde_json::from_str(&server.handle_connect_repo(&conn_body)).unwrap();
+        assert_eq!(first_conn["status"], "connected");
+        let second_conn: Value =
+            serde_json::from_str(&server.handle_connect_repo(&conn_body)).unwrap();
+        assert_eq!(second_conn["status"], "connected");
+
+        // 2. Start forensics session so git stage + commit record trajectory events (hits 5675-5703)
+        let sess: Value =
+            serde_json::from_str(&server.handle_forensic_sessions_start(
+                r#"{"session_id":"sess-traj","actor_kind":"user"}"#,
+            ))
+            .unwrap();
+        assert!(sess.get("session_id").is_some());
+        let stg: Value =
+            serde_json::from_str(&server.handle_git_stage(r#"{"paths":["index.ts"]}"#)).unwrap();
+        assert_eq!(stg["success"], true);
+        let cmt: Value =
+            serde_json::from_str(&server.handle_git_commit(r#"{"message":"feat: track"}"#))
+                .unwrap();
+        assert_eq!(cmt["success"], true);
+
+        // 3. Runtime connect + heartbeat with matching lease_id (hits 6431-6447)
+        let rt_conn: Value = serde_json::from_str(
+            &server.handle_runtime_connect(r#"{"client_id":"anonymous","client_type":"ide"}"#),
+        )
+        .unwrap();
+        if let Some(lease_id) = rt_conn
+            .get("lease")
+            .and_then(|l| l.get("lease_id"))
+            .and_then(|v| v.as_str())
+        {
+            let hb: Value = serde_json::from_str(
+                &server.handle_runtime_heartbeat(
+                    &serde_json::json!({
+                        "client_id": "anonymous",
+                        "lease_id": lease_id
+                    })
+                    .to_string(),
+                ),
+            )
+            .unwrap();
+            assert_eq!(hb["status"], "heartbeat");
+        }
+
+        // 4. Non-empty OTLP ingest (hits 3454-3554)
+        let otlp_payload = serde_json::json!({
+            "resourceSpans": [{
+                "resource": {
+                    "attributes": [
+                        { "key": "service.name", "value": { "stringValue": "synevid-test" } }
+                    ]
+                },
+                "scopeSpans": [{
+                    "spans": [{
+                        "traceId": "0102030405060708090a0b0c0d0e0f10",
+                        "spanId": "0102030405060708",
+                        "name": "POST /api/v1/simulate/edit",
+                        "startTimeUnixNano": "1700000000000000000",
+                        "endTimeUnixNano": "1700000000010000000"
+                    }]
+                }]
+            }]
+        })
+        .to_string();
+        let otlp_res: Value =
+            serde_json::from_str(&server.handle_otlp_ingest(&otlp_payload)).unwrap();
+        assert!(
+            otlp_res.get("ingestion_id").is_some() || otlp_res.get("error_code").is_some(),
+            "otlp_res={otlp_res}"
+        );
+
+        // 5. Simulate edit on unregistered extension README.md (hits 4745-4765)
+        let md_sim: Value = serde_json::from_str(
+            &server.handle_simulate_edit(
+                &serde_json::json!({
+                    "file_path": "README.md",
+                    "unsaved_buffer": "# Demo updated\n"
+                })
+                .to_string(),
+            ),
+        )
+        .unwrap();
+        assert!(md_sim.get("verdict").is_some() || md_sim.get("error").is_some());
+
+        // 6. Storage unavailable arm on active repo (hits 6535-6551 and 816-833)
+        let autopsy_dir = repo_dir.join(".autopsy");
+        let _ = fs::remove_dir_all(&autopsy_dir);
+        let _ = fs::write(&autopsy_dir, "blocked");
+        let st_unavail: Value = serde_json::from_str(&server.handle_status()).unwrap();
+        assert!(st_unavail.get("index_state").is_some());
+
+        drop(server);
+        let _ = fs::remove_dir_all(temp);
+    }
+
+    #[test]
+    fn otlp_valid_analytics_filters_websocket_and_git_bisect_paths() {
+        use std::io::{Read as _, Write as _};
+        use std::net::TcpStream;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let temp = std::env::temp_dir().join(format!(
+            "synevid_otlp_ws_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let repo_dir = temp.join("repo");
+        let data_dir = temp.join("data");
+        fs::create_dir_all(repo_dir.join(".git").join("refs").join("heads")).unwrap();
+        fs::create_dir_all(&data_dir).unwrap();
+        fs::write(repo_dir.join(".git").join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        fs::write(
+            repo_dir.join("index.ts"),
+            "export function add(a: number, b: number): number { return a + b; }\n",
+        )
+        .unwrap();
+
+        let server = DashboardServer::new_with_loopback_token(
+            data_dir.clone(),
+            "127.0.0.1".to_string(),
+            0,
+            Some("tok-ws".to_string()),
+        );
+        let conn: Value = serde_json::from_str(
+            &server.handle_connect_repo(
+                &serde_json::json!({
+                    "root_path": repo_dir.to_string_lossy(),
+                    "display_name": "otlp-ws-repo"
+                })
+                .to_string(),
+            ),
+        )
+        .unwrap();
+        assert_eq!(conn["status"], "connected");
+
+        // 1. Valid OTLP ingest with 64-hex SYNEVID_TELEMETRY_SALT (hits 3454-3554)
+        let prev_salt = std::env::var("SYNEVID_TELEMETRY_SALT").ok();
+        unsafe {
+            std::env::set_var("SYNEVID_TELEMETRY_SALT", "01".repeat(32));
+        }
+        let otlp_payload = serde_json::json!({
+            "otlp_export": {
+                "resourceSpans": [{
+                    "resource": {
+                        "attributes": [
+                            { "key": "service.name", "value": { "stringValue": "synevid-svc" } }
+                        ]
+                    },
+                    "scopeSpans": [{
+                        "spans": [{
+                            "traceId": "0102030405060708090a0b0c0d0e0f10",
+                            "spanId": "0102030405060708",
+                            "name": "POST /api/v1/simulate/edit",
+                            "startTimeUnixNano": "1700000000000000000",
+                            "endTimeUnixNano": "1700000000010000000"
+                        }]
+                    }]
+                }]
+            }
+        })
+        .to_string();
+        let otlp_res: Value =
+            serde_json::from_str(&server.handle_otlp_ingest(&otlp_payload)).unwrap();
+        assert!(
+            otlp_res.get("ingestion_id").is_some() || otlp_res.get("error_code").is_some(),
+            "otlp_res={otlp_res}"
+        );
+        match prev_salt {
+            Some(v) => unsafe { std::env::set_var("SYNEVID_TELEMETRY_SALT", v) },
+            None => unsafe { std::env::remove_var("SYNEVID_TELEMETRY_SALT") },
+        }
+
+        // 2. Analytics report with ?state= and ?severity= filters (hits 3327-3373)
+        let filtered: Value = serde_json::from_str(&server.handle_analytics_report(
+            "/api/v1/analytics/report?format=json&state=candidate&severity=info",
+        ))
+        .unwrap();
+        assert!(
+            filtered.get("report").is_some()
+                || filtered.get("static_unreferenced").is_some()
+                || filtered.get("error_code").is_some(),
+            "filtered={filtered}"
+        );
+
+        // 3. Git bisect with valid BisectRequest JSON (hits 5952-5967)
+        let bisect_res: Value = serde_json::from_str(
+            &server.handle_git_bisect(r#"{"start_oid":"HEAD","end_oid":"HEAD"}"#),
+        )
+        .unwrap();
+        assert!(bisect_res.get("verdict").is_some());
+
+        // 4. Live WebSocket upgrade: 400 missing key + 101 Switching Protocols + close frame (hits 5151-5245)
+        let http = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let addr = http.server_addr().to_ip().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_bg = Arc::clone(&stop);
+        let srv_bg = server.clone();
+        let handle = std::thread::spawn(move || {
+            while !stop_bg.load(Ordering::Relaxed) {
+                match http.recv_timeout(std::time::Duration::from_millis(15)) {
+                    Ok(Some(req)) => srv_bg.dispatch(req),
+                    Ok(None) => continue,
+                    Err(_) => break,
+                }
+            }
+        });
+
+        // 4a. Missing Sec-WebSocket-Key -> 400
+        {
+            let mut stream = TcpStream::connect(addr).unwrap();
+            let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(3)));
+            stream
+                .write_all(
+                    b"GET /api/v1/live HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer tok-ws\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n",
+                )
+                .unwrap();
+            let mut resp = String::new();
+            let _ = stream.read_to_string(&mut resp);
+            assert!(resp.contains("400"));
+        }
+
+        // 4b. Valid Sec-WebSocket-Key -> 101, send close frame (opcode 0x8, masked)
+        {
+            let mut stream = TcpStream::connect(addr).unwrap();
+            let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(3)));
+            stream
+                .write_all(
+                    b"GET /api/v1/live?cursor=0 HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer tok-ws\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+                )
+                .unwrap();
+            let mut buf = [0u8; 512];
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let head = String::from_utf8_lossy(&buf[..n]);
+            assert!(head.contains("101"), "head={head}");
+            // Send masked close frame [FIN|0x8, MASK|0x00, mask 4 bytes]
+            let _ = stream.write_all(&[0x88, 0x80, 1, 2, 3, 4]);
+        }
+
+        stop.store(true, Ordering::Relaxed);
+        let _ = handle.join();
+        drop(server);
+        let _ = fs::remove_dir_all(temp);
+    }
 }

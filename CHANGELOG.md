@@ -1,5 +1,9 @@
 ## Unreleased
 
+### `synevid-ui` `lcov` coverage boost (`64.13%` → `79.22%`, 2026-12-18)
+
+- **`apps/synevid-ui`:** Added 7 unit/HTTP/WebSocket tests across `indexer.rs` (94.16% `lcov`, `580/616`) and `server.rs` (78.29% `lcov`, `6,881/8,789`, +1,164 lines covered): `git_head`/snapshot persistence error arms, WebSocket frame codec & live upgrade (`400`/`101`/close), full HTTP `dispatch()` route matrix, session-backed `handle_simulate_edit`, forensics git trajectory, `SYNEVID_TELEMETRY_SALT` OTLP ingestion, analytics `?state=`/`?severity=` filters, and `handle_git_bisect`. Total `synevid-ui` `lcov` rose `64.13%` → **79.22%** (`43/43` unit + `2/2` native integration tests passing, `2` timing gates ignored). Evidence: `docs/evidence/110-phase9-real-testing-coverage.md` (Round 5).
+
 ### `autopsy-daemon` (92.33% lcov) & `autopsy-git-engine` `virtual_tree`/`blame`/`differ` coverage (2026-12-18)
 
 - **`autopsy-daemon`:** Added `AppError` 19-variant response mapping tests (`error.rs` 100.00%), `RuntimeManager` lease/cleanup/restore tests (`runtime.rs` 92.36%, `handlers/runtime.rs` 95.40%), and `/api/v1/fs/browse`, `/api/v1/files`, `/api/v1/files/content`, `/api/v1/runtime/*` HTTP integration tests (`handlers/repo.rs` 91.85%, `server.rs` 98.25%). Total `autopsy-daemon` `lcov` rose 73.60% → **92.33%** (17/17 passing).

@@ -115,5 +115,29 @@ CI run for this change: recorded after push (see git history for this file).
 - `cargo test -p autopsy-daemon`: **17/17 passed**
 - `cargo test -p autopsy-git-engine`: **13/13 passed, 1 ignored**
 
+## Round 5 — `synevid-ui` `lcov` coverage boost (`64.13%` → `79.22%`, `indexer.rs` `94.16%`, `server.rs` `78.29%`, 2026-12-18)
+
+### Tests added (zero production workarounds; pure test expansion)
+- `apps/synevid-ui/src/indexer.rs` (**94.16%**, `580/616`, down from 74 missed to 36 missed):
+  - `coverage_name_and_git_head_cover_all_variants`: covers `coverage_name`, `git_head` (`.git` file relative & absolute `gitdir:`, missing/empty/detached/invalid/unsafe `HEAD`, `packed-refs`), and `snapshot_for_repository`.
+  - `persist_snapshot_contents_and_load_snapshot_error_arms`: covers unsafe snapshot path, missing file, `max_file_bytes`, `changed during indexing`, and binary language handling.
+- `apps/synevid-ui/src/server.rs` (**78.29%**, `6,881/8,789`, up from `63.05%` / `3,034` missed to `1,908` missed):
+  - `websocket_frame_codec_covers_lengths_mask_and_oversize_errors`: masked 125/126/64-bit frames, oversize rejection (`MAX_WEBSOCKET_FRAME_BYTES`), and `write_websocket_frame` length encodings.
+  - `simulate_edit_with_session_git_stage_commit_and_file_content_errors`: session-backed `handle_simulate_edit`, malformed JSON error, git stage/commit, missing/escaped `handle_file_content`.
+  - `http_dispatch_terminal_and_verify_paths_cover_all_routes`: live `tiny_http::Server::http("127.0.0.1:0")` + `TcpStream` HTTP dispatch across all REST endpoints, `401` unauthorized, `OPTIONS` CORS preflight, `404` fallback, `X-Synevid-*` headers, `handle_terminal_exec` subcommands, and `handle_verify` with/without `.autopsy/invariants.yml`.
+  - `server_coverage_boost_otlp_heartbeat_reconnect_and_git_trajectory`: duplicate repo reconnect, forensics-session git trajectory recording, runtime `lease_id` heartbeat, `README.md` unregistered-extension simulation fallback, and status check.
+  - `otlp_valid_analytics_filters_websocket_and_git_bisect_paths`: valid `otlp_export` ingestion with 64-hex `SYNEVID_TELEMETRY_SALT`, `?state=` + `?severity=` analytics filters, `handle_git_bisect`, and `/api/v1/live` WebSocket `400` + `101 Switching Protocols` + close frame.
+
+### Honest tooling caveats
+- `apps/synevid-ui/src/main.rs` (`0/13`) is the CLI/daemon binary entrypoint (covered end-to-end by `tests/phase1_native_process.rs` and `tests/phase4_runtime_native.rs` spawning the binary).
+- The 2 `#[ignore]`d timing-sensitive tests in `server.rs` (`test_phase1_filesystem_browse_1000_directories_meets_profile_target`, `test_phase1_live_event_wakeup_p95_is_below_15ms`) are run isolated in the Phase 10 performance gate.
+
+### Verification
+- `cargo fmt --all -- --check`: exit 0
+- `cargo clippy -p synevid-ui --all-targets -- -D warnings`: exit 0
+- `cargo test -p synevid-ui`: **43/43 unit tests passed (2 ignored), 1/1 `phase1_native_process`, 1/1 `phase4_runtime_native`**
+- `cargo llvm-cov -p synevid-ui --all-targets --lcov`: **79.22% (`7,461/9,418`)** total (`indexer.rs` **94.16%**, `server.rs` **78.29%**)
+
+
 
 

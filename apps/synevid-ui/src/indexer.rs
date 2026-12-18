@@ -594,4 +594,182 @@ mod tests {
 
         fs::remove_dir_all(root).unwrap();
     }
+
+    fn temp_dir_for(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("synevid-indexer-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn coverage_name_and_git_head_cover_all_variants() {
+        use super::{CoverageState, coverage_name, git_head};
+        assert_eq!(coverage_name(CoverageState::Verified), "verified");
+        assert_eq!(coverage_name(CoverageState::Partial), "partial");
+        assert_eq!(coverage_name(CoverageState::Unsupported), "unknown");
+        assert_eq!(coverage_name(CoverageState::Unknown), "unknown");
+
+        let root = temp_dir_for("git-head");
+        // 1. No .git -> (None, None)
+        assert_eq!(git_head(&root), (None, None));
+
+        // 2. .git file without gitdir:
+        fs::write(root.join(".git"), "invalid").unwrap();
+        assert_eq!(git_head(&root), (None, None));
+
+        // 3. .git file with relative gitdir + packed-refs + empty/detached/invalid HEAD
+        let real_git = root.join("actual-git");
+        fs::create_dir_all(real_git.join("refs/heads")).unwrap();
+        fs::write(root.join(".git"), "gitdir: actual-git\n").unwrap();
+        assert_eq!(git_head(&root), (None, None)); // missing HEAD
+
+        fs::write(real_git.join("HEAD"), "").unwrap();
+        assert_eq!(git_head(&root), (None, None)); // empty HEAD
+
+        let oid = "a".repeat(40);
+        fs::write(real_git.join("HEAD"), format!("{oid}\n")).unwrap();
+        assert_eq!(git_head(&root), (None, Some(oid.clone()))); // detached
+
+        fs::write(real_git.join("HEAD"), "not-an-oid\n").unwrap();
+        assert_eq!(git_head(&root), (None, None)); // invalid HEAD
+
+        fs::write(real_git.join("HEAD"), "ref: refs/heads/../escape\n").unwrap();
+        assert_eq!(git_head(&root), (None, None)); // unsafe ref
+
+        fs::write(real_git.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        fs::write(
+            real_git.join("packed-refs"),
+            format!("{oid} refs/heads/main\n"),
+        )
+        .unwrap();
+        assert_eq!(
+            git_head(&root),
+            (Some("main".to_string()), Some(oid.clone()))
+        );
+
+        // 4. Absolute gitdir path
+        let abs_git = real_git.canonicalize().unwrap();
+        fs::write(
+            root.join(".git"),
+            format!("gitdir: {}\n", abs_git.display()),
+        )
+        .unwrap();
+        assert_eq!(git_head(&root), (Some("main".to_string()), Some(oid)));
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn persist_snapshot_contents_and_load_snapshot_error_arms() {
+        use super::{persist_snapshot_contents, snapshot_for_repository};
+        let root = temp_dir_for("persist-root");
+        let data_dir = temp_dir_for("persist-data");
+        let registry = autopsy_plugin_api::PluginRegistry::new();
+        autopsy_cli::register_builtin_storage_plugins(&registry);
+        let central = autopsy_cli::open_storage_engine_with_registry(
+            &registry,
+            &autopsy_plugin_api::StorageEngineConfig {
+                database_path: data_dir.join("central.db"),
+                cache_dir: Some(data_dir.join("cache")),
+                use_wal: true,
+                recover_corruption: true,
+            },
+        )
+        .unwrap();
+
+        // snapshot_for_repository with None latest_snap_id
+        let mut rec = autopsy_storage::RepoRecord {
+            repo_id: "r1".to_string(),
+            root_path: root.to_string_lossy().to_string(),
+            display_name: "r1".to_string(),
+            active_branch: None,
+            head_commit_oid: None,
+            latest_snap_id: None,
+            languages_json: "[]".to_string(),
+            monorepo_json: "{}".to_string(),
+            last_indexed_seq: 0,
+        };
+        assert!(
+            snapshot_for_repository(&root, &rec, &central, &registry)
+                .unwrap()
+                .is_none()
+        );
+
+        // snapshot_for_repository falling back to local repo storage when central lacks snapshot
+        rec.latest_snap_id = Some("missing-snap".to_string());
+        assert!(
+            snapshot_for_repository(&root, &rec, &central, &registry)
+                .unwrap()
+                .is_none()
+        );
+
+        // persist_snapshot_contents error arms: unsafe path, missing file, oversize, digest mismatch, binary language
+        let mut snap = autopsy_domain::RepoSnapshot {
+            snapshot_id: autopsy_domain::SnapshotId::new("s1"),
+            revision: "HEAD".to_string(),
+            config_hash: "cfg".to_string(),
+            file_set_digest: "files".to_string(),
+            files: std::collections::BTreeMap::new(),
+            skipped_oversize_files: Vec::new(),
+            traversal_limit_reached: false,
+        };
+        snap.files.insert(
+            "../evil.ts".to_string(),
+            autopsy_domain::FileUnit {
+                path: "../evil.ts".to_string(),
+                language: "typescript".to_string(),
+                content_hash: "0".to_string(),
+                is_generated: false,
+            },
+        );
+        assert!(
+            persist_snapshot_contents(&root, &snap, 1024, &central)
+                .unwrap_err()
+                .contains("unsafe snapshot path")
+        );
+
+        snap.files.clear();
+        snap.files.insert(
+            "missing.ts".to_string(),
+            autopsy_domain::FileUnit {
+                path: "missing.ts".to_string(),
+                language: "typescript".to_string(),
+                content_hash: "0".to_string(),
+                is_generated: false,
+            },
+        );
+        assert!(persist_snapshot_contents(&root, &snap, 1024, &central).is_err());
+
+        fs::write(root.join("big.bin"), vec![1u8; 32]).unwrap();
+        snap.files.clear();
+        snap.files.insert(
+            "big.bin".to_string(),
+            autopsy_domain::FileUnit {
+                path: "big.bin".to_string(),
+                language: "binary".to_string(),
+                content_hash: "0".to_string(),
+                is_generated: false,
+            },
+        );
+        assert!(
+            persist_snapshot_contents(&root, &snap, 8, &central)
+                .unwrap_err()
+                .contains("max_file_bytes")
+        );
+
+        assert!(
+            persist_snapshot_contents(&root, &snap, 1024, &central)
+                .unwrap_err()
+                .contains("changed during indexing")
+        );
+
+        let good_hash = blake3::hash(&[1u8; 32]).to_hex().to_string();
+        snap.files.get_mut("big.bin").unwrap().content_hash = good_hash;
+        persist_snapshot_contents(&root, &snap, 1024, &central).unwrap();
+
+        drop(central);
+        let _ = fs::remove_dir_all(root);
+        let _ = fs::remove_dir_all(data_dir);
+    }
 }
