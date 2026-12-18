@@ -251,3 +251,44 @@ where
     }
     out
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scan_extracts_env_config_queue_and_skips_ignored_dirs() {
+        let root = std::env::temp_dir().join(format!("autopsy_hc_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join("sub")).unwrap();
+        fs::create_dir_all(root.join("node_modules")).unwrap();
+        fs::write(
+            root.join("sub/a.ts"),
+            "const u = process.env.DB_URL;\nconst k = config.get(\"api.key\");\nconst queue = \"orders.v1\";\nconst q = \"SELECT * FROM users\";\n",
+        )
+        .unwrap();
+        fs::write(root.join("node_modules/x.ts"), "process.env.IGNORED;\n").unwrap();
+
+        let items = extract(&fs::read_to_string(root.join("sub/a.ts")).unwrap());
+        assert!(
+            items
+                .iter()
+                .any(|(k, v)| matches!(k, ResourceKind::EnvVar) && v == "DB_URL")
+        );
+        assert!(
+            items
+                .iter()
+                .any(|(k, v)| matches!(k, ResourceKind::ConfigKey) && v == "api.key")
+        );
+        assert!(
+            items
+                .iter()
+                .any(|(k, v)| matches!(k, ResourceKind::QueueTopic) && v == "orders.v1")
+        );
+
+        let mut files = Vec::new();
+        collect_files(&root, &mut files);
+        assert_eq!(files.len(), 1);
+        let _ = fs::remove_dir_all(&root);
+    }
+}

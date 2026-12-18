@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Round 10 coverage: `autopsy-domain` `98.32%`, `autopsy-impact` `95.68%`, `autopsy-hidden-coupling` `92.35%` (2026-12-18)
+
+- Added helper/variant tests across `autopsy-domain` (`91.10%` → **98.32%**, `469/477`), `autopsy-impact` (`93.07%` → **95.68%**, `643/672`), and `experimental/autopsy-hidden-coupling` (`81.17%` → **92.35%**, `169/183`). Evidence: `docs/evidence/110-phase9-real-testing-coverage.md` (Round 10).
+
 ### Round 9 coverage: `autopsy-protocol` 100%, `autopsy-schema-registry` 100%, `autopsy-test-impact` 99.77% (2026-12-18)
 
 - Closed targeted `lcov` gaps across 6 crates: `autopsy-protocol` (**100.00%**, `734/734`), `experimental/autopsy-schema-registry` (**100.00%**, `52/52`), `autopsy-test-impact` (**99.77%**, `853/855`), plus `autopsy-symbols`, `autopsy-evidence`, and `autopsy-plugin-api`. Evidence: `docs/evidence/110-phase9-real-testing-coverage.md` (Round 9).

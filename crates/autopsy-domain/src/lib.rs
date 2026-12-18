@@ -304,4 +304,22 @@ mod tests {
         let keys: Vec<&String> = files.keys().collect();
         assert_eq!(keys, vec!["src/a.rs", "src/z.rs"]);
     }
+
+    #[test]
+    fn edge_kind_display_covers_all_variants() {
+        for (kind, expected) in [
+            (EdgeKind::Contains, "contains"),
+            (EdgeKind::Imports, "imports"),
+            (EdgeKind::References, "references"),
+            (EdgeKind::Calls, "calls"),
+            (EdgeKind::Implements, "implements"),
+            (EdgeKind::Inherits, "inherits"),
+            (EdgeKind::ReadsSchema, "reads_schema"),
+            (EdgeKind::WritesSchema, "writes_schema"),
+            (EdgeKind::TestCovers, "test_covers"),
+            (EdgeKind::StatisticalCoChange, "statistical_co_change"),
+        ] {
+            assert_eq!(kind.to_string(), expected);
+        }
+    }
 }

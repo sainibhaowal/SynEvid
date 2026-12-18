@@ -952,4 +952,51 @@ mod tests {
             res.impacted_entities.len()
         );
     }
+
+    #[test]
+    fn edge_grade_from_score_and_grade_edge_variants() {
+        for g in [
+            EdgeGrade::Declared,
+            EdgeGrade::Resolved,
+            EdgeGrade::Inferred,
+            EdgeGrade::Structural,
+            EdgeGrade::NameLevel,
+            EdgeGrade::Unrated,
+        ] {
+            assert_eq!(EdgeGrade::from_score(g.score()), g);
+        }
+
+        let mk = |kind, coverage, prov: &str| Edge {
+            source: SymbolId::new("a"),
+            target: SymbolId::new("b"),
+            kind,
+            coverage,
+            provenance: prov.to_string(),
+            location: None,
+        };
+        assert_eq!(
+            grade_edge(&mk(EdgeKind::Calls, CoverageState::Unknown, "")),
+            EdgeGrade::Unrated
+        );
+        assert_eq!(
+            grade_edge(&mk(EdgeKind::Calls, CoverageState::Partial, "name_only")),
+            EdgeGrade::NameLevel
+        );
+        assert_eq!(
+            grade_edge(&mk(EdgeKind::Calls, CoverageState::Partial, "heuristic")),
+            EdgeGrade::Inferred
+        );
+        assert_eq!(
+            grade_edge(&mk(
+                EdgeKind::StatisticalCoChange,
+                CoverageState::Verified,
+                ""
+            )),
+            EdgeGrade::Inferred
+        );
+        assert_eq!(
+            grade_edge(&mk(EdgeKind::Inherits, CoverageState::Verified, "")),
+            EdgeGrade::Declared
+        );
+    }
 }

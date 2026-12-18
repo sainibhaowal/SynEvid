@@ -199,6 +199,18 @@ CI run for this change: recorded after push (see git history for this file).
 - `cargo fmt` & `cargo clippy --all-targets -- -D warnings` on all 6 crates: exit 0
 - `cargo llvm-cov -p autopsy-schema-registry -p autopsy-symbols -p autopsy-evidence -p autopsy-protocol -p autopsy-plugin-api -p autopsy-test-impact --all-targets --lcov`: exit 0
 
+## Round 10 — `autopsy-domain` `98.32%`, `autopsy-impact` `95.68%`, `autopsy-hidden-coupling` `92.35%` (2026-12-18)
+
+### Targeted tests added
+- `crates/autopsy-domain/src/finding.rs` & `src/lib.rs`: `finding_state_and_coverage_helpers_cover_all_variants` (`FindingState`, `FindingCoverageState` helpers) and `edge_kind_display_covers_all_variants` (all 10 `EdgeKind` `Display` arms) → `91.10%` → **98.32% (`469/477`, `8` missed)**.
+- `crates/autopsy-impact/src/lib.rs`: `edge_grade_from_score_and_grade_edge_variants` (`EdgeGrade::from_score` all 6 tiers + `grade_edge` variants) → `93.07%` → **95.68% (`643/672`, `29` missed)**.
+- `experimental/autopsy-hidden-coupling/src/lib.rs`: `scan_extracts_env_config_queue_and_skips_ignored_dirs` (`process.env.`, `config.get()`, queue topic, `node_modules` pruning) → `81.17%` → **92.35% (`169/183`, `14` missed)**.
+
+### Verification
+- `cargo fmt` & `cargo clippy --all-targets -- -D warnings` on all 3 crates: exit 0
+- `cargo llvm-cov -p autopsy-domain -p autopsy-hidden-coupling -p autopsy-impact --all-targets --lcov`: exit 0
+
+
 
 
 

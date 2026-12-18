@@ -343,3 +343,36 @@ pub struct HotFile {
     pub last_modified: u64,
     pub risk_score: f64,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finding_state_and_coverage_helpers_cover_all_variants() {
+        for s in [
+            FindingState::Verified,
+            FindingState::Pass,
+            FindingState::Fail,
+            FindingState::Warn,
+            FindingState::Partial,
+            FindingState::Unknown,
+            FindingState::Error,
+            FindingState::Unavailable,
+        ] {
+            assert_eq!(s.is_success(), matches!(s, FindingState::Pass));
+            assert_eq!(s.is_non_success(), !s.is_success());
+            let _ = s.is_finding();
+            assert!(!s.as_str().is_empty());
+        }
+        for c in [
+            FindingCoverageState::Verified,
+            FindingCoverageState::Partial,
+            FindingCoverageState::Unknown,
+            FindingCoverageState::Error,
+        ] {
+            assert_eq!(c.allows_pass(), matches!(c, FindingCoverageState::Verified));
+            assert_eq!(c.is_insufficient(), !c.allows_pass());
+        }
+    }
+}
