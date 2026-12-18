@@ -38,6 +38,19 @@
 - **Loose Galaxy (P10-03):** diagnosed AV-bound cold file opens (3.59 s raw sequential) vs 140.47 ms warm PASS after 2× preload worker oversubscription in `autopsy-temporal`; loose budget now gated in the CI performance-gate job (strict step). Packed regression-checked at 59.33 ms.
 - **CI (P10-11):** loose strict step added to `performance-gate`. **First runner execution green** via PR #29 / run 49067671937: Performance Gate job success on ubuntu-latest — packed p95 12.47 ms, loose 28.64 ms, SSE p95 0.043 ms, browse p95 0.280 ms, SIM2000 p95 0.787 ms (evidence 134 Item 4). Other red jobs in that run are pre-existing base failures (`coverage_gaps` in catalog/mining), verified from logs.
 
+## [0.7.8](https://github.com/sainibhaowal/SynEvid/compare/v0.7.7...v0.7.8) (2026-12-18)
+
+
+### Miscellaneous Chores
+
+* **dependabot:** ignore semver-major bumps for notify/jsonschema/schemars ([1287668](https://github.com/sainibhaowal/SynEvid/commit/12876687dceeb1749ac0205e198cff8814e52062))
+* **mcp:** bump @eslint/js from 9.39.5 to 10.0.1 in /apps/mcp-server ([961fcfa](https://github.com/sainibhaowal/SynEvid/commit/961fcfaa69c2fa20faae1119db1f0a7ee40f56ec))
+* **vscode:** bump @types/vscode from 1.146.0 to 1.150.0 in /apps/vscode-extension ([99384de](https://github.com/sainibhaowal/SynEvid/commit/99384defc8ad9b779aaec73a8b16f39ad4415316))
+* **web:** bump @types/node from 20.19.43 to 26.6.12 in /apps/web ([9f69af3](https://github.com/sainibhaowal/SynEvid/commit/9f69af37b4444e09c60a92e0ed2ed895f663001f))
+* **web:** bump @types/node from 20.19.43 to 26.6.12 in /apps/web ([f07bb50](https://github.com/sainibhaowal/SynEvid/commit/f07bb50798057641fd5f4c33d0b742f50b8779d7))
+* **web:** bump eslint from 9.39.5 to 10.17.0 in /apps/web ([ec44880](https://github.com/sainibhaowal/SynEvid/commit/ec4488008d7f14786f5313d5281eb14fe39fe6f7))
+* **web:** bump eslint from 9.39.5 to 10.17.0 in /apps/web ([d8448ea](https://github.com/sainibhaowal/SynEvid/commit/d8448ea0ffa5c112312ae34859b6beef3c362523))
+
 ## [0.7.7](https://github.com/sainibhaowal/SynEvid/compare/v0.7.6...v0.7.7) (2026-12-18)
 
 

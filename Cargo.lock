@@ -161,7 +161,7 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "autopsy-adapter-api"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -171,7 +171,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-adapter-c"
-version = "0.7.2"
+version = "0.7.8"
 dependencies = [
  "autopsy-adapter-api",
  "autopsy-domain",
@@ -184,7 +184,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-adapter-cpp"
-version = "0.7.2"
+version = "0.7.8"
 dependencies = [
  "autopsy-adapter-api",
  "autopsy-domain",
@@ -197,7 +197,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-adapter-csharp"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-adapter-api",
  "autopsy-domain",
@@ -211,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-adapter-go"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-adapter-api",
  "autopsy-domain",
@@ -224,7 +224,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-adapter-java"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-adapter-api",
  "autopsy-domain",
@@ -238,7 +238,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-adapter-python"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-adapter-api",
  "autopsy-domain",
@@ -251,7 +251,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-adapter-rust"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-adapter-api",
  "autopsy-domain",
@@ -264,7 +264,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-adapter-typescript"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-adapter-api",
  "autopsy-domain",
@@ -279,7 +279,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-behavior-research"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -289,7 +289,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-catalog"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -302,7 +302,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-cli"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-adapter-api",
  "autopsy-adapter-c",
@@ -351,7 +351,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-contracts"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -362,7 +362,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-contracts-distributed"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -423,7 +423,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-diff"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-domain",
  "autopsy-graph",
@@ -435,7 +435,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-domain"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "blake3",
  "serde",
@@ -461,7 +461,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-evidence"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -472,7 +472,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-git-engine"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-adapter-api",
  "autopsy-adapter-c",
@@ -501,7 +501,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-graph"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -513,7 +513,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-graph-layout"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-plugin-api",
  "blake3",
@@ -524,7 +524,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-hidden-coupling"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -535,7 +535,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-impact"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-domain",
  "autopsy-graph",
@@ -548,7 +548,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-incidents"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -559,7 +559,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-invariants"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-contracts",
  "autopsy-diff",
@@ -576,7 +576,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-mining"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-domain",
  "autopsy-temporal",
@@ -589,7 +589,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-plugin-api"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-adapter-api",
  "autopsy-domain",
@@ -615,7 +615,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-repo"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -629,7 +629,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-report"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-diff",
  "autopsy-domain",
@@ -643,7 +643,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-schema-registry"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -654,7 +654,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-storage"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-domain",
  "autopsy-evidence",
@@ -667,7 +667,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-symbols"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -677,7 +677,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-telemetry"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -688,7 +688,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-temporal"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -703,7 +703,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-test-impact"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -714,7 +714,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-wasm-plugin"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-domain",
  "autopsy-plugin-api",
@@ -726,7 +726,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-workspace-registry"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -4125,7 +4125,7 @@ dependencies = [
 
 [[package]]
 name = "synevid-lsp"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-cli",
  "autopsy-domain",
@@ -4135,7 +4135,7 @@ dependencies = [
 
 [[package]]
 name = "synevid-ui"
-version = "0.7.3"
+version = "0.7.8"
 dependencies = [
  "autopsy-cli",
  "autopsy-diff",
