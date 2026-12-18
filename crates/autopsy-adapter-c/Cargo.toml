@@ -11,4 +11,4 @@ autopsy-symbols = { path = "../autopsy-symbols" }
 serde = { workspace = true }
 thiserror = { workspace = true }
 tree-sitter = "0.27.0"
-tree-sitter-c = "0.23"
+tree-sitter-c = "0.24"
