@@ -403,4 +403,15 @@ mod tests {
         }
         hasher.finalize()
     }
+
+    #[test]
+    fn test_2d_layout_sets_zero_z() {
+        let layout = DeterministicForceLayout;
+        let nodes = vec!["a".to_string(), "b".to_string(), "c".to_string()];
+        let edges = vec![("a".to_string(), "b".to_string())];
+        let seed = *blake3::hash(b"seed-2d").as_bytes();
+        let coords = layout.compute_layout(&nodes, &edges, &seed, false).unwrap();
+        assert_eq!(coords.len(), 3);
+        assert!(coords.values().all(|c| c.z == 0.0));
+    }
 }

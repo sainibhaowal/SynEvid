@@ -1289,4 +1289,18 @@ invariants:
         assert!(!snapshot.files.contains_key("link.ts"));
         let _ = fs::remove_dir_all(&base);
     }
+
+    #[test]
+    fn test_create_snapshot_and_with_skipped_helpers() {
+        let s1 = create_snapshot(BTreeMap::new(), "rev1", "cfg1", "0.8.1");
+        assert!(s1.skipped_oversize_files.is_empty());
+        let s2 = create_snapshot_with_skipped(
+            BTreeMap::new(),
+            vec!["big.bin".to_string()],
+            "rev2",
+            "cfg1",
+            "0.8.1",
+        );
+        assert_eq!(s2.skipped_oversize_files, vec!["big.bin".to_string()]);
+    }
 }

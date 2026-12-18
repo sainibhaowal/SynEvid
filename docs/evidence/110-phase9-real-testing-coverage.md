@@ -210,6 +210,19 @@ CI run for this change: recorded after push (see git history for this file).
 - `cargo fmt` & `cargo clippy --all-targets -- -D warnings` on all 3 crates: exit 0
 - `cargo llvm-cov -p autopsy-domain -p autopsy-hidden-coupling -p autopsy-impact --all-targets --lcov`: exit 0
 
+## Round 11 — `autopsy-repo` `96.17%`, `autopsy-envelope` `90.26%`, `autopsy-graph-layout` 2D, `autopsy-invariants` API/severity (2026-12-18)
+
+### Targeted tests added
+- `crates/autopsy-repo/src/lib.rs`: `test_create_snapshot_and_with_skipped_helpers` (`create_snapshot`, `create_snapshot_with_skipped`) → `93.69%` → **96.17% (`880/915`, `35` missed)**.
+- `crates/autopsy-envelope/src/lib.rs`: `envelope_factory_helpers_cover_failure_unavailable_unknown_and_partial` (`helpers::{failure,unavailable,unknown,partial}`) → `84.24%` → **90.26% (`491/544`, `53` missed)**.
+- `crates/autopsy-graph-layout/src/lib.rs`: `test_2d_layout_sets_zero_z` (2D layout path, `z == 0.0`).
+- `crates/autopsy-invariants/src/lib.rs`: `api_compatibility_unknown_and_pass_and_parse_severity` (`api_compatibility` with `Unknown`/`Partial`/`Verified` + `parse_severity` + `matches_pattern("*")`).
+
+### Verification
+- `cargo fmt` & `cargo clippy --all-targets -- -D warnings` on all 4 crates: exit 0
+- `cargo llvm-cov -p autopsy-envelope -p autopsy-graph-layout -p autopsy-repo -p autopsy-invariants --all-targets --lcov`: exit 0
+
+
 
 
 

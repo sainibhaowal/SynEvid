@@ -957,4 +957,44 @@ invariants:
             res[0].0.message
         );
     }
+
+    #[test]
+    fn api_compatibility_unknown_and_pass_and_parse_severity() {
+        let yaml = r#"
+version: "1.0"
+invariants:
+  - id: api-compat
+    description: "API compat"
+    kind: api_compatibility
+    severity: warning
+"#;
+        let config = InvariantsConfig::from_yaml_str(yaml).unwrap();
+        let evaluator = InvariantEvaluator::new();
+        let graph = DependencyGraph::new();
+        let empty = BTreeMap::new();
+
+        for cov in [
+            CoverageState::Unknown,
+            CoverageState::Partial,
+            CoverageState::Verified,
+        ] {
+            let ctx = EvaluationContext {
+                snapshot_id: SnapshotId::new("snap_api"),
+                analyzer_version: "0.0.1",
+                graph: &graph,
+                baseline_graph: Some(&graph),
+                diff: None,
+                contracts_before: &empty,
+                contracts_after: &empty,
+                coverage_state: cov,
+            };
+            let res = evaluator.evaluate(&config, &ctx).unwrap();
+            assert_eq!(res[0].0.status, FindingStatus::Unknown);
+        }
+
+        assert_eq!(parse_severity("error"), Severity::Error);
+        assert_eq!(parse_severity("warning"), Severity::Warning);
+        assert_eq!(parse_severity("info"), Severity::Info);
+        assert!(matches_pattern("src/a.ts", "*"));
+    }
 }

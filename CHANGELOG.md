@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Round 11 coverage: `autopsy-repo` `96.17%`, `autopsy-envelope` `90.26%`, `graph-layout`, `invariants` (2026-12-18)
+
+- Added tests across `autopsy-repo` (`93.69%` → **96.17%**, `880/915`), `autopsy-envelope` (`84.24%` → **90.26%**, `491/544`), `autopsy-graph-layout` (2D layout), and `autopsy-invariants` (`api_compatibility`, `parse_severity`, `matches_pattern`). Evidence: `docs/evidence/110-phase9-real-testing-coverage.md` (Round 11).
+
 ### Round 10 coverage: `autopsy-domain` `98.32%`, `autopsy-impact` `95.68%`, `autopsy-hidden-coupling` `92.35%` (2026-12-18)
 
 - Added helper/variant tests across `autopsy-domain` (`91.10%` → **98.32%**, `469/477`), `autopsy-impact` (`93.07%` → **95.68%**, `643/672`), and `experimental/autopsy-hidden-coupling` (`81.17%` → **92.35%**, `169/183`). Evidence: `docs/evidence/110-phase9-real-testing-coverage.md` (Round 10).

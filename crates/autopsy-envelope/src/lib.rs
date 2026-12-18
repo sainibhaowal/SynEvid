@@ -752,6 +752,38 @@ mod tests {
         let s = serde_json::to_string(&Probe { ts: None }).unwrap();
         assert_eq!(s, r#"{"ts":null}"#);
     }
+
+    #[test]
+    fn envelope_factory_helpers_cover_failure_unavailable_unknown_and_partial() {
+        let f = helpers::failure(
+            "op-1".into(),
+            "0.8.1".into(),
+            serde_json::json!({}),
+            Some("r1".into()),
+            Some("s1".into()),
+            "boom".into(),
+        )
+        .unwrap();
+        assert_eq!(f.verdict, Verdict::Fail);
+        let u = helpers::unavailable("op-2".into(), "0.8.1".into(), "down".into()).unwrap();
+        assert_eq!(u.verdict, Verdict::Unavailable);
+        let unk = helpers::unknown(
+            "op-3".into(),
+            "0.8.1".into(),
+            serde_json::json!({}),
+            "dynamic".into(),
+        )
+        .unwrap();
+        assert_eq!(unk.verdict, Verdict::Unknown);
+        let p = helpers::partial(
+            "op-4".into(),
+            "0.8.1".into(),
+            serde_json::json!({}),
+            "truncated".into(),
+        )
+        .unwrap();
+        assert_eq!(p.verdict, Verdict::Partial);
+    }
 }
 
 /// TypeScript type generation for client consumption
