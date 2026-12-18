@@ -6,6 +6,16 @@
 - Fresh release baselines on this host (evidence 132): F-PACK5000 122.95/122.96 ms PASS (1 spike FAIL in 3 runs), F-LOOSE5000 573.59 ms FAIL on Windows, F-SSE p95 0.503 ms PASS, F-SIM2000 p95 10.203 ms PASS, F-FRAME 39.94 ms PASS, F-BROWSE1000 p95 7.879 ms PASS. (An unrelated in-flight `tests/parity` restructure briefly blocked reruns; resolved same day by its own workstream, untouched by this prep.)
 - Aligned tracking docs: F-009/F-010 (`19_CURRENT_FINDINGS_REGISTER.md`), TR-020 (`15_TRACEABILITY_MATRIX.md`), gate-number alias note (`00_MASTER_PRODUCTION_PROGRAM.md`), performance wiring summary (`26_EXACT_CODE_WIRING_MAP.md`), P10 rows (`docs/requirements/TRACEABILITY.md`). No engine, UI, or canvas code changed.
 
+## [0.7.8](https://github.com/sainibhaowal/SynEvid/compare/v0.7.7...v0.7.8) (2026-12-18)
+
+
+### Miscellaneous Chores
+
+* **mcp:** bump @eslint/js from 9.39.5 to 10.0.1 in /apps/mcp-server ([961fcfa](https://github.com/sainibhaowal/SynEvid/commit/961fcfaa69c2fa20faae1119db1f0a7ee40f56ec))
+* **mcp:** bump typescript-eslint from 8.75.0 to 8.76.0 in /apps/mcp-server ([5503edb](https://github.com/sainibhaowal/SynEvid/commit/5503edb62dbacd55bcbb35d60ebfd157a44a1465))
+* **mcp:** bump typescript-eslint in /apps/mcp-server ([b5d33ca](https://github.com/sainibhaowal/SynEvid/commit/b5d33ca3329a201059e6a224cfddb31ac64493f9))
+* **vscode:** bump @types/vscode from 1.146.0 to 1.150.0 in /apps/vscode-extension ([99384de](https://github.com/sainibhaowal/SynEvid/commit/99384defc8ad9b779aaec73a8b16f39ad4415316))
+
 ## [0.7.7](https://github.com/sainibhaowal/SynEvid/compare/v0.7.6...v0.7.7) (2026-12-18)
 
 
