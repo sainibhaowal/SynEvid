@@ -94,7 +94,7 @@ test('FR-P2-002: All 8 workspaces expose their navigation controls and shortcuts
     'ws-repos', 'ws-canvas', 'ws-simulator', 'ws-git',
     'ws-trajectory', 'ws-gates', 'ws-ai', 'ws-settings',
   ]) assert.ok(page.includes(workspaceId), `Workspace ${workspaceId} must be declared`);
-  assert.ok(page.includes('onClick={() => setActiveWorkspace(ws.id)}'), 'Workspace rail buttons must select their workspace');
+  assert.match(page, /onClick=\{\(\) => \{\s*setActiveWorkspace\(ws\.id\);/, 'Workspace rail buttons must select their workspace');
   assert.match(page, /Alt\+8/);
 });
 
