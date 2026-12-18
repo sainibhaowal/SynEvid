@@ -135,7 +135,7 @@ export const WORKSPACE_MANUALS: Record<string, WorkspaceManual> = {
             {
               name: 'Refresh Telemetry (RefreshCw)',
               action: 'Forces a fresh pull of all telemetry metrics.',
-              details: 'Executes parallel fetch of /api/status, /api/v1/repos/list, and /api/v1/files in <50ms.'
+              details: 'Executes parallel fetch of /api/status, /api/v1/repos/list, and /api/v1/files; each response carries its measured latency (simulation target: at or below 50 ms, reported per run).'
             }
           ],
           developerAndArchitecture: 'Adheres to ARCH_NO_CORE_TO_MCP and FR-026. Uses SQLite WAL mode with auto-recovery (ERR-STORAGE-102). In-memory cache invalidation ensures switching repositories immediately purges outdated graph coords.',
@@ -171,7 +171,7 @@ export const WORKSPACE_MANUALS: Record<string, WorkspaceManual> = {
         content: {
           summary: 'Celestial WebGL dependency visualization with byte-identical force coordinates and interactive Ego-Network tracing.',
           whatIsIt: 'The Code Universe renders your repository as an interactive 3D celestial cluster. Each sphere node represents a source file or exported symbol, and connecting filaments represent semantic relationships: function calls, imports, class inheritance, and module references. Unlike standard D3 force graphs that drift on every page reload, SynEvid uses a 100% deterministic layout.',
-          howItWorks: 'The layout algorithm calculates electrostatic repulsion between nodes and Hooke spring attraction along edges. The simulation is seeded with a 256-bit BLAKE3 hash of the graph structure. Coordinates (x, y, z) are normalized into a [-1.0, 1.0] bounding sphere and rendered at 60 FPS via Three.js with bloom shaders.',
+          howItWorks: 'The layout algorithm calculates electrostatic repulsion between nodes and Hooke spring attraction along edges. The simulation is seeded with a 256-bit BLAKE3 hash of the graph structure. Coordinates (x, y, z) are normalized into a [-1.0, 1.0] bounding sphere and rendered via Three.js; presented FPS is measured by the frame meter when available and otherwise shown as not measured.',
           diagramTitle: 'Deterministic Force-Directed Pipeline',
           diagramSteps: [
             { label: '1. AST Call Graph', sublabel: 'Extract Nodes & Edges', badge: 'Tree-Sitter', color: 'cyan' },
@@ -255,16 +255,16 @@ export const WORKSPACE_MANUALS: Record<string, WorkspaceManual> = {
   'ws-simulator': {
     workspaceId: 'ws-simulator',
     workspaceName: 'Real-Time Blast Simulator',
-    shortDescription: 'In-memory pre-write guardrail evaluating broken callers, arity mismatches, and contract breaks in <50ms.',
+    shortDescription: 'In-memory pre-write guardrail evaluating broken callers, arity mismatches, and contract breaks; measured latency is returned with every simulation (target: at or below 50 ms).',
     sections: [
       {
         id: 'simulator-guardrails',
         title: '1. In-Flight Edit Simulation & Verification',
         badge: 'Pre-Write Guardrail',
         content: {
-          summary: 'Sub-50ms unsaved AST evaluation detecting broken callers and contract drift before files are touched on disk.',
+          summary: 'Unsaved AST evaluation detecting broken callers and contract drift before files are touched on disk, with measured latency returned per run.',
           whatIsIt: 'The Blast Simulator is a pre-write guardrail designed for human engineers and autonomous AI agents. Before you save a file to disk or commit a change, the simulator evaluates the unsaved buffer in memory, immediately calculating which downstream callers break, what lines fail, and whether dead code is created.',
-          howItWorks: 'The simulation endpoint (`POST /api/v1/simulate/edit`) receives the unsaved buffer. SynEvid creates a transient AST in memory, diffs modified signatures against the baseline snapshot, queries known incoming call sites, and returns broken callers, arity errors, and dead code diagnostics in <50ms without touching disk.',
+          howItWorks: 'The simulation endpoint (`POST /api/v1/simulate/edit`) receives the unsaved buffer. SynEvid creates a transient AST in memory, diffs modified signatures against the baseline snapshot, queries known incoming call sites, and returns broken callers, arity errors, and dead code diagnostics without touching disk; the measured computation latency is included in the response.',
           diagramTitle: 'Pre-Write Guardrail Execution Loop',
           diagramSteps: [
             { label: '1. Unsaved Buffer', sublabel: 'In-memory edit patch', badge: 'Zero-Disk-Write', color: 'cyan' },
@@ -289,7 +289,7 @@ export const WORKSPACE_MANUALS: Record<string, WorkspaceManual> = {
           },
           infoCards: [
             {
-              title: 'Sub-50ms Evaluation Speed',
+              title: 'Measured Evaluation Latency',
               badge: 'Ultra Fast',
               color: 'emerald',
               points: [
@@ -330,7 +330,7 @@ export const WORKSPACE_MANUALS: Record<string, WorkspaceManual> = {
           developerAndArchitecture: 'Enforces FR-026 (Read-Only Analyzer Engine). Implemented in Rust with zero subprocess execution. Supports TypeScript, JavaScript, Rust, Python, Go, Java, and C# signatures.',
           evidenceAndInvariants: [
             'FR-026: Commands must never mutate source code or git history.',
-            'NFR-004: Sub-50ms simulation response latency for instant agent feedback.'
+            'NFR-004: simulation latency target at or below 50 ms; the measured latency is returned with every simulation and shown as not measured when absent.'
           ],
           practicalExamples: [
             {
@@ -673,7 +673,7 @@ export const WORKSPACE_MANUALS: Record<string, WorkspaceManual> = {
             headers: ['Operation', 'Standard AI Workflow (Without SynEvid)', 'SynEvid Phase 4 Working Cache', 'Token Savings'],
             rows: [
               ['Finding Callers', 'AI re-reads entire source context', 'SynEvid returns the persisted graph receipt', 'Measured'],
-              ['In-Flight Edit Test', 'AI saves to disk and runs the suite', 'Simulates in memory in <50ms and returns authoritative evidence', 'Measured'],
+              ['In-Flight Edit Test', 'AI saves to disk and runs the suite', 'Simulates in memory, returns authoritative evidence with measured latency', 'Measured'],
               ['Repeated Query', 'AI re-queries and redumps the full payload', 'Returns UNCHANGED_SINCE_PREVIOUS_STEP', 'Measured'],
               ['Six-Turn Refactor Loop', 'Six full responses', 'One full receipt plus five compact pointers', 'Must be ≥60%']
             ]
@@ -735,7 +735,7 @@ export const WORKSPACE_MANUALS: Record<string, WorkspaceManual> = {
                 'Prompt agent: "Refactor PaymentService using SynEvid guardrails".',
                 'Observe real-time Tokens Saved counter incrementing in the cockpit.'
               ],
-              expectedOutcome: 'Agent refactors code with sub-50ms simulation feedback and a measured six-turn cache reduction that satisfies the ≥60% Phase 4 gate.'
+              expectedOutcome: 'Agent refactors code with measured-latency simulation feedback (target at or below 50 ms) and a measured six-turn cache reduction that satisfies the ≥60% Phase 4 gate.'
             }
           ]
         }

@@ -13,6 +13,7 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { api, FsBrowseResponse, FsDirectoryEntry, normalizeCrossPlatformPath } from '@/lib/api';
+import { FocusTrap } from '@/components/evidence/AccessibilityPrimitives';
 
 interface ConnectRepoModalProps {
   isOpen: boolean;
@@ -172,7 +173,13 @@ export default function ConnectRepoModal({ isOpen, onClose, onConnected }: Conne
         className="hidden"
       />
 
-      <div className="w-full max-w-xl rounded-2xl bg-[var(--card)] border border-[var(--border-subtle)] p-5 md:p-6 shadow-2xl space-y-4">
+      <FocusTrap
+        onEscape={onClose}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="connect-repo-title"
+        className="w-full max-w-xl rounded-2xl bg-[var(--card)] border border-[var(--border-subtle)] p-5 md:p-6 shadow-2xl space-y-4"
+      >
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)]">
           <div className="flex items-center space-x-2.5">
@@ -180,7 +187,7 @@ export default function ConnectRepoModal({ isOpen, onClose, onConnected }: Conne
               <FolderGit2 className="w-full h-full text-sky-600 dark:text-cyan-400" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-[var(--text-primary)]">Connect Local Repository</h3>
+              <h2 id="connect-repo-title" className="text-sm font-bold text-[var(--text-primary)]">Connect Local Repository</h2>
               <p className="text-[11px] text-[var(--text-muted)]">Select or browse any codebase on this machine</p>
             </div>
           </div>
@@ -197,7 +204,7 @@ export default function ConnectRepoModal({ isOpen, onClose, onConnected }: Conne
           {/* Path Input & Native OS Picker Button */}
           <div>
             <div className="flex items-center justify-between mb-1.5">
-              <label className="text-[var(--text-secondary)] font-semibold flex items-center gap-1.5">
+              <label htmlFor="connect-root-path" className="text-[var(--text-secondary)] font-semibold flex items-center gap-1.5">
                 <FolderOpen className="w-3.5 h-3.5 text-sky-600 dark:text-cyan-400" />
                 Folder Root Path (Absolute OS Path):
               </label>
@@ -212,6 +219,7 @@ export default function ConnectRepoModal({ isOpen, onClose, onConnected }: Conne
             </div>
             <div className="flex gap-2">
               <input
+                id="connect-root-path"
                 type="text"
                 value={rootPath}
                 onChange={(e) => {
@@ -220,7 +228,7 @@ export default function ConnectRepoModal({ isOpen, onClose, onConnected }: Conne
                 }}
                 placeholder="/home/user/project or C:\project"
                 required
-                className="flex-1 p-2.5 rounded-xl bg-[var(--card-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-sky-500 dark:focus:border-cyan-500 text-xs"
+                className="flex-1 p-2.5 rounded-xl bg-[var(--card-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:border-sky-500 dark:focus:border-cyan-500 text-xs"
               />
               <button
                 type="button"
@@ -310,21 +318,22 @@ export default function ConnectRepoModal({ isOpen, onClose, onConnected }: Conne
 
           {/* Optional Display Name */}
           <div>
-            <label className="block text-[var(--text-secondary)] font-semibold mb-1 text-[11px]">
+            <label htmlFor="connect-display-name" className="block text-[var(--text-secondary)] font-semibold mb-1 text-[11px]">
               Display Name (Optional alias):
             </label>
             <input
+              id="connect-display-name"
               type="text"
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
               placeholder="e.g. My Next.js Web App"
-              className="w-full p-2.5 rounded-xl bg-[var(--card-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-sky-500 dark:focus:border-cyan-500 text-xs"
+              className="w-full p-2.5 rounded-xl bg-[var(--card-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:border-sky-500 dark:focus:border-cyan-500 text-xs"
             />
           </div>
 
           {/* Error Message */}
           {errorMsg && (
-            <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-500 text-[11px]">
+            <div role="alert" className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-500 text-[11px]">
               {errorMsg}
             </div>
           )}
@@ -348,7 +357,7 @@ export default function ConnectRepoModal({ isOpen, onClose, onConnected }: Conne
             </button>
           </div>
         </form>
-      </div>
+      </FocusTrap>
     </div>
   );
 }

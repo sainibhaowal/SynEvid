@@ -634,12 +634,14 @@ Every time an AI coding session closes (`autopsy session close`) or the Claude C
 
 Both human developers and subsequent AI agent turns read `.autopsy/runs/latest.md` (or `autopsy session report`) to inspect the exact starting snapshot, ending snapshot, ordered verification steps, verdict (`PASS` / `FAIL` / `INCOMPLETE`), and concrete `next_agent_guidance` so subsequent turns never repeat prior mistakes.
 
-**Language coverage:** TypeScript/JavaScript, Python, **Go, and Rust** adapters (all
-deterministic, tree-sitter, conformance-tested). Others land only when a
-design partner requires one — breadth deliberately follows demand.
+**Language coverage:** TypeScript/JavaScript, Python, Go, Rust, Java/Kotlin,
+C#, **C, and C++** adapters (all deterministic, tree-sitter, conformance-tested;
+C/C++ added 2026-12-13, see `docs/evidence/133-phase11-playwright-mutation-adapters.md`).
+Breadth still follows the one-deep-first rule — each language ships with
+conformance suites and honest `Unknown`/`Partial` coverage before the next.
 
 ### Prove it's working on your machine (60-second self-check)
-Run these verbatim against any TypeScript/JavaScript, Python, Go, or Rust repo. Every step has an
+Run these verbatim against any supported-language repo. Every step has an
 unmistakable pass signal — no trust required:
 
 ```bash

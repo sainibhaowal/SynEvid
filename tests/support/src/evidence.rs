@@ -40,9 +40,9 @@ pub fn load_golden(name: &str) -> Result<EvidenceEnvelope> {
     let path = golden_path(name);
     let bytes = fs::read(&path)
         .map_err(|e| anyhow::anyhow!("reading golden {} failed: {e}", path.display()))?;
-    // Golden files are JSON-serialized envelopes (see tests_fixtures_gen:
-    // bincode v1 cannot encode serde_json::Value payloads). Fall back to
-    // bincode for any legacy binary goldens.
+    // Golden files are JSON-serialized envelopes (see tests_fixtures_gen) so
+    // they stay stable across bincode wire-format versions. Fall back to
+    // bincode for any binary goldens.
     if let Ok(env) = serde_json::from_slice::<EvidenceEnvelope>(&bytes) {
         return Ok(env);
     }

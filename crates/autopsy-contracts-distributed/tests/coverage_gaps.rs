@@ -179,10 +179,7 @@ fn pointer_walks_arrays_objects_and_escapes() {
         "~1 -> /, ~0 -> ~ (order matters)"
     );
     assert_eq!(d.pointer(""), Some(&d.root));
-    assert_eq!(
-        d.pointer("/"),
-        Some(&d.root).filter(|_| false).or(d.pointer("/"))
-    );
+    assert_eq!(d.pointer("/"), false.then_some(&d.root).or(d.pointer("/")));
 }
 
 #[test]

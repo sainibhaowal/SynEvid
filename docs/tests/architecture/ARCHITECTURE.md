@@ -239,7 +239,7 @@ pub fn verify_receipt(envelope: &EvidenceEnvelope) -> Result<()> {
        │
        ▼
 ┌─────────────┐
-│   web       │ ──► npm ci, playwright install, build, daemon, Playwright (16 configs)
+│   web       │ ──► npm ci, playwright install, daemon, Playwright per-PR scope (a11y + states, gated); weekly full suite separate
 └─────────────┘
        │
        ▼
@@ -261,11 +261,20 @@ pub fn verify_receipt(envelope: &EvidenceEnvelope) -> Result<()> {
 ### Jobs
 | Job | Runner | Dependencies |
 |-----|--------|--------------|
-| `rust` | ubuntu-latest | — |
-| `web` | ubuntu-latest | `rust` |
-| `electron` | windows-latest | `rust` |
-| `coverage` | ubuntu-latest | `rust`, `web` |
-| `gate` | ubuntu-latest | `rust`, `web`, `electron` |
+| `rust-format` / `rust-clippy` / `static-analysis` | ubuntu-latest | — |
+| `rust-test` (3-OS matrix) / `doc-test` | ubuntu/windows/macos | — |
+| `coverage` | ubuntu-latest | — |
+| `benchmarks` | ubuntu-latest | — |
+| `build-release` | ubuntu-latest | — |
+| `node-test` | ubuntu-latest | `build-release` |
+| `playwright` (per-PR: a11y + states, gated) | ubuntu-latest | `build-release` |
+| `electron` | windows-latest | — |
+| `verify-arch` / `verify-determinism` | ubuntu-latest | — |
+| `gate-g9` | ubuntu-latest | `build-release` |
+
+Weekly/scheduled (separate workflows): `mutation.yml` (≥80% gate,
+evidence 133), `playwright-full.yml` (full suites, `continue-on-error`
+until weekly-only specs are rewritten).
 
 ---
 
@@ -379,14 +388,25 @@ adapter crates (independent):
 ## Extension Points
 
 ### Language Adapters
-Implement `LanguageAdapter` trait:
+Implement `LanguageAdapter` trait (see `docs/tests/guides/ADAPTER_GUIDE.md`
+for the full contract + wiring checklist):
 ```rust
-pub trait LanguageAdapter {
-    fn file_extensions(&self) -> &[&str];
-    fn language_name(&self) -> &str;
-    fn analyze(&self, ctx: ParseContext) -> Result<ParsedFile>;
+pub trait LanguageAdapter: Send + Sync {
+    fn language_id(&self) -> &str;
+    fn version(&self) -> &str;
+    fn capabilities(&self) -> &AdapterCapabilities;
+    fn discover(&self, path: &Path) -> bool;
+    fn parse(&self, context: &ParseContext, file: &FileUnit, content: &str)
+        -> Result<ParsedFile, AdapterError>;
+    fn extract_symbols(&self, parsed: &ParsedFile) -> Result<Vec<Symbol>, AdapterError>;
+    fn extract_edges(&self, parsed: &ParsedFile,
+        symbol_index: &BTreeMap<String, SymbolId>) -> Result<Vec<Edge>, AdapterError>;
+    fn extract_contracts(&self, parsed: &ParsedFile) -> Result<Vec<Contract>, AdapterError>;
 }
 ```
+
+Registered adapters: TypeScript/JavaScript, Python, Go, Rust,
+Java/Kotlin, C#, C, C++ (evidence 133 for C/C++).
 
 ### Storage Engines
 Implement `StorageEnginePlugin`:

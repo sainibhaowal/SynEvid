@@ -1,0 +1,8 @@
+================================================================================
+ SYNEVID LOCAL WEB DASHBOARD & REACTIVE DAEMON (Code Autopsy v0.2.0)
+================================================================================
+ Listening on: http://127.0.0.1:3333
+ Repository  : .
+ Invariant   : Offline reactive daemon (zero external network, 100% deterministic)
+================================================================================
+Press Ctrl+C to stop.

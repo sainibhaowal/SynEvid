@@ -70,11 +70,11 @@ export default function InvariantVerificationSection({ findings }: InvariantVeri
           <table className="w-full text-left text-xs font-mono">
             <thead>
               <tr className="border-b border-[var(--border-subtle)] text-[var(--text-muted)]">
-                <th className="pb-3 font-semibold">Status</th>
-                <th className="pb-3 font-semibold">Severity</th>
-                <th className="pb-3 font-semibold">Rule Identifier</th>
-                <th className="pb-3 font-semibold">Policy Message</th>
-                <th className="pb-3 font-semibold text-right">Target Scope</th>
+                <th scope="col" className="pb-3 font-semibold">Status</th>
+                <th scope="col" className="pb-3 font-semibold">Severity</th>
+                <th scope="col" className="pb-3 font-semibold">Rule Identifier</th>
+                <th scope="col" className="pb-3 font-semibold">Policy Message</th>
+                <th scope="col" className="pb-3 font-semibold text-right">Target Scope</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">

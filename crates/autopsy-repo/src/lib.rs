@@ -294,6 +294,9 @@ pub fn classify_language(path: &Path) -> String {
         Some("java") => "java".to_string(),
         Some("kt") | Some("kts") => "kotlin".to_string(),
         Some("cs") => "csharp".to_string(),
+        Some("c") | Some("h") => "c".to_string(),
+        Some("cpp") | Some("cc") | Some("cxx") | Some("c++") | Some("hpp") | Some("hh")
+        | Some("hxx") | Some("h++") => "cpp".to_string(),
         Some("json") => "json".to_string(),
         Some("toml") => "toml".to_string(),
         Some("yaml") | Some("yml") => "yaml".to_string(),
@@ -317,6 +320,8 @@ pub fn is_text_language(lang: &str) -> bool {
             | "java"
             | "kotlin"
             | "csharp"
+            | "c"
+            | "cpp"
             | "json"
             | "toml"
             | "yaml"
@@ -998,5 +1003,290 @@ directory = ".autopsy/cache"
             vec!["main.ts"]
         );
         let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    // ---- Mutation-killing tests (measured baseline: see mutants.out) ----
+
+    #[test]
+    fn test_load_from_file_missing_valid_and_parse_error() {
+        // Missing file must be ConfigNotFound (not Ok(default), not Io).
+        assert!(matches!(
+            AutopsyConfig::load_from_file(Path::new("definitely_missing_autopsy_config.toml")),
+            Err(RepoError::ConfigNotFound(_))
+        ));
+        assert!(matches!(
+            InvariantsConfig::load_from_file(Path::new("definitely_missing_invariants.yml")),
+            Err(RepoError::ConfigNotFound(_))
+        ));
+
+        let dir = std::env::temp_dir().join(format!("synevid_test_loadcfg_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let cfg_path = dir.join("autopsy.toml");
+        fs::write(
+            &cfg_path,
+            "config_version = \"0.0.1\"\n[repository]\nroots = [\".\"]\nexclude = []\n[analysis]\ndefault_profile = \"pr\"\nmax_traversal_nodes = 10\n[cache]\ndirectory = \".autopsy/cache\"\n",
+        )
+        .unwrap();
+        let loaded = AutopsyConfig::load_from_file(&cfg_path).unwrap();
+        assert_eq!(loaded.config_version, "0.0.1");
+
+        let bad_path = dir.join("bad.toml");
+        fs::write(&bad_path, "this is [not toml").unwrap();
+        assert!(matches!(
+            AutopsyConfig::load_from_file(&bad_path),
+            Err(RepoError::ConfigParseError { .. })
+        ));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_validate_accepts_safe_relative_roots() {
+        // Kills && -> || at the root-safety check: safe non-"." roots are Ok.
+        let mut config = AutopsyConfig::default();
+        config.repository.roots = vec!["src".to_string()];
+        assert!(config.validate(Path::new("autopsy.toml")).is_ok());
+        config.repository.roots = vec![".".to_string(), "packages/core".to_string()];
+        assert!(config.validate(Path::new("autopsy.toml")).is_ok());
+    }
+
+    #[test]
+    fn test_content_hash_stable_and_sensitive() {
+        let base = AutopsyConfig::default();
+        let hash = base.content_hash();
+        assert_eq!(hash.len(), 64);
+        assert_eq!(hash, base.content_hash());
+
+        let mut other = base.clone();
+        other.cache.directory = ".autopsy/other".to_string();
+        assert_ne!(hash, other.content_hash());
+
+        let mut other2 = base.clone();
+        other2.analysis.max_file_bytes += 1;
+        assert_ne!(hash, other2.content_hash());
+
+        let mut other3 = base.clone();
+        other3.analysis.max_traversal_nodes += 1;
+        assert_ne!(hash, other3.content_hash());
+    }
+
+    #[test]
+    fn test_invariants_validate_rejects_invalid_id_chars() {
+        let bad_char = r#"
+version: "0.0.1"
+invariants:
+  - id: bad.id
+    description: test
+    kind: test
+    severity: error
+"#;
+        let config: InvariantsConfig = serde_yaml::from_str(bad_char).unwrap();
+        assert!(config.validate(Path::new("invariants.yml")).is_err());
+
+        let empty_id = r#"
+version: "0.0.1"
+invariants:
+  - id: ""
+    description: test
+    kind: test
+    severity: error
+"#;
+        let config: InvariantsConfig = serde_yaml::from_str(empty_id).unwrap();
+        assert!(config.validate(Path::new("invariants.yml")).is_err());
+
+        let good_ids = r#"
+version: "0.0.1"
+invariants:
+  - id: ARCH_NO_CORE-TO_MCP_1
+    description: test
+    kind: test
+    severity: warning
+"#;
+        let config: InvariantsConfig = serde_yaml::from_str(good_ids).unwrap();
+        assert!(config.validate(Path::new("invariants.yml")).is_ok());
+    }
+
+    #[test]
+    fn test_classify_language_table() {
+        let cases: &[(&str, &str)] = &[
+            ("a.ts", "typescript"),
+            ("a.tsx", "typescript"),
+            ("a.mts", "typescript"),
+            ("a.cts", "typescript"),
+            ("a.js", "javascript"),
+            ("a.jsx", "javascript"),
+            ("a.mjs", "javascript"),
+            ("a.cjs", "javascript"),
+            ("a.rs", "rust"),
+            ("a.py", "python"),
+            ("a.go", "go"),
+            ("a.java", "java"),
+            ("a.kt", "kotlin"),
+            ("a.kts", "kotlin"),
+            ("a.cs", "csharp"),
+            ("a.c", "c"),
+            ("a.h", "c"),
+            ("a.cpp", "cpp"),
+            ("a.cc", "cpp"),
+            ("a.cxx", "cpp"),
+            ("a.c++", "cpp"),
+            ("a.hpp", "cpp"),
+            ("a.hh", "cpp"),
+            ("a.hxx", "cpp"),
+            ("a.h++", "cpp"),
+            ("a.json", "json"),
+            ("a.toml", "toml"),
+            ("a.yaml", "yaml"),
+            ("a.yml", "yaml"),
+            ("a.md", "markdown"),
+            ("a.html", "html"),
+            ("a.css", "css"),
+            ("a.txt", "txt"),
+            ("Makefile", "unknown"),
+        ];
+        for (path, expected) in cases {
+            assert_eq!(classify_language(Path::new(path)), *expected, "path {path}");
+        }
+    }
+
+    #[test]
+    fn test_is_text_language_table() {
+        for lang in [
+            "typescript",
+            "javascript",
+            "rust",
+            "go",
+            "python",
+            "java",
+            "kotlin",
+            "csharp",
+            "c",
+            "cpp",
+            "json",
+            "toml",
+            "yaml",
+            "markdown",
+            "html",
+            "css",
+        ] {
+            assert!(is_text_language(lang), "{lang} must be text");
+        }
+        for lang in ["", "unknown", "binary", "C", "CPP", "text"] {
+            assert!(!is_text_language(lang), "{lang} must not be text");
+        }
+    }
+
+    #[test]
+    fn test_normalize_line_endings_cases() {
+        assert_eq!(normalize_line_endings(b"a\nb\n"), b"a\nb\n".to_vec());
+        assert_eq!(normalize_line_endings(b"a\r\nb\r\n"), b"a\nb\n".to_vec());
+        assert_eq!(normalize_line_endings(b"a\r"), b"a\r".to_vec());
+        assert_eq!(normalize_line_endings(b"\r"), b"\r".to_vec());
+        assert_eq!(normalize_line_endings(b"a\rb"), b"a\rb".to_vec());
+        assert_eq!(normalize_line_endings(b"\r\n"), b"\n".to_vec());
+        assert_eq!(normalize_line_endings(b""), b"".to_vec());
+        assert_eq!(normalize_line_endings(b"a\r\n\r\nb"), b"a\n\nb".to_vec());
+        assert_eq!(normalize_line_endings(b"a\r\n\rb"), b"a\n\rb".to_vec());
+    }
+
+    #[test]
+    fn test_is_generated_code_markers() {
+        assert!(is_generated_code(b"// @generated\ncode"));
+        assert!(is_generated_code(b"// @auto-generated by tool\ncode"));
+        assert!(is_generated_code(b"// DO NOT EDIT\ncode"));
+        assert!(is_generated_code(b"<auto-generated />"));
+        assert!(!is_generated_code(b"export const x = 1;"));
+        assert!(!is_generated_code(b"\xff\xfe binary \x00"));
+        // Marker beyond the 4096-byte inspection window is not detected.
+        let mut big = vec![b'x'; 5000];
+        big.extend_from_slice(b"@generated");
+        assert!(!is_generated_code(&big));
+        assert!(!is_generated_code(b""));
+    }
+
+    #[test]
+    fn test_file_set_digest_sensitivity() {
+        let unit = |language: &str, hash: &str, generated: bool| FileUnit {
+            path: "a.ts".to_string(),
+            language: language.to_string(),
+            content_hash: hash.to_string(),
+            is_generated: generated,
+        };
+        let mut base = BTreeMap::new();
+        base.insert("a.ts".to_string(), unit("typescript", "h1", false));
+        let digest = compute_file_set_digest(&base);
+        assert_eq!(digest.len(), 64);
+        assert_ne!(digest, "xyzzy");
+
+        let mut by_lang = BTreeMap::new();
+        by_lang.insert("a.ts".to_string(), unit("javascript", "h1", false));
+        assert_ne!(digest, compute_file_set_digest(&by_lang));
+
+        let mut by_gen = BTreeMap::new();
+        by_gen.insert("a.ts".to_string(), unit("typescript", "h1", true));
+        assert_ne!(digest, compute_file_set_digest(&by_gen));
+
+        assert_ne!(digest, compute_file_set_digest(&BTreeMap::new()));
+    }
+
+    #[test]
+    fn test_scan_repository_subdir_root_only() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("synevid_test_subroot_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&temp_dir);
+        fs::create_dir_all(temp_dir.join("src")).unwrap();
+        fs::write(temp_dir.join("src/a.ts"), "export const a = 1;").unwrap();
+        fs::write(temp_dir.join("top.ts"), "export const t = 1;").unwrap();
+
+        let mut config = AutopsyConfig::default();
+        config.repository.roots = vec!["src".to_string()];
+        config.repository.exclude = vec![];
+        let snapshot = scan_repository(&temp_dir, &config, "0.0.1", None).unwrap();
+        assert_eq!(
+            snapshot.files.keys().cloned().collect::<Vec<_>>(),
+            vec!["src/a.ts"]
+        );
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_scan_repository_max_file_bytes_boundary() {
+        let temp_dir =
+            std::env::temp_dir().join(format!("synevid_test_cap_bound_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&temp_dir);
+        fs::create_dir_all(temp_dir.join("src")).unwrap();
+        fs::write(temp_dir.join("src/exact.ts"), "1234").unwrap(); // == cap: included
+        fs::write(temp_dir.join("src/over.ts"), "12345").unwrap(); // cap+1: skipped
+
+        let mut config = AutopsyConfig::default();
+        config.analysis.max_file_bytes = 4;
+        let snapshot = scan_repository(&temp_dir, &config, "0.0.1", None).unwrap();
+        assert!(snapshot.files.contains_key("src/exact.ts"));
+        assert!(!snapshot.files.contains_key("src/over.ts"));
+        assert_eq!(
+            snapshot.skipped_oversize_files,
+            vec!["src/over.ts".to_string()]
+        );
+        let _ = fs::remove_dir_all(&temp_dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_scan_repository_skips_symlink_entries() {
+        let base =
+            std::env::temp_dir().join(format!("synevid_test_symlink_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let outside = base.join("outside");
+        let repo = base.join("repo");
+        fs::create_dir_all(&outside).unwrap();
+        fs::create_dir_all(&repo).unwrap();
+        fs::write(outside.join("secret.ts"), "export const s = 1;").unwrap();
+        fs::write(repo.join("real.ts"), "export const r = 1;").unwrap();
+        std::os::unix::fs::symlink(outside.join("secret.ts"), repo.join("link.ts")).unwrap();
+
+        let snapshot = scan_repository(&repo, &AutopsyConfig::default(), "0.0.1", None).unwrap();
+        assert!(snapshot.files.contains_key("real.ts"));
+        assert!(!snapshot.files.contains_key("link.ts"));
+        let _ = fs::remove_dir_all(&base);
     }
 }

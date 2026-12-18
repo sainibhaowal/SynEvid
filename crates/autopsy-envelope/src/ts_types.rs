@@ -108,4 +108,41 @@ mod tests {
         assert!(!ts.contains("verifyEnvelope"));
         assert!(!ts.contains("placeholder"));
     }
+
+    fn temp_output_dir(tag: &str) -> std::path::PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("synevid_envelope_ts_{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn test_write_typescript_definitions_writes_file() {
+        let dir = temp_output_dir("write_ts");
+        write_typescript_definitions(&dir).unwrap();
+        let written = std::fs::read_to_string(dir.join("evidence-envelope.d.ts")).unwrap();
+        assert_eq!(written, generate_typescript_types());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_generate_envelope_json_schema_shape() {
+        let schema = generate_envelope_json_schema();
+        assert!(schema.is_object(), "schema must be an object, got {schema}");
+        let props = schema.get("properties").expect("schema properties");
+        assert!(props.get("blake3_digest").is_some());
+        assert!(props.get("verdict").is_some());
+        assert!(props.get("evidence_receipt").is_some());
+    }
+
+    #[test]
+    fn test_write_envelope_json_schema_writes_parseable_file() {
+        let dir = temp_output_dir("write_schema");
+        write_envelope_json_schema(&dir).unwrap();
+        let written = std::fs::read_to_string(dir.join("evidence-envelope.schema.json")).unwrap();
+        let parsed: Value = serde_json::from_str(&written).unwrap();
+        assert!(parsed.get("properties").is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

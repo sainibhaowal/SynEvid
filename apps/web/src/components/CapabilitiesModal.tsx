@@ -3,6 +3,7 @@
 import React from 'react';
 import { X, Sliders, ShieldCheck, Database, Layers, GitBranch, Cpu } from 'lucide-react';
 import { Capabilities } from '@/lib/api';
+import { FocusTrap } from '@/components/evidence/AccessibilityPrimitives';
 
 interface CapabilitiesModalProps {
   isOpen: boolean;
@@ -15,15 +16,21 @@ export default function CapabilitiesModal({ isOpen, onClose, capabilities }: Cap
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fadeIn">
-      <div className="w-full max-w-lg rounded-2xl bg-[var(--card)] border border-[var(--border-subtle)] p-6 shadow-2xl space-y-5">
+      <FocusTrap
+        onEscape={onClose}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="capabilities-title"
+        className="w-full max-w-lg rounded-2xl bg-[var(--card)] border border-[var(--border-subtle)] p-6 shadow-2xl space-y-5"
+      >
         <div className="flex items-center justify-between pb-3 border-b border-[var(--border-subtle)]">
           <div className="flex items-center space-x-2.5">
             <div className="w-7 h-7 rounded-xl overflow-hidden border border-[var(--border-subtle)] bg-[var(--card-elevated)] p-1 flex items-center justify-center shadow-sm">
               <img src="/assets/logo.svg" alt="SynEvid" className="w-full h-full object-contain" />
             </div>
-            <h3 className="text-sm font-bold text-[var(--text-primary)]">
+            <h2 id="capabilities-title" className="text-sm font-bold text-[var(--text-primary)]">
               Core Plugin Registry &amp; Capabilities (autopsy-plugin-api)
-            </h3>
+            </h2>
           </div>
           <button aria-label="Close capabilities dialog" onClick={onClose} className="p-1.5 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--card-elevated)] cursor-pointer">
             <X className="w-4 h-4" />
@@ -33,10 +40,10 @@ export default function CapabilitiesModal({ isOpen, onClose, capabilities }: Cap
         <div className="space-y-4 text-xs font-mono">
           {/* Languages */}
           <div>
-            <h4 className="text-[var(--text-muted)] uppercase tracking-wider font-semibold mb-2 flex items-center space-x-1.5">
+            <h3 className="text-[var(--text-muted)] uppercase tracking-wider font-semibold mb-2 flex items-center space-x-1.5">
               <Cpu className="w-3.5 h-3.5 text-cyan-500" />
               <span>Language Adapter Plugins (6/6 Registered)</span>
-            </h4>
+            </h3>
             <div className="flex flex-wrap gap-1.5">
               {(capabilities?.languages || []).map((l, idx) => (
                 <span
@@ -51,10 +58,10 @@ export default function CapabilitiesModal({ isOpen, onClose, capabilities }: Cap
 
           {/* Resolvers */}
           <div>
-            <h4 className="text-[var(--text-muted)] uppercase tracking-wider font-semibold mb-2 flex items-center space-x-1.5">
+            <h3 className="text-[var(--text-muted)] uppercase tracking-wider font-semibold mb-2 flex items-center space-x-1.5">
               <GitBranch className="w-3.5 h-3.5 text-indigo-500" />
               <span>Monorepo Workspace Resolvers (8/8 Registered)</span>
-            </h4>
+            </h3>
             <div className="flex flex-wrap gap-1.5">
               {(capabilities?.resolvers || []).map((r, idx) => (
                 <span
@@ -69,10 +76,10 @@ export default function CapabilitiesModal({ isOpen, onClose, capabilities }: Cap
 
           {/* Layouts */}
           <div>
-            <h4 className="text-[var(--text-muted)] uppercase tracking-wider font-semibold mb-2 flex items-center space-x-1.5">
+            <h3 className="text-[var(--text-muted)] uppercase tracking-wider font-semibold mb-2 flex items-center space-x-1.5">
               <Layers className="w-3.5 h-3.5 text-emerald-500" />
               <span>Seeded Graph Layout Plugins</span>
-            </h4>
+            </h3>
             <div className="flex flex-wrap gap-1.5">
               {(capabilities?.layouts || []).map((lay, idx) => (
                 <span
@@ -99,7 +106,7 @@ export default function CapabilitiesModal({ isOpen, onClose, capabilities }: Cap
             Close
           </button>
         </div>
-      </div>
+      </FocusTrap>
     </div>
   );
 }

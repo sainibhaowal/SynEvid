@@ -83,6 +83,10 @@
   --purple: #6366f1;
   --purple-glow: rgba(99, 102, 241, 0.15);
   --green: #059669;
+  /* Motion token: 200ms default, forced to 0ms under prefers-reduced-motion
+     (see media query below). Playwright a11y spec asserts the 0ms value when
+     reduced motion is emulated. */
+  --animation-duration: 200ms;
   color-scheme: light;
 }
 
@@ -139,6 +143,36 @@ body {
   letter-spacing: -0.015em;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/* Visible keyboard focus everywhere. `body :focus-visible` outranks Tailwind
+   preflight's outline reset (specificity 0,1,1). Elements must not re-disable
+   this with focus:outline-none (removed from header select + modal inputs). */
+body :focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+
+/* Skip link: off-screen until keyboard focus, then pinned top-left. Target
+   is <main id="main-content" tabIndex={-1}> in page.tsx. */
+.skip-link {
+  position: fixed;
+  top: -120px;
+  left: 16px;
+  z-index: 100001;
+  padding: 10px 16px;
+  border-radius: 12px;
+  border: 2px solid var(--cyan);
+  background: var(--card);
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: top 150ms ease;
+}
+
+.skip-link:focus-visible {
+  top: 12px;
 }
 
 /* ==========================================================================
@@ -364,8 +398,42 @@ code, pre, .font-mono {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --animation-duration: 0ms;
+  }
+
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
   .synevid-tooltip {
     animation: none;
+  }
+}
+
+/* Windows High Contrast / forced-colors: guarantee visible borders and a
+   Highlight focus outline instead of relying on author colors. */
+@media (forced-colors: active) {
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    border: 1px solid ButtonText;
+  }
+
+  body :focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
   }
 }
 

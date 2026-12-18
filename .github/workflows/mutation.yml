@@ -14,9 +14,10 @@ jobs:
     name: Mutation Testing (baseline)
     runs-on: ubuntu-latest
     timeout-minutes: 360
-    # continue-on-error until a baseline is measured and the >=80% spec
-    # target (spec §11) is met; failures stay visible on this job.
-    continue-on-error: true
+    # Baseline measured 2026-12-13: 109 caught / 117 viable = 93.16%
+    # (6 missed are equivalent mutants in no-op/redundant branches, 2
+    # timeouts in normalize_line_endings; see docs/evidence/133). The
+    # >=80% gate (spec §11) below is enforced for real.
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,9 +34,17 @@ jobs:
       - name: Install cargo-mutants
         run: cargo install cargo-mutants --locked
       # Baseline subset first (envelope + repo crates); full workspace via
-      # `make mutation-workspace`.
+      # `make mutation-workspace`. cargo-mutants exits 1 whenever any mutant
+      # is missed, so the run itself is allowed to "fail" and the score gate
+      # below decides pass/fail against the spec §11 >=80% target.
       - name: Run mutation baseline (autopsy-envelope, autopsy-repo)
-        run: cargo mutants -p autopsy-envelope -p autopsy-repo --timeout 120 --output mutants.out
+        run: |
+          set +e
+          cargo mutants -p autopsy-envelope -p autopsy-repo --timeout 120 --output mutants.out 2>&1 | tee mutants.log
+          echo "cargo-mutants exit: ${PIPESTATUS[0]} (score gate decides)"
+      - name: Enforce >=80% mutation score (spec §11)
+        if: always()
+        run: python3 scripts/verify/check-mutation-score.py mutants.log 80
       - name: Upload mutation results
         if: always()
         uses: actions/upload-artifact@v4

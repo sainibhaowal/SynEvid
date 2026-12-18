@@ -233,12 +233,10 @@ pub fn generate_golden_envelopes(golden_dir: &Path) -> Result<()> {
         .coverage_state(coverage)
         .payload(payload)
         .build()?;
-        // NOTE: `envelope.to_bytes()` (bincode v1) cannot encode the
-        // `serde_json::Value` payload ("Bincode can only encode sequences
-        // and maps that have a knowable size ahead of time") — measured
-        // 2026-12-13. Golden files therefore store the same envelope as
-        // JSON bytes; receipt verification is payload-based and unaffected.
-        // `tests_support::load_golden` tries bincode first, then JSON.
+        // Golden files store the same envelope as JSON bytes so they remain
+        // stable across bincode wire-format major versions; receipt
+        // verification is payload-based and unaffected.
+        // `tests_support::load_golden` tries JSON first, then bincode.
         let bytes = serde_json::to_vec(&envelope)?;
         fs::write(envelopes_dir.join(format!("{name}.bin")), &bytes)?;
         sums.push_str(&format!(

@@ -386,8 +386,10 @@ gate-g9-full:
 # ===== MUTATION TESTING (spec §11, >=80% target) =====
 # Requires: cargo install cargo-mutants. Full-workspace runs take hours;
 # baseline subset (envelope+repo crates) is the CI scheduled job default.
+# cargo-mutants exits 1 on any missed mutant, so tee the log and gate on the
+# ≥80% score with scripts/verify/check-mutation-score.py.
 mutation:
-	cargo mutants -p autopsy-envelope -p autopsy-repo --timeout 120
+	cargo mutants -p autopsy-envelope -p autopsy-repo --timeout 120 --output mutants.out 2>&1 | tee mutants.log; python3 scripts/verify/check-mutation-score.py mutants.log 80
 
 mutation-workspace:
 	cargo mutants --workspace --timeout 180

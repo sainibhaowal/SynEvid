@@ -77,9 +77,9 @@ export default function CockpitHeader({
           </div>
           <div className="flex flex-col">
             <div className="flex items-center space-x-2">
-              <span className="font-bold text-base tracking-tight text-[var(--text-primary)] font-brand">
+              <h1 className="font-bold text-base tracking-tight text-[var(--text-primary)] font-brand">
                 SYNEVID
-              </span>
+              </h1>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded-lg bg-sky-50 dark:bg-cyan-500/15 text-sky-700 dark:text-cyan-400 font-semibold border border-sky-200 dark:border-cyan-500/30">
                 v0.6.0
               </span>
@@ -93,18 +93,20 @@ export default function CockpitHeader({
         {/* Repository Switcher */}
         <div className="hidden lg:flex items-center space-x-2 pl-4 border-l border-[var(--border-subtle)]">
           <FolderGit2 className="w-4 h-4 text-[var(--text-muted)]" />
-          <span className="text-xs font-medium text-[var(--text-secondary)]">Repo:</span>
+          <label htmlFor="repository-select" className="text-xs font-medium text-[var(--text-secondary)]">Repo:</label>
           {(() => {
             const userRepos = repos.filter(
               (r) => !r.root_path?.endsWith('SynEvid') && !r.display_name?.toLowerCase().includes('synevid')
             );
             return (
               <select
+                id="repository-select"
+                name="repository"
                 aria-label="Active repository"
                 value={activeRepoId}
                 onChange={(e) => onSelectRepo(e.target.value)}
                 disabled={userRepos.length === 0}
-                className="text-xs font-mono font-medium rounded-xl px-3 py-1.5 bg-[var(--card-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:outline-none focus:border-cyan-500 cursor-pointer disabled:opacity-50"
+                className="text-xs font-mono font-medium rounded-xl px-3 py-1.5 bg-[var(--card-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:border-cyan-500 cursor-pointer disabled:opacity-50"
               >
                 {userRepos.length === 0 ? (
                   <option value="">No repository connected</option>
@@ -135,6 +137,7 @@ export default function CockpitHeader({
           </button>
           <button
             onClick={onOpenConnectModal}
+            data-testid="open-connect-dialog"
             className="text-xs font-semibold px-2.5 py-1.5 rounded-xl bg-[var(--card-elevated)] hover:bg-sky-50 dark:hover:bg-cyan-500/10 text-[var(--text-secondary)] hover:text-sky-700 dark:hover:text-cyan-400 border border-[var(--border-subtle)] transition-colors flex items-center space-x-1 cursor-pointer"
             title="Connect local folder repository"
           >
@@ -194,6 +197,7 @@ export default function CockpitHeader({
         {onOpenTerminal && (
           <button
             onClick={onOpenTerminal}
+            aria-label="Open interactive native terminal"
             className="p-2 rounded-xl bg-[var(--card-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-cyan-400 hover:border-cyan-500/30 transition-colors cursor-pointer"
             title="Open Interactive Native Terminal (Alt+7)"
           >
@@ -205,6 +209,7 @@ export default function CockpitHeader({
         {onOpenManual && (
           <button
             onClick={onOpenManual}
+            aria-label={`Open user manual for ${activeWorkspaceName || 'current workspace'}`}
             className="px-2.5 py-1.5 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-cyan-400 font-semibold text-xs font-mono transition-all flex items-center space-x-1.5 cursor-pointer shadow-xs group"
             title={`Open User Manual for ${activeWorkspaceName || 'Current Workspace'}`}
           >
@@ -216,6 +221,8 @@ export default function CockpitHeader({
         {/* Capabilities Button */}
         <button
           onClick={onOpenCapabilitiesModal}
+          data-testid="open-capabilities-dialog"
+          aria-label="Inspect registered plugins and capabilities"
           className="p-2 rounded-xl bg-[var(--card-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
           title="Inspect registered plugins & capabilities"
         >
@@ -225,6 +232,8 @@ export default function CockpitHeader({
         {/* Refresh Button */}
         <button
           onClick={onRefresh}
+          data-testid="refresh-button"
+          aria-label="Re-fetch latest snapshot telemetry"
           className="p-2 rounded-xl bg-[var(--card-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
           title="Re-fetch latest snapshot telemetry"
         >
@@ -234,6 +243,7 @@ export default function CockpitHeader({
         {/* Dark / Light Theme Toggle */}
         <button
           onClick={toggleTheme}
+          aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
           className="p-2 rounded-xl bg-[var(--card-elevated)] border border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
           title={`Switch to ${theme === 'dark' ? 'Light' : 'Dark'} Mode`}
         >

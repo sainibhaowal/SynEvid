@@ -50,6 +50,13 @@ npx playwright test --project=chromium        # Specific browser
 npx playwright test --project=stress          # Stress project
 npx playwright test --project=chaos           # Chaos project
 npx playwright test --update-snapshots        # Update baselines
+
+# Per-PR gated scope (CI playwright job; evidence 133):
+npx playwright test --project=a11y --project=chromium e2e/a11y e2e/states
+# Matrix projects testIgnore a11y/soap/stress/chaos dirs, so specialized
+# specs run once under their dedicated projects instead of 16x.
+# Weekly-only visual/soap/stress/chaos suites are not yet rewritten against
+# the real cockpit (known gap, see BEHAVIORAL_COVERAGE_MATRIX #11).
 ```
 
 ## Electron Tests
@@ -102,6 +109,38 @@ cargo llvm-cov --workspace --lcov --output-path lcov.info
 genhtml lcov.info -o coverage-report
 python3 scripts/coverage/check-coverage.py lcov.info 95 90
 ```
+
+Measured baseline (2026-12-13, `--workspace --lib`): **65.46% lines**
+(regions 64.36%); branch % unmeasurable via lcov. Target NOT met.
+See `docs/evidence/133-phase11-playwright-mutation-adapters.md` §6.
+
+## Mutation Testing
+
+Requires `cargo install cargo-mutants --locked`. Baseline subset
+(envelope + repo) is the default; measured **93.16%** (109/117 viable)
+on 2026-12-13. The ≥80% gate (spec §11) is enforced by
+`scripts/verify/check-mutation-score.py` in weekly CI and via make:
+
+```bash
+make mutation            # envelope+repo subset + >=80% gate
+make mutation-workspace  # full workspace (hours, unmeasured baseline)
+cargo mutants -p autopsy-envelope -p autopsy-repo --timeout 120 --output mutants.out
+python3 scripts/verify/check-mutation-score.py mutants.log 80
+```
+
+## Benchmarks (Criterion)
+
+Bench targets live in `crates/*/benches/*.rs` (`harness = false`):
+
+```bash
+bash scripts/benchmarks/run-benchmarks.sh   # discovers + runs each target, saves baseline 'main'
+cargo bench -p autopsy-envelope --bench envelope_canonical -- --test   # smoke
+cargo bench -p autopsy-temporal --bench git_walk -- --test            # smoke
+```
+
+Run targets explicitly with `--bench`: `--workspace` passes Criterion
+flags to libtest binaries and fails. The Python `benchmarks/` harness is
+separate and fail-closed (not evaluable; evidence 108).
 
 ## Pre-commit
 

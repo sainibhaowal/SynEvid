@@ -73,7 +73,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_line_number(true);
 
     if args.json_logs {
-        subscriber.with_ansi(false).init();
+        subscriber.json().with_ansi(false).init();
     } else {
         subscriber.init();
     }

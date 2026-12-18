@@ -144,7 +144,13 @@ npx playwright test --update-snapshots
 npx playwright show-report
 ```
 
-### Playwright Projects (16 Browser Configs)
+### Playwright Projects (16 Browser Configs + 4 Specialized)
+
+Matrix projects ignore the specialized spec dirs (`a11y/soap/stress/chaos`)
+so those specs run once under their dedicated projects (`a11y`, `soap`,
+`stress`, `chaos`) instead of duplicated 17×. Per-PR CI gates only
+`--project=a11y --project=chromium e2e/a11y e2e/states` (evidence 133);
+weekly `playwright-full.yml` runs chromium + all specialized projects.
 
 | Project | Browser | Mode |
 |---------|---------|------|

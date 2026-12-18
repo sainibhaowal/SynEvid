@@ -198,6 +198,16 @@ adapters:
       csproj: "*.csproj"
       exclude: ["**/bin/**", "**/obj/**", "**/*Tests.cs"]
 
+  c:            # .c, .h (evidence 133)
+    enabled: true
+    config:
+      exclude: ["**/test/**", "**/*_test.c"]
+
+  cpp:          # .cpp/.cc/.cxx/.c++/.hpp/.hh/.hxx/.h++ (evidence 133)
+    enabled: true
+    config:
+      exclude: ["**/test/**", "**/*_test.cpp"]
+
 # Analysis settings
 analysis:
   # Parallelism

@@ -481,7 +481,16 @@ pub fn coverage_name(coverage: CoverageState) -> String {
 pub fn is_indexed_language(language: &str) -> bool {
     matches!(
         language,
-        "typescript" | "javascript" | "python" | "go" | "rust" | "java" | "kotlin" | "csharp"
+        "typescript"
+            | "javascript"
+            | "python"
+            | "go"
+            | "rust"
+            | "java"
+            | "kotlin"
+            | "csharp"
+            | "c"
+            | "cpp"
     )
 }
 

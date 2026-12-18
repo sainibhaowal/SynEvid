@@ -40,6 +40,8 @@ autopsy-adapter-go = { path = "../autopsy-adapter-go" }
 autopsy-adapter-rust = { path = "../autopsy-adapter-rust" }
 autopsy-adapter-java = { path = "../autopsy-adapter-java" }
 autopsy-adapter-csharp = { path = "../autopsy-adapter-csharp" }
+autopsy-adapter-c = { path = "../autopsy-adapter-c" }
+autopsy-adapter-cpp = { path = "../autopsy-adapter-cpp" }
 autopsy-symbols = { path = "../autopsy-symbols" }
 autopsy-graph = { path = "../autopsy-graph" }
 autopsy-diff = { path = "../autopsy-diff" }

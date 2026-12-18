@@ -122,7 +122,7 @@ re-verified.
 | **ripwire** | ~19 (C/C++/ObjC/Metal/CUDA/TS/JS/Python/Java/Ruby/PHP/Lua/Elixir/Dart/Kotlin/Bash/Go/Rust/Swift/C#/GDScript) — read from `--help` |
 | **codanna** | 15 (VENDOR) |
 | **blastcode** | multi (VENDOR) |
-| **SynEvid** | **4 deep** (TypeScript/JavaScript, Python, Go, Rust) — *updated 2026-10-17:* Go and Rust adapters landed with conformance suites behind the same `adapter-api` trait, honest per-language coverage states, and benchmark corpus unchanged; see `docs/evidence/36-tier2-agent-quality.md` |
+| **SynEvid** | **8 deep** (TypeScript/JavaScript, Python, Go, Rust, Java/Kotlin, C#, C, C++) — *updated 2026-12-13:* C and C++ adapters landed behind the same `adapter-api` trait with conformance suites and honest per-language coverage states (evidence 133); Go/Rust added 2026-10-17 (evidence 36). Declared limits: `.h` → C grammar, C++ template/virtual resolution name-level only |
 
 **We are behind on breadth and it shows in the scoring.** ripwire's list is
 impressive and cheap for them to have; ours is deliberately deep-per-language

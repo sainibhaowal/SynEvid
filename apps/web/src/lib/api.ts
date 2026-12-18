@@ -506,6 +506,10 @@ export interface SimulateEditResponse {
   broken_imports: string[];
   syntax_errors: string[];
   computation_latency_ms: number | null;
+  /** Phase 10: client-requested budget (ms) echoed by the daemon; absent/null = none requested. */
+  budget_ms?: number | null;
+  /** Phase 10: true when measured latency exceeded the requested budget. */
+  budget_exhausted?: boolean;
 }
 
 export interface InvariantFinding {
@@ -868,10 +872,15 @@ export class SynevidApiClient {
   public async simulateEdit(
     filePath: string,
     unsavedBuffer: string,
-    repoId?: string
+    repoId?: string,
+    budgetMs?: number
   ): Promise<SimulateEditResponse> {
+    const budgetQuery =
+      budgetMs !== undefined && Number.isFinite(budgetMs) && budgetMs > 0
+        ? `?budget_ms=${budgetMs}`
+        : '';
     const response = await this.fetchWithTimeout<SimulateEditResponse & { error?: string; error_code?: string }>(
-      '/api/v1/simulate/edit',
+      `/api/v1/simulate/edit${budgetQuery}`,
       {
         method: 'POST',
         body: JSON.stringify({

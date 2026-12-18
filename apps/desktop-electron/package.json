@@ -37,9 +37,9 @@
     "npm": ">=10.0.0"
   },
   "devDependencies": {
-    "electron": "^45.4.1",
+    "electron": "^45.6.2",
     "electron-builder": "^26.18.0",
-    "eslint": "^8.50.0",
+    "eslint": "^10.17.0",
     "typescript": "^5.9.3"
   },
   "license": "Apache-2.0",

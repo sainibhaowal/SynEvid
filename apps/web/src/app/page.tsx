@@ -80,7 +80,7 @@ function CanvasLoadingState({ stage, progress }: { stage: GraphLoadStage; progre
         <div className="absolute inset-2 rounded-xl border border-cyan-400/50 animate-spin" style={{ animationDuration: '2.4s' }} />
         <Orbit className="absolute inset-0 m-auto w-6 h-6 text-cyan-300" />
       </div>
-      <h3 className="text-sm font-bold text-[var(--text-primary)] font-mono">Canvas loading independently</h3>
+      <h2 className="text-sm font-bold text-[var(--text-primary)] font-mono">Canvas loading independently</h2>
       <p className="text-xs text-[var(--text-muted)] font-mono mt-1.5">{GRAPH_STAGE_LABELS[stage]}</p>
       <div className="w-72 max-w-full h-1.5 rounded-full bg-[var(--card-elevated)] overflow-hidden mt-4 border border-[var(--border-subtle)]">
         <div
@@ -100,6 +100,15 @@ export default function OperationalCockpitPage() {
   // Navigation State (Region 2 Workspaces)
   const [activeWorkspace, setActiveWorkspace] = useState<string>('ws-canvas');
   const [isDrawerCollapsed, setIsDrawerCollapsed] = useState<boolean>(false);
+  // Persistent polite live region text: repo switches, workspace changes and
+  // manual refreshes announce here for screen-reader users.
+  const [statusAnnouncement, setStatusAnnouncement] = useState<string>('');
+
+  // Hydration marker for E2E specs: handlers are attached only after this runs,
+  // so tests wait for it instead of racing first-load hydration.
+  useEffect(() => {
+    document.documentElement.dataset.synevidHydrated = 'true';
+  }, []);
 
   // Core Data
   const [repos, setRepos] = useState<RepoRecord[]>([]);
@@ -283,7 +292,7 @@ export default function OperationalCockpitPage() {
         setRepoRoot('');
       }
 
-      // Fetch files immediately so Explorer renders in <50ms
+      // Fetch files immediately so Explorer renders without waiting on graph data
       api.getFiles().then((filesRes) => {
         setRepoFiles(filesRes.files || []);
         setFilesScanned(filesRes.total_files || 0);
@@ -377,6 +386,8 @@ export default function OperationalCockpitPage() {
     setSimulatorFilePath(null);
     setSimulation(null);
     setActiveRepoId(repoId);
+    const repoLabel = repos.find((r) => r.repo_id === repoId)?.display_name || repoId;
+    setStatusAnnouncement(`Repository changed to ${repoLabel}`);
     if (typeof window !== 'undefined') {
       localStorage.setItem('synevid_active_repo_id', repoId);
     }
@@ -575,8 +586,48 @@ export default function OperationalCockpitPage() {
     setIsManualModalOpen(true);
   };
 
+  // Advertised shortcuts (rail titles): Alt+1..8 switch workspace, Ctrl+[ toggles
+  // the context drawer. Keep the ids/labels in sync with WORKSPACES above.
+  useEffect(() => {
+    const SHORTCUT_WORKSPACES: Record<string, { id: string; label: string }> = {
+      '1': { id: 'ws-repos', label: 'Repositories' },
+      '2': { id: 'ws-canvas', label: 'Code Universe' },
+      '3': { id: 'ws-simulator', label: 'Blast Simulator' },
+      '4': { id: 'ws-git', label: 'Git Galaxy' },
+      '5': { id: 'ws-trajectory', label: 'Trajectory & Jobs' },
+      '6': { id: 'ws-gates', label: 'Gates & Policy' },
+      '7': { id: 'ws-ai', label: 'AI MCP Cockpit' },
+      '8': { id: 'ws-settings', label: 'Settings & Plugins' },
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inFormField =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement ||
+        target?.isContentEditable === true;
+      if (e.ctrlKey && e.key === '[' && !inFormField) {
+        e.preventDefault();
+        setIsDrawerCollapsed((v) => !v);
+        return;
+      }
+      if (!e.altKey || inFormField) return;
+      const ws = SHORTCUT_WORKSPACES[e.key];
+      if (!ws) return;
+      e.preventDefault();
+      setActiveWorkspace(ws.id);
+      setStatusAnnouncement(`Workspace changed: ${ws.label}`);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   return (
     <div className="h-screen w-screen bg-[var(--background)] text-[var(--foreground)] flex flex-col font-sans overflow-hidden p-2.5 gap-2.5 transition-colors duration-150">
+        {/* Persistent screen-reader announcements (repo/workspace/refresh). */}
+        <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
+          {statusAnnouncement}
+        </div>
         {/* Region 1: Top Global Header Bar */}
         <CockpitHeader
           repos={repos}
@@ -588,7 +639,10 @@ export default function OperationalCockpitPage() {
           onOpenTerminal={() => setActiveWorkspace('ws-ai')}
           onOpenManual={() => handleOpenManualForCurrentWorkspace()}
           activeWorkspaceName={activeWorkspaceItem?.label}
-          onRefresh={refreshAll}
+          onRefresh={() => {
+            setStatusAnnouncement('Snapshot telemetry refreshed');
+            void refreshAll();
+          }}
           liveSeq={liveSeq}
           isLiveConnected={isLiveConnected}
           coverageState={coverageState}
@@ -598,7 +652,7 @@ export default function OperationalCockpitPage() {
         {/* Cockpit Middle Workspace (Left Rail + Context Drawer + Main Viewport) */}
         <div className="flex-1 flex overflow-hidden gap-2.5 min-h-0">
           {/* Region 2: Left Navigation Rail (8 Workspaces) */}
-          <aside className="w-16 flex flex-col items-center py-3 bg-[var(--card)] border border-[var(--border-subtle)] rounded-2xl shrink-0 z-20 justify-between shadow-sm">
+          <nav aria-label="Primary workspaces" className="w-16 flex flex-col items-center py-3 bg-[var(--card)] border border-[var(--border-subtle)] rounded-2xl shrink-0 z-20 justify-between shadow-sm">
             <div className="flex flex-col items-center space-y-2 w-full">
               {WORKSPACES.map((ws) => {
                 const Icon = ws.icon;
@@ -606,7 +660,12 @@ export default function OperationalCockpitPage() {
                 return (
                   <button
                     key={ws.id}
-                    onClick={() => setActiveWorkspace(ws.id)}
+                    aria-label={`${ws.label} (${ws.shortcut})`}
+                    aria-current={isActive ? 'page' : undefined}
+                    onClick={() => {
+                      setActiveWorkspace(ws.id);
+                      setStatusAnnouncement(`Workspace changed: ${ws.label}`);
+                    }}
                     className={`relative p-2.5 rounded-xl transition-all group flex items-center justify-center cursor-pointer ${
                       isActive
                         ? 'bg-cyan-500/15 text-cyan-500 border border-cyan-500/30 shadow-sm'
@@ -627,6 +686,7 @@ export default function OperationalCockpitPage() {
             <div className="flex flex-col items-center space-y-1.5 w-full">
               <button
                 onClick={() => handleOpenManualForCurrentWorkspace()}
+                aria-label={`Open manual for ${activeWorkspaceItem?.label || 'workspace'}`}
                 className="p-2.5 rounded-xl text-cyan-400 hover:text-cyan-300 hover:bg-cyan-500/10 border border-transparent hover:border-cyan-500/30 transition-all cursor-pointer group"
                 title={`Open Manual for ${activeWorkspaceItem?.label || 'Workspace'}`}
               >
@@ -635,6 +695,8 @@ export default function OperationalCockpitPage() {
 
               <button
                 onClick={() => setIsDrawerCollapsed(!isDrawerCollapsed)}
+                aria-label={isDrawerCollapsed ? 'Expand context drawer' : 'Collapse context drawer'}
+                aria-expanded={!isDrawerCollapsed}
                 className="p-2.5 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--card-elevated)] transition-colors cursor-pointer"
                 title={isDrawerCollapsed ? 'Expand Context Drawer (Ctrl+[)' : 'Collapse Context Drawer (Ctrl+[)'}
               >
@@ -645,7 +707,7 @@ export default function OperationalCockpitPage() {
                 )}
               </button>
             </div>
-          </aside>
+          </nav>
 
           {/* Region 3: Real-Time Hierarchical Repository Tree Explorer */}
           {!isDrawerCollapsed && (
@@ -682,6 +744,9 @@ export default function OperationalCockpitPage() {
 
           {/* Region 4 & 5: Main Operational Viewport */}
           <main
+            id="main-content"
+            tabIndex={-1}
+            aria-label={activeWorkspaceItem?.label}
             className={`flex-1 flex flex-col rounded-2xl border border-[var(--border-subtle)] overflow-hidden shadow-sm bg-[var(--card)] ${
               activeWorkspace === 'ws-canvas'
                 ? 'p-0 overflow-hidden relative'
@@ -726,9 +791,9 @@ export default function OperationalCockpitPage() {
                     <div className="w-12 h-12 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center mb-4 animate-pulse">
                       <Orbit className="w-6 h-6 text-cyan-400" />
                     </div>
-                    <h3 className="text-sm font-bold text-[var(--text-primary)] font-mono">
+                    <h2 className="text-sm font-bold text-[var(--text-primary)] font-mono">
                       {universeError ? 'Repository analysis unavailable' : 'Connect a repository to explore its graph'}
-                    </h3>
+                    </h2>
                     <p className="text-xs text-[var(--text-muted)] font-mono mt-1.5 max-w-md">
                       {universeError || 'The canvas will show persisted symbols and verified dependency edges from the selected repository.'}
                     </p>
@@ -745,6 +810,7 @@ export default function OperationalCockpitPage() {
 
             {activeWorkspace === 'ws-repos' && (
               <div className="space-y-6">
+                <h2 className="sr-only">Repository overview</h2>
                 <DashboardOverview
                   snapshotId={snapshotId}
                   repoRoot={repoRoot}

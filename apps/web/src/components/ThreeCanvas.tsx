@@ -250,6 +250,7 @@ export default function ThreeCanvas() {
   return (
     <canvas
       ref={canvasRef}
+      aria-hidden="true"
       className="fixed inset-0 pointer-events-none z-0 w-full h-full"
       style={{ opacity: 0.98 }}
     />

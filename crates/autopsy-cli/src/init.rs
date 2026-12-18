@@ -163,6 +163,12 @@ fn scan_repo_shape(root: &Path, max_entries: usize) -> (BTreeSet<String>, Vec<(S
                     "cs" => {
                         langs.insert("csharp".to_string());
                     }
+                    "c" | "h" => {
+                        langs.insert("c".to_string());
+                    }
+                    "cpp" | "cc" | "cxx" | "c++" | "hpp" | "hh" | "hxx" | "h++" => {
+                        langs.insert("cpp".to_string());
+                    }
                     _ => {}
                 }
             }
@@ -208,6 +214,21 @@ fn render_autopsy_toml(langs: &BTreeSet<String>) -> String {
     }
     if langs.contains("csharp") {
         include.push("\"**/*.cs\"");
+    }
+    if langs.contains("c") {
+        include.extend(["\"**/*.c\"", "\"**/*.h\""]);
+    }
+    if langs.contains("cpp") {
+        include.extend([
+            "\"**/*.cpp\"",
+            "\"**/*.cc\"",
+            "\"**/*.cxx\"",
+            "\"**/*.c++\"",
+            "\"**/*.hpp\"",
+            "\"**/*.hh\"",
+            "\"**/*.hxx\"",
+            "\"**/*.h++\"",
+        ]);
     }
     let include_list = include.join(", ");
     let lang_list: Vec<String> = langs.iter().map(|l| format!("\"{l}\"")).collect();

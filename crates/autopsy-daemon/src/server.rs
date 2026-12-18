@@ -45,9 +45,11 @@ pub fn router(state: AppState) -> Result<axum::Router<AppState>, AppError> {
         // Liveness is public so launchers can wait for startup without credentials.
         .route("/api/v1/health", get(health_check))
         // CORS preflight
-        .route("/*path", axum::routing::options(cors_preflight))
+        .route("/{*path}", axum::routing::options(cors_preflight))
         // Root
-        .route("/", get(root));
+        .route("/", get(root))
+        // Request ID middleware for correlation across all routes
+        .layer(middleware::from_fn(request_id_middleware));
 
     Ok(router)
 }
@@ -105,6 +107,33 @@ async fn root() -> impl axum::response::IntoResponse {
 async fn cors_preflight() -> impl axum::response::IntoResponse {
     use axum::http::StatusCode;
     (StatusCode::OK, [("Access-Control-Allow-Origin", "*")])
+}
+
+/// Request ID header name
+const REQUEST_ID_HEADER: &str = "x-synevid-request-id";
+
+/// Request ID middleware - generates and propagates request IDs for correlation
+async fn request_id_middleware(mut request: Request<Body>, next: Next) -> Response {
+    // Extract or generate request ID
+    let request_id = request
+        .headers()
+        .get(REQUEST_ID_HEADER)
+        .and_then(|h| h.to_str().ok())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| format!("req-{}", uuid::Uuid::new_v4().simple()));
+
+    // Store request ID in extensions for handlers to access
+    request.extensions_mut().insert(request_id.clone());
+
+    // Run the request
+    let mut response = next.run(request).await;
+
+    // Add request ID to response headers for correlation
+    response
+        .headers_mut()
+        .insert(REQUEST_ID_HEADER, request_id.parse().unwrap());
+
+    response
 }
 
 /// Capabilities endpoint

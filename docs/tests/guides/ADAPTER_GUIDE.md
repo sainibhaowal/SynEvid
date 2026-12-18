@@ -14,29 +14,44 @@ Language adapters implement the `LanguageAdapter` trait to provide symbol extrac
 
 ```rust
 pub trait LanguageAdapter: Send + Sync {
-    fn file_extensions(&self) -> &[&str];
-    fn language_name(&self) -> &str;
-    fn analyze(&self, ctx: ParseContext) -> Result<ParsedFile>;
+    fn language_id(&self) -> &str;
+    fn version(&self) -> &str;
+    fn capabilities(&self) -> &AdapterCapabilities;
+    fn discover(&self, path: &Path) -> bool;
+    fn parse(
+        &self,
+        context: &ParseContext,
+        file: &FileUnit,
+        content: &str,
+    ) -> Result<ParsedFile, AdapterError>;
+    fn extract_symbols(&self, parsed: &ParsedFile) -> Result<Vec<Symbol>, AdapterError>;
+    fn extract_edges(
+        &self,
+        parsed: &ParsedFile,
+        symbol_index: &BTreeMap<String, SymbolId>,
+    ) -> Result<Vec<Edge>, AdapterError>;
+    fn extract_contracts(&self, parsed: &ParsedFile) -> Result<Vec<Contract>, AdapterError>;
 }
 ```
 
 ### ParseContext
 ```rust
 struct ParseContext {
-    file_path: PathBuf,
-    source: String,
-    config: AdapterConfig,
+    project_root: PathBuf,
+    options: BTreeMap<String, String>,
 }
 ```
 
 ### ParsedFile
 ```rust
 struct ParsedFile {
-    symbols: Vec<Symbol>,
-    edges: Vec<Edge>,
-    imports: Vec<Import>,
-    exports: Vec<Export>,
-    diagnostics: Vec<Diagnostic>,
+    file: FileUnit,
+    syntax_valid: bool,
+    coverage: CoverageState,
+    diagnostics: Vec<ParseDiagnostic>,
+    dynamic_constructs: Vec<DynamicConstruct>,
+    raw_ast_summary: String,
+    source_content: Option<String>,
 }
 ```
 
@@ -167,6 +182,18 @@ fn coverage_for(&self, construct: &Construct) -> CoverageState {
 - **Reflection**: `Partial`
 - **Source Generators**: `Partial`
 
+### C (`autopsy-adapter-c`, added 2026-12-13)
+- **Parser**: tree-sitter-c (0.23.4), extensions `c`, `h`
+- **Imports**: `#include "…"` probes the including file's directory, then the project root; `#include <…>` probes the root; unresolved includes stay name-level `Partial`
+- **Dynamic**: `dlopen`/`dlsym` → `Unknown` (DynamicImport), function-pointer calls → `Unknown` (ReflectionOrProxy), inline asm → `Partial`
+- **Symbols**: functions + prototypes, struct/union/enum types with fields/enumerators, typedefs, globals
+
+### C++ (`autopsy-adapter-cpp`, added 2026-12-13)
+- **Parser**: tree-sitter-cpp (0.23.4), extensions `cpp`, `cc`, `cxx`, `c++`, `hpp`, `hh`, `hxx`, `h++`
+- **Names**: namespace/class-qualified (`file::ns::Class::method`); base classes → `Inherits` edges
+- **Dynamic**: `virtual` declarations → `Partial` (dispatch not resolved), plus the C dynamic set
+- **Limits (declared)**: `.h` headers classify as C (`classify_language`); template instantiation semantics and overload selection are name-level only
+
 ---
 
 ## Registration
@@ -199,6 +226,19 @@ RuntimeLanguagePlugin {
 }
 ```
 
+### Full wiring checklist (all sites, learned the hard way)
+Registry registration alone is **not** sufficient — hard-coded dispatch
+fallbacks silently misparse unknown languages as TypeScript. A complete
+adapter landing touches:
+1. Workspace `Cargo.toml` members + `Cargo.lock` (via cargo).
+2. `crates/autopsy-cli`: dependency, `register_builtin_language_plugins`, `is_analyzed_language`, `analyze_contents` instantiation, and **every** `match …language` fallback (single-file, buffer, overlay, assemble).
+3. `crates/autopsy-git-engine/src/semantic.rs`: dependency, instantiation, `adapter_for` arm.
+4. `crates/autopsy-repo/src/lib.rs`: `classify_language` extension mapping + `is_text_language`.
+5. `apps/synevid-ui/src/{indexer,server}.rs` language lists; `crates/autopsy-cli/src/init.rs` detection + include globs.
+6. `THIRD_PARTY_NOTICES.md` grammar row; UI capability counts if hard-coded.
+
+Registered today: TypeScript/JavaScript, Python, Go, Rust, Java/Kotlin, C#, C, C++.
+
 ---
 
 ## Conformance Testing
@@ -206,11 +246,16 @@ RuntimeLanguagePlugin {
 ### Required Test Suite
 All adapters must pass `verify_adapter_conformance`:
 ```rust
-// In crate tests
+// In crate tests (inline #[cfg(test)] module in the adapter's lib.rs)
 #[test]
-fn test_adapter_conformance() {
+fn test_lang_adapter_conformance() {
+    let adapter = <Lang>Adapter::with_root_dir(&root);
     autopsy_adapter_api::conformance::verify_adapter_conformance(
-        <Lang>Adapter::with_root_dir(&root)
+        &adapter,
+        VALID_SOURCE,    // must parse Verified with >=1 symbol and >=1 edge
+        INVALID_SOURCE,  // must be syntax-invalid with diagnostics
+        DYNAMIC_SOURCE,  // must never be Verified; dynamic_constructs non-empty
+        "test.<ext>",    // filename carrying a supported extension
     );
 }
 ```

@@ -1,8 +1,42 @@
 // Phase 9: Playwright Test Configuration - Production Grade
-// 4 browsers × 4 modes = 16 browser configurations
-// 215 test cases across all layers
+// 4 browsers x 4 modes = 16 browser configurations + 4 specialized projects
+// (stress, chaos, soap, a11y). Matrix projects ignore the specialized spec
+// directories so e.g. a11y specs run once under the `a11y` project instead of
+// being duplicated across all 16 matrix projects on a full run.
 
 import { defineConfig, devices } from '@playwright/test';
+
+// Specialized spec dirs run only under their dedicated projects below.
+const SPECIALIZED_IGNORE = ['**/a11y/**', '**/soap/**', '**/stress/**', '**/chaos/**'];
+
+const BROWSERS = [
+  { base: 'chromium', device: 'Desktop Chrome' },
+  { base: 'firefox', device: 'Desktop Firefox' },
+  { base: 'webkit', device: 'Desktop Safari' },
+  { base: 'chromium-headless-shell', device: 'Desktop Chrome', channel: 'chromium-headless-shell' },
+] as const;
+
+const MODES = [
+  { suffix: '', extra: {} },
+  { suffix: '-reduced-motion', extra: { reducedMotion: 'reduce' as const } },
+  { suffix: '-high-contrast', extra: { colorScheme: 'dark' as const, forcedColors: 'active' as const } },
+  {
+    suffix: '-reduced-motion-high-contrast',
+    extra: { reducedMotion: 'reduce' as const, colorScheme: 'dark' as const, forcedColors: 'active' as const },
+  },
+] as const;
+
+const matrixProjects = MODES.flatMap((mode) =>
+  BROWSERS.map((browser) => ({
+    name: `${browser.base}${mode.suffix}`,
+    testIgnore: SPECIALIZED_IGNORE,
+    use: {
+      ...devices[browser.device],
+      ...('channel' in browser ? { channel: browser.channel } : {}),
+      ...mode.extra,
+    },
+  }))
+);
 
 export default defineConfig({
   testDir: './e2e',
@@ -30,99 +64,29 @@ export default defineConfig({
     navigationTimeout: 30000,
   },
   projects: [
-    // Standard browser configurations
-    {
-      name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
-    },
-    {
-      name: 'firefox',
-      use: { ...devices['Desktop Firefox'] },
-    },
-    {
-      name: 'webkit',
-      use: { ...devices['Desktop Safari'] },
-    },
-    {
-      name: 'chromium-headless-shell',
-      use: { ...devices['Desktop Chrome'], channel: 'chromium-headless-shell' },
-    },
-    
-    // Reduced motion configurations
-    {
-      name: 'chromium-reduced-motion',
-      use: { ...devices['Desktop Chrome'], reducedMotion: 'reduce' },
-    },
-    {
-      name: 'firefox-reduced-motion',
-      use: { ...devices['Desktop Firefox'], reducedMotion: 'reduce' },
-    },
-    {
-      name: 'webkit-reduced-motion',
-      use: { ...devices['Desktop Safari'], reducedMotion: 'reduce' },
-    },
-    {
-      name: 'chromium-headless-shell-reduced-motion',
-      use: { ...devices['Desktop Chrome'], channel: 'chromium-headless-shell', reducedMotion: 'reduce' },
-    },
-    
-    // High contrast configurations
-    {
-      name: 'chromium-high-contrast',
-      use: { ...devices['Desktop Chrome'], colorScheme: 'dark', forcedColors: 'active' },
-    },
-    {
-      name: 'firefox-high-contrast',
-      use: { ...devices['Desktop Firefox'], colorScheme: 'dark', forcedColors: 'active' },
-    },
-    {
-      name: 'webkit-high-contrast',
-      use: { ...devices['Desktop Safari'], colorScheme: 'dark', forcedColors: 'active' },
-    },
-    {
-      name: 'chromium-headless-shell-high-contrast',
-      use: { ...devices['Desktop Chrome'], channel: 'chromium-headless-shell', colorScheme: 'dark', forcedColors: 'active' },
-    },
-    
-    // Reduced motion + High contrast combinations
-    {
-      name: 'chromium-reduced-motion-high-contrast',
-      use: { ...devices['Desktop Chrome'], reducedMotion: 'reduce', colorScheme: 'dark', forcedColors: 'active' },
-    },
-    {
-      name: 'firefox-reduced-motion-high-contrast',
-      use: { ...devices['Desktop Firefox'], reducedMotion: 'reduce', colorScheme: 'dark', forcedColors: 'active' },
-    },
-    {
-      name: 'webkit-reduced-motion-high-contrast',
-      use: { ...devices['Desktop Safari'], reducedMotion: 'reduce', colorScheme: 'dark', forcedColors: 'active' },
-    },
-    {
-      name: 'chromium-headless-shell-reduced-motion-high-contrast',
-      use: { ...devices['Desktop Chrome'], channel: 'chromium-headless-shell', reducedMotion: 'reduce', colorScheme: 'dark', forcedColors: 'active' },
-    },
-    
+    ...matrixProjects,
+
     // Specialized project for stress tests
     {
       name: 'stress',
       use: { ...devices['Desktop Chrome'] },
       testMatch: '**/stress/*.spec.ts',
     },
-    
+
     // Specialized project for chaos/falsification tests
     {
       name: 'chaos',
       use: { ...devices['Desktop Chrome'] },
       testMatch: '**/chaos/*.spec.ts',
     },
-    
+
     // Specialized project for SOAP protocol tests
     {
       name: 'soap',
       use: { ...devices['Desktop Chrome'] },
       testMatch: '**/soap/*.spec.ts',
     },
-    
+
     // Specialized project for accessibility tests
     {
       name: 'a11y',
@@ -134,7 +98,7 @@ export default defineConfig({
     command: 'npm run dev',
     url: 'http://localhost:3000',
     reuseExistingServer: !process.env.CI,
-    timeout: 60000,
+    timeout: 120000,
     env: {
       SYNEVID_DAEMON_URL: 'http://127.0.0.1:3333',
       // Playwright env values are literal (no shell expansion): the previous

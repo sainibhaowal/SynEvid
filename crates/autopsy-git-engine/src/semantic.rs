@@ -8,6 +8,8 @@
 
 use crate::index::is_safe_index_path;
 use autopsy_adapter_api::{LanguageAdapter, ParseContext, ParsedFile};
+use autopsy_adapter_c::CAdapter;
+use autopsy_adapter_cpp::CppAdapter;
 use autopsy_adapter_csharp::CSharpAdapter;
 use autopsy_adapter_go::GoAdapter;
 use autopsy_adapter_java::JavaAdapter;
@@ -122,6 +124,8 @@ fn analyze_materialized_tree(
     let rust = RustAdapter::with_root_dir(temp_root);
     let java = JavaAdapter::with_root_dir(temp_root);
     let csharp = CSharpAdapter::with_root_dir(temp_root);
+    let c = CAdapter::with_root_dir(temp_root);
+    let cpp = CppAdapter::with_root_dir(temp_root);
     let context = ParseContext::new(temp_root);
 
     let mut locals = BTreeMap::new();
@@ -132,8 +136,17 @@ fn analyze_materialized_tree(
             had_partial = true;
             continue;
         };
-        let Some(adapter) = adapter_for(&file.language, &ts, &py, &go, &rust, &java, &csharp)
-        else {
+        let Some(adapter) = adapter_for(
+            &file.language,
+            &ts,
+            &py,
+            &go,
+            &rust,
+            &java,
+            &csharp,
+            &c,
+            &cpp,
+        ) else {
             had_partial = true;
             continue;
         };
@@ -178,7 +191,17 @@ fn analyze_materialized_tree(
     let mut contracts = Vec::new();
     for local in locals.values() {
         if let Some(file) = files.get(&local.parsed.file.path)
-            && let Some(adapter) = adapter_for(&file.language, &ts, &py, &go, &rust, &java, &csharp)
+            && let Some(adapter) = adapter_for(
+                &file.language,
+                &ts,
+                &py,
+                &go,
+                &rust,
+                &java,
+                &csharp,
+                &c,
+                &cpp,
+            )
         {
             if let Ok(edges) = adapter.extract_edges(&local.parsed, &symbol_index) {
                 let mut sorted_edges = edges;
@@ -209,6 +232,7 @@ fn analyze_materialized_tree(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn adapter_for<'a>(
     language: &str,
     ts: &'a TypeScriptAdapter,
@@ -217,6 +241,8 @@ fn adapter_for<'a>(
     rust: &'a RustAdapter,
     java: &'a JavaAdapter,
     csharp: &'a CSharpAdapter,
+    c: &'a CAdapter,
+    cpp: &'a CppAdapter,
 ) -> Option<&'a dyn LanguageAdapter> {
     match language {
         "typescript" | "javascript" => Some(ts),
@@ -225,6 +251,8 @@ fn adapter_for<'a>(
         "rust" => Some(rust),
         "java" | "kotlin" => Some(java),
         "csharp" => Some(csharp),
+        "c" => Some(c),
+        "cpp" => Some(cpp),
         _ => None,
     }
 }

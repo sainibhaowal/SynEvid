@@ -1229,6 +1229,11 @@ export default function CodeUniverse3D({
     renderer.toneMapping = isDark ? THREE.ACESFilmicToneMapping : THREE.NoToneMapping;
     renderer.toneMappingExposure = isDark ? 1.15 : 1.0;
     container.innerHTML = '';
+    // Accessible name/description for the WebGL canvas (description element
+    // is rendered next to the mount point in JSX below).
+    renderer.domElement.setAttribute('role', 'img');
+    renderer.domElement.setAttribute('aria-label', 'Code universe graph canvas');
+    renderer.domElement.setAttribute('aria-describedby', 'code-universe-canvas-desc');
     container.appendChild(renderer.domElement);
 
     if (universe.node_count >= DENSE_GRAPH_RENDER_THRESHOLD) {
@@ -2937,6 +2942,11 @@ export default function CodeUniverse3D({
     <div className="relative w-full h-[calc(100vh-140px)] rounded-2xl overflow-hidden border border-[var(--border-subtle)] bg-[var(--background)] shadow-sm select-none">
       {/* 1. Main Three.js Canvas Mount */}
       <div ref={containerRef} className="w-full h-full cursor-default" />
+      <p id="code-universe-canvas-desc" className="sr-only">
+        Three-dimensional visualization of repository symbols and dependency edges. For a text
+        alternative use the repository explorer tree, which lists the same files, and the workspace
+        panels for verification results.
+      </p>
 
       {/* Instant Ultra-Low Latency Hover Glance Pill (Direct DOM Ref - 0 React Re-renders, 120 FPS Native) */}
       <div

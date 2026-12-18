@@ -17,6 +17,29 @@ const DEFAULT_DAEMON_PORT: u16 = 3333;
 const STATUS_TIMEOUT: Duration = Duration::from_millis(1500);
 const ATTACH_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// Phase 10 requested time budget (ms) from `AUTOPSY_BUDGET_MS`. Mirrors the
+/// MCP resolver: explicit env only, non-positive/non-numeric ignored. The
+/// budget is forwarded to the daemon as `?budget_ms=`; the daemon measures
+/// against it and reports `budget_exhausted` in the evidence envelope.
+pub fn resolve_budget_ms_from_env() -> Option<f64> {
+    resolve_budget_ms(std::env::var("AUTOPSY_BUDGET_MS").ok().as_deref())
+}
+
+fn resolve_budget_ms(raw: Option<&str>) -> Option<f64> {
+    raw.and_then(|v| v.trim().parse::<f64>().ok())
+        .filter(|v| v.is_finite() && *v > 0.0)
+}
+
+fn route_with_budget(route: &str, budget_ms: Option<f64>) -> String {
+    match budget_ms {
+        Some(budget) => {
+            let separator = if route.contains('?') { '&' } else { '?' };
+            format!("{route}{separator}budget_ms={budget}")
+        }
+        None => route.to_string(),
+    }
+}
+
 fn daemon_client_id() -> String {
     daemon_client_id_for("cli")
 }
@@ -85,6 +108,7 @@ fn daemon_request_as(
         .ok()
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_default();
+    let route = route_with_budget(route, resolve_budget_ms_from_env());
     let request = format!(
         "{method} {route} HTTP/1.1\r\nHost: {DEFAULT_DAEMON_HOST}\r\nConnection: close\r\nContent-Type: application/json\r\nX-Synevid-Client-Id: {client_id}\r\nX-Synevid-Client-Type: {client_type}\r\n{lease_header}Content-Length: {}\r\n{authorization}\r\n{body}",
         body.len(),
@@ -1531,6 +1555,25 @@ mod tests {
         ]);
         let error = handle_attach(&cli, Path::new("missing-repository"), None).unwrap_err();
         assert!(error.to_string().contains("ERR-REPO-001"));
+    }
+
+    #[test]
+    fn phase10_budget_resolution_and_route() {
+        assert_eq!(resolve_budget_ms(Some("50")), Some(50.0));
+        assert_eq!(resolve_budget_ms(Some(" 25.5 ")), Some(25.5));
+        assert_eq!(resolve_budget_ms(Some("abc")), None);
+        assert_eq!(resolve_budget_ms(Some("0")), None);
+        assert_eq!(resolve_budget_ms(Some("-5")), None);
+        assert_eq!(resolve_budget_ms(None), None);
+        assert_eq!(
+            route_with_budget("/api/v1/status", Some(50.0)),
+            "/api/v1/status?budget_ms=50"
+        );
+        assert_eq!(
+            route_with_budget("/api/v1/live/poll?since_seq=3", Some(50.0)),
+            "/api/v1/live/poll?since_seq=3&budget_ms=50"
+        );
+        assert_eq!(route_with_budget("/api/v1/status", None), "/api/v1/status");
     }
 
     #[test]

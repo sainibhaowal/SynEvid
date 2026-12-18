@@ -140,6 +140,14 @@ export default function LiveEditSimulator({
             <Zap className="w-3.5 h-3.5" />
             <span>Engine: {response?.computation_latency_ms == null ? 'not measured' : `${response.computation_latency_ms}ms`}</span>
           </div>
+          {response?.budget_ms != null && (
+            <div className="px-3 py-1.5 rounded-xl border bg-[var(--card-elevated)] border-[var(--border-subtle)] text-[var(--text-secondary)] flex items-center gap-1.5">
+              <span>
+                Budget: {response.budget_ms}ms target
+                {response.budget_exhausted ? ' — exceeded' : ''}
+              </span>
+            </div>
+          )}
           <div className="px-3 py-1.5 rounded-xl border bg-[var(--card-elevated)] border-[var(--border-subtle)] text-[var(--text-secondary)]">
             Coverage: <strong className="uppercase">{coverage}</strong>
           </div>

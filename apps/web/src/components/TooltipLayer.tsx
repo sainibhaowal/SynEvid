@@ -197,6 +197,14 @@ export default function TooltipLayer() {
       if (pointerTarget !== element) hideCurrent(element);
     };
 
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        hideCurrent();
+        focusedTarget = null;
+        pointerTarget = null;
+      }
+    };
+
     const handleViewportChange = () => {
       if (!currentTarget) return;
       const text = getTooltipText(currentTarget);
@@ -211,6 +219,7 @@ export default function TooltipLayer() {
     document.addEventListener('pointerout', handlePointerOut, true);
     document.addEventListener('focusin', handleFocusIn, true);
     document.addEventListener('focusout', handleFocusOut, true);
+    document.addEventListener('keydown', handleEscape, true);
     window.addEventListener('scroll', handleViewportChange, true);
     window.addEventListener('resize', handleViewportChange);
 
@@ -219,6 +228,7 @@ export default function TooltipLayer() {
       document.removeEventListener('pointerout', handlePointerOut, true);
       document.removeEventListener('focusin', handleFocusIn, true);
       document.removeEventListener('focusout', handleFocusOut, true);
+      document.removeEventListener('keydown', handleEscape, true);
       window.removeEventListener('scroll', handleViewportChange, true);
       window.removeEventListener('resize', handleViewportChange);
       if (pendingTimer !== null) window.clearTimeout(pendingTimer);

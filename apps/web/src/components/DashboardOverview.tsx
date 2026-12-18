@@ -164,9 +164,9 @@ export default function DashboardOverview({
           <table className="w-full text-left text-xs font-mono">
             <thead>
               <tr className="border-b border-[var(--border-subtle)] text-[var(--text-muted)]">
-                <th className="pb-3 font-semibold">Boundary / Trait Invariant</th>
-                <th className="pb-3 font-semibold">Crate / Implementation</th>
-                <th className="pb-3 font-semibold text-right">Verification Status</th>
+                <th scope="col" className="pb-3 font-semibold">Boundary / Trait Invariant</th>
+                <th scope="col" className="pb-3 font-semibold">Crate / Implementation</th>
+                <th scope="col" className="pb-3 font-semibold text-right">Verification Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]">
@@ -211,7 +211,7 @@ export default function DashboardOverview({
               </tr>
               <tr className="hover:bg-[var(--card-elevated)] transition-colors">
                 <td className="py-2.5 font-bold text-[var(--text-primary)]">
-                  Sub-50ms Reactive Daemon
+                  Reactive Daemon (measured per request)
                 </td>
                 <td className="py-2.5 text-[var(--text-secondary)]">
                   <code>synevid-ui</code>: In-memory live simulation &amp; bi-directional SSE bus

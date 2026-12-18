@@ -284,9 +284,9 @@ export default function ForensicTrajectorySection({
               <Sparkles className="w-4 h-4 animate-pulse" />
               <span>Three-Tier Forensic Trajectory Timeline (RFC-TRAJECTORY-001)</span>
             </div>
-            <h1 className="text-xl font-bold text-[var(--text-primary)] mt-1 font-brand">
+            <h2 className="text-xl font-bold text-[var(--text-primary)] mt-1 font-brand">
               Real-Time Forensic Timeline &amp; Zero-Token-Waste Engine
-            </h1>
+            </h2>
             <p className="text-xs text-[var(--text-muted)] font-mono mt-0.5">
               Deterministic SQLite audit ledger (.autopsy/storage.db) recording Sessions, Workflows, and Step Nodes.
             </p>

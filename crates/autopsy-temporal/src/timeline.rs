@@ -82,7 +82,11 @@ impl Timeline {
                 return Err(TemporalError::TimelineTooLarge(max_commits));
             }
             let commit = store.commit(oid)?;
-            queue.extend(commit.parents.iter().copied());
+            // Shallow-boundary commits have no reachable parents in this
+            // clone; do not queue (their objects are absent by construction).
+            if !store.is_shallow(oid) {
+                queue.extend(commit.parents.iter().copied());
+            }
             nodes.insert(
                 hex,
                 (

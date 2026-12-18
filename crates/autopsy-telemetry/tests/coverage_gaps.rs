@@ -5,9 +5,7 @@
 //! (658–816), top-level request shapes (820–932).
 
 use autopsy_domain::CoverageState;
-use autopsy_telemetry::{
-    AnyValue, OtlpError, SpanKind, StatusCode, parse_otlp_traces,
-};
+use autopsy_telemetry::{AnyValue, OtlpError, SpanKind, StatusCode, parse_otlp_traces};
 use std::collections::BTreeSet;
 
 fn doc_with_span(span: &str) -> String {
@@ -71,7 +69,11 @@ fn trace_request_spans_and_service_names_skip_unusable_resources() {
     ]}"#;
     let req = parse_otlp_traces("d.json", text).unwrap();
     let names: Vec<&str> = req.spans().iter().map(|s| s.name.as_str()).collect();
-    assert_eq!(names, vec!["first", "second", "third"], "document order preserved");
+    assert_eq!(
+        names,
+        vec!["first", "second", "third"],
+        "document order preserved"
+    );
     assert_eq!(
         req.service_names(),
         BTreeSet::from(["checkout".to_string()]),
@@ -133,11 +135,20 @@ fn anyvalue_zero_and_multi_variant_become_named_unmodelled() {
     assert_eq!(get("none"), AnyValue::Unmodelled(BTreeSet::new()));
     assert_eq!(
         get("both"),
-        AnyValue::Unmodelled(BTreeSet::from(["intValue".to_string(), "stringValue".to_string()]))
+        AnyValue::Unmodelled(BTreeSet::from([
+            "intValue".to_string(),
+            "stringValue".to_string()
+        ]))
     );
-    assert!(!req.unmodelled_pointers.is_empty(), "pointers recorded: {:?}", req.unmodelled_pointers);
     assert!(
-        req.notes.iter().any(|n| n.contains("exactly one is required")),
+        !req.unmodelled_pointers.is_empty(),
+        "pointers recorded: {:?}",
+        req.unmodelled_pointers
+    );
+    assert!(
+        req.notes
+            .iter()
+            .any(|n| n.contains("exactly one is required")),
         "notes: {:?}",
         req.notes
     );
@@ -181,13 +192,26 @@ fn kvlist_missing_value_is_unmodelled_and_missing_key_errors() {
             value: AnyValue::Unmodelled(BTreeSet::new()),
         }])
     );
-    assert!(req.notes.iter().any(|n| n.contains("with no `value`")), "notes: {:?}", req.notes);
+    assert!(
+        req.notes.iter().any(|n| n.contains("with no `value`")),
+        "notes: {:?}",
+        req.notes
+    );
 
     let span = base_span(
         ",\"attributes\":[{\"key\":\"kv\",\"value\":{\"kvlistValue\":{\"values\":[{\"value\":{\"stringValue\":\"x\"}}]}}}]",
     );
     let err = parse_otlp_traces("d.json", &doc_with_span(&span)).unwrap_err();
-    assert!(matches!(err, OtlpError::WrongShape { found: "absent", .. }), "{err}");
+    assert!(
+        matches!(
+            err,
+            OtlpError::WrongShape {
+                found: "absent",
+                ..
+            }
+        ),
+        "{err}"
+    );
 }
 
 // ---------------------------------------------------------------------------
@@ -199,14 +223,26 @@ fn span_kind_and_status_code_out_of_range_are_bad_values() {
     let span = base_span("").replace("\"kind\":2", "\"kind\":9");
     let err = parse_otlp_traces("d.json", &doc_with_span(&span)).unwrap_err();
     assert!(
-        matches!(err, OtlpError::BadValue { expected: "span kind 0 to 5", .. }),
+        matches!(
+            err,
+            OtlpError::BadValue {
+                expected: "span kind 0 to 5",
+                ..
+            }
+        ),
         "{err}"
     );
 
     let span = base_span(",\"status\":{\"code\":7}");
     let err = parse_otlp_traces("d.json", &doc_with_span(&span)).unwrap_err();
     assert!(
-        matches!(err, OtlpError::BadValue { expected: "status code 0 to 2", .. }),
+        matches!(
+            err,
+            OtlpError::BadValue {
+                expected: "status code 0 to 2",
+                ..
+            }
+        ),
         "{err}"
     );
 
@@ -214,11 +250,23 @@ fn span_kind_and_status_code_out_of_range_are_bad_values() {
     // a non-string status message is a shape error.
     let req = parse_span("{\"traceId\":\"AA\",\"spanId\":\"1\",\"name\":\"op\",\"status\":{}}");
     assert_eq!(req.spans()[0].kind, SpanKind::Unspecified);
-    assert_eq!(req.spans()[0].status.as_ref().unwrap().code, StatusCode::Unset);
+    assert_eq!(
+        req.spans()[0].status.as_ref().unwrap().code,
+        StatusCode::Unset
+    );
 
     let span = base_span(",\"status\":{\"code\":2,\"message\":5}");
     let err = parse_otlp_traces("d.json", &doc_with_span(&span)).unwrap_err();
-    assert!(matches!(err, OtlpError::WrongShape { expected: "a string", .. }), "{err}");
+    assert!(
+        matches!(
+            err,
+            OtlpError::WrongShape {
+                expected: "a string",
+                ..
+            }
+        ),
+        "{err}"
+    );
 }
 
 #[test]
@@ -229,13 +277,28 @@ fn span_required_ids_times_and_parent_handling() {
         &doc_with_span("{\"spanId\":\"1\",\"name\":\"op\"}"),
     )
     .unwrap_err();
-    assert!(matches!(err, OtlpError::WrongShape { found: "absent", .. }), "{err}");
+    assert!(
+        matches!(
+            err,
+            OtlpError::WrongShape {
+                found: "absent",
+                ..
+            }
+        ),
+        "{err}"
+    );
 
     // Bad timestamp string.
     let span = base_span("").replace("\"100\"", "\"abc\"");
     let err = parse_otlp_traces("d.json", &doc_with_span(&span)).unwrap_err();
     assert!(
-        matches!(err, OtlpError::BadValue { expected: "a 64-bit unsigned integer", .. }),
+        matches!(
+            err,
+            OtlpError::BadValue {
+                expected: "a 64-bit unsigned integer",
+                ..
+            }
+        ),
         "{err}"
     );
 
@@ -249,12 +312,21 @@ fn span_required_ids_times_and_parent_handling() {
     let span = base_span(",\"parentSpanId\":\"\"");
     assert_eq!(parse_span(&span).spans()[0].parent_span_id, None);
     let span = base_span(",\"parentSpanId\":\"PP\"");
-    assert_eq!(parse_span(&span).spans()[0].parent_span_id.as_deref(), Some("PP"));
+    assert_eq!(
+        parse_span(&span).spans()[0].parent_span_id.as_deref(),
+        Some("PP")
+    );
 
     // End before start is noted, not fatal.
     let span = "{\"traceId\":\"AA\",\"spanId\":\"1\",\"name\":\"op\",\"startTimeUnixNano\":\"200\",\"endTimeUnixNano\":\"100\"}";
     let req = parse_span(span);
-    assert!(req.notes.iter().any(|n| n.contains("ends before it starts")), "notes: {:?}", req.notes);
+    assert!(
+        req.notes
+            .iter()
+            .any(|n| n.contains("ends before it starts")),
+        "notes: {:?}",
+        req.notes
+    );
 }
 
 #[test]
@@ -274,7 +346,10 @@ fn span_events_and_links_parse_and_default() {
     assert_eq!(s.links[0].trace_id, "TT");
     assert_eq!(s.links[0].span_id, "SS");
     assert_eq!(s.links[0].dropped_attributes_count, 3);
-    assert_eq!(s.links[1].trace_id, "", "missing link traceId defaults to empty");
+    assert_eq!(
+        s.links[1].trace_id, "",
+        "missing link traceId defaults to empty"
+    );
 
     for (extra, expected) in [
         (",\"events\":{}", "an array of events"),
@@ -303,15 +378,25 @@ fn top_level_shapes_and_empty_export() {
     let empty = parse_otlp_traces("d.json", "{}").unwrap();
     assert!(empty.spans().is_empty());
     assert!(
-        empty.notes.iter().any(|n| n.contains("declares no `resourceSpans`")),
+        empty
+            .notes
+            .iter()
+            .any(|n| n.contains("declares no `resourceSpans`")),
         "notes: {:?}",
         empty.notes
     );
-    assert_eq!(empty.coverage, CoverageState::Partial, "notes present -> not Verified");
+    assert_eq!(
+        empty.coverage,
+        CoverageState::Partial,
+        "notes present -> not Verified"
+    );
 
     for (text, pointer) in [
         ("{\"resourceSpans\":{}}", "/resourceSpans"),
-        ("{\"resourceSpans\":[{\"scopeSpans\":{}}]}", "/resourceSpans/0/scopeSpans"),
+        (
+            "{\"resourceSpans\":[{\"scopeSpans\":{}}]}",
+            "/resourceSpans/0/scopeSpans",
+        ),
         (
             "{\"resourceSpans\":[{\"scopeSpans\":[{\"spans\":{}}]}]}",
             "/resourceSpans/0/scopeSpans/0/spans",

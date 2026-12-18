@@ -13,6 +13,8 @@ export interface AutopsyExecutionResult {
   rawStderr: string;
   /** Measured child-process wall time; absent only for injected test fixtures. */
   latencyMs?: number;
+  /** Phase 10 resolved client budget (ms); null/absent when none requested. */
+  budgetMs?: number | null;
 }
 
 /** The default kill switch, unchanged from the original 30 s contract. */
@@ -23,6 +25,23 @@ const DEFAULT_TIMEOUT_MS = 30_000;
  * large repositories without a code change; a tool-supplied `timeoutMs` always wins. A
  * non-positive or non-numeric env value is ignored rather than trusted.
  */
+/**
+ * Resolves the Phase 10 per-call time budget. Explicit `budgetMs` wins, then
+ * `AUTOPSY_BUDGET_MS`; non-positive/non-numeric values are ignored (no budget).
+ * A budget is a client request the daemon measures against — it is never a
+ * measured value and never shown as one.
+ */
+export function resolveBudgetMs(budgetMs?: number): number | null {
+  if (budgetMs !== undefined && Number.isFinite(budgetMs) && budgetMs > 0) {
+    return budgetMs;
+  }
+  const fromEnv = Number(process.env.AUTOPSY_BUDGET_MS);
+  if (Number.isFinite(fromEnv) && fromEnv > 0) {
+    return fromEnv;
+  }
+  return null;
+}
+
 export function resolveTimeoutMs(timeoutMs?: number): number {
   if (timeoutMs && timeoutMs > 0) {
     return timeoutMs;
@@ -149,12 +168,15 @@ export async function runAutopsy(
     snapshotId?: string;
     /** Run explicitly independent of the shared daemon; never inferred as a fallback. */
     offline?: boolean;
+    /** Phase 10 requested time budget (ms); forwarded to the daemon as AUTOPSY_BUDGET_MS. */
+    budgetMs?: number;
   } = {}
 ): Promise<AutopsyExecutionResult> {
   const started = performance.now();
   const binary = resolveAutopsyBinary();
   const repoRoot = options.repoRoot || '.';
   const timeout = resolveTimeoutMs(options.timeoutMs);
+  const budgetMs = resolveBudgetMs(options.budgetMs);
 
   // Snapshot pinning: the pin injects the subcommand-specific flag(s) BEFORE the
   // caller's own args, so an explicit flag in `args` always wins over the pin (clap
@@ -182,6 +204,7 @@ export async function runAutopsy(
       env: {
         ...process.env,
         RUST_BACKTRACE: '0',
+        ...(budgetMs !== null ? { AUTOPSY_BUDGET_MS: String(budgetMs) } : {}),
       },
     });
 
@@ -199,6 +222,7 @@ export async function runAutopsy(
       rawStdout: stdout,
       rawStderr: stderr,
       latencyMs: performance.now() - started,
+      budgetMs,
     };
   } catch (error: any) {
     const exitCode = typeof error.code === 'number' ? error.code : 1;
@@ -226,6 +250,7 @@ export async function runAutopsy(
       rawStdout: stdout,
       rawStderr: stderr,
       latencyMs: performance.now() - started,
+      budgetMs,
     };
   }
 }

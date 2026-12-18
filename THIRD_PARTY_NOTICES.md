@@ -58,6 +58,8 @@ SynEvid is licensed under the [Apache License, Version 2.0](LICENSE). We express
 | **`tree-sitter-rust`** | MIT | Max Brunsfeld and Tree-sitter Contributors | [github.com/tree-sitter/tree-sitter-rust](https://github.com/tree-sitter/tree-sitter-rust) |
 | **`tree-sitter-java`** | MIT | Max Brunsfeld and Tree-sitter Contributors | [github.com/tree-sitter/tree-sitter-java](https://github.com/tree-sitter/tree-sitter-java) |
 | **`tree-sitter-c-sharp`** | MIT | Max Brunsfeld and Tree-sitter Contributors | [github.com/tree-sitter/tree-sitter-c-sharp](https://github.com/tree-sitter/tree-sitter-c-sharp) |
+| **`tree-sitter-c`** | MIT | Max Brunsfeld and Tree-sitter Contributors | [github.com/tree-sitter/tree-sitter-c](https://github.com/tree-sitter/tree-sitter-c) |
+| **`tree-sitter-cpp`** | MIT | Max Brunsfeld and Tree-sitter Contributors | [github.com/tree-sitter/tree-sitter-cpp](https://github.com/tree-sitter/tree-sitter-cpp) |
 | **`SQLite`** (via `rusqlite`) | Public Domain | D. Richard Hipp and SQLite Contributors | [sqlite.org](https://www.sqlite.org/) |
 
 ### Model Context Protocol Server (`apps/mcp-server`)

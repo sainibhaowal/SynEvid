@@ -36,6 +36,8 @@ pub use workspace::{
 };
 
 use crate::toolspec::handle_tools;
+use autopsy_adapter_c::CAdapter;
+use autopsy_adapter_cpp::CppAdapter;
 use autopsy_adapter_csharp::CSharpAdapter;
 use autopsy_adapter_go::GoAdapter;
 use autopsy_adapter_java::JavaAdapter;
@@ -243,6 +245,24 @@ pub fn register_builtin_language_plugins(registry: &PluginRegistry, root: &Path)
             language_name: "C#",
             extensions: &[".cs"],
             adapter_factory: |root| Arc::new(CSharpAdapter::with_root_dir(root)),
+            default_root: root.to_path_buf(),
+        },
+        RuntimeLanguagePlugin {
+            plugin_id: "lang.c",
+            display_name: "C Analyzer",
+            description: "AST-backed C symbol, contract, and dependency analyzer",
+            language_name: "C",
+            extensions: &[".c", ".h"],
+            adapter_factory: |root| Arc::new(CAdapter::with_root_dir(root)),
+            default_root: root.to_path_buf(),
+        },
+        RuntimeLanguagePlugin {
+            plugin_id: "lang.cpp",
+            display_name: "C++ Analyzer",
+            description: "AST-backed C++ symbol, contract, and dependency analyzer",
+            language_name: "C++",
+            extensions: &[".cpp", ".cc", ".cxx", ".c++", ".hpp", ".hh", ".hxx", ".h++"],
+            adapter_factory: |root| Arc::new(CppAdapter::with_root_dir(root)),
             default_root: root.to_path_buf(),
         },
     ];
@@ -1639,7 +1659,16 @@ pub struct BufferParseResult {
 fn is_analyzed_language(language: &str) -> bool {
     matches!(
         language,
-        "typescript" | "javascript" | "python" | "go" | "rust" | "java" | "kotlin" | "csharp"
+        "typescript"
+            | "javascript"
+            | "python"
+            | "go"
+            | "rust"
+            | "java"
+            | "kotlin"
+            | "csharp"
+            | "c"
+            | "cpp"
     )
 }
 
@@ -1846,6 +1875,8 @@ fn analyze_single_file(
     rust_adapter: &RustAdapter,
     java_adapter: &JavaAdapter,
     csharp_adapter: &CSharpAdapter,
+    c_adapter: &CAdapter,
+    cpp_adapter: &CppAdapter,
     parse_ctx: &ParseContext,
     unit: &FileUnit,
     content_str: &str,
@@ -1861,6 +1892,8 @@ fn analyze_single_file(
         "rust" => rust_adapter,
         "java" | "kotlin" => java_adapter,
         "csharp" => csharp_adapter,
+        "c" => c_adapter,
+        "cpp" => cpp_adapter,
         _ => ts_adapter,
     };
     analyze_with_adapter(adapter, parse_ctx, unit, content_str)
@@ -1976,6 +2009,8 @@ pub fn parse_source_buffer_with_registry(
         "rust" => Some(Arc::new(RustAdapter::with_root_dir(repo_root))),
         "java" | "kotlin" => Some(Arc::new(JavaAdapter::with_root_dir(repo_root))),
         "csharp" => Some(Arc::new(CSharpAdapter::with_root_dir(repo_root))),
+        "c" => Some(Arc::new(CAdapter::with_root_dir(repo_root))),
+        "cpp" => Some(Arc::new(CppAdapter::with_root_dir(repo_root))),
         "typescript" | "javascript" => Some(Arc::new(TypeScriptAdapter::with_root_dir(repo_root))),
         _ => None,
     };
@@ -2294,6 +2329,8 @@ pub fn build_snapshot_and_graph_for_overlay_from_artifacts_with_registry(
     let rust_adapter = RustAdapter::with_root_dir(repo_root);
     let java_adapter = JavaAdapter::with_root_dir(repo_root);
     let csharp_adapter = CSharpAdapter::with_root_dir(repo_root);
+    let c_adapter = CAdapter::with_root_dir(repo_root);
+    let cpp_adapter = CppAdapter::with_root_dir(repo_root);
     let parse_ctx = ParseContext {
         project_root: repo_root.to_path_buf(),
         options: BTreeMap::new(),
@@ -2327,6 +2364,8 @@ pub fn build_snapshot_and_graph_for_overlay_from_artifacts_with_registry(
             &rust_adapter,
             &java_adapter,
             &csharp_adapter,
+            &c_adapter,
+            &cpp_adapter,
             &parse_ctx,
             unit,
             content,
@@ -2424,6 +2463,8 @@ pub fn build_snapshot_and_graph_for_overlay_from_artifacts_with_registry(
                 "rust" => rust_adapter.extract_edges(parsed, &symbol_index),
                 "java" | "kotlin" => java_adapter.extract_edges(parsed, &symbol_index),
                 "csharp" => csharp_adapter.extract_edges(parsed, &symbol_index),
+                "c" => c_adapter.extract_edges(parsed, &symbol_index),
+                "cpp" => cpp_adapter.extract_edges(parsed, &symbol_index),
                 _ => ts_adapter.extract_edges(parsed, &symbol_index),
             }
         };
@@ -2612,6 +2653,10 @@ pub fn analyze_file_overlay_from_artifacts_with_registry(
             "csharp" => {
                 Some(Arc::new(CSharpAdapter::with_root_dir(repo_root)) as Arc<dyn LanguageAdapter>)
             }
+            "c" => Some(Arc::new(CAdapter::with_root_dir(repo_root)) as Arc<dyn LanguageAdapter>),
+            "cpp" => {
+                Some(Arc::new(CppAdapter::with_root_dir(repo_root)) as Arc<dyn LanguageAdapter>)
+            }
             "typescript" | "javascript" => {
                 Some(Arc::new(TypeScriptAdapter::with_root_dir(repo_root))
                     as Arc<dyn LanguageAdapter>)
@@ -2740,6 +2785,8 @@ fn analyze_contents(
     let rust_adapter = RustAdapter::with_root_dir(repo_root);
     let java_adapter = JavaAdapter::with_root_dir(repo_root);
     let csharp_adapter = CSharpAdapter::with_root_dir(repo_root);
+    let c_adapter = CAdapter::with_root_dir(repo_root);
+    let cpp_adapter = CppAdapter::with_root_dir(repo_root);
     let parse_ctx = ParseContext {
         project_root: repo_root.to_path_buf(),
         options: BTreeMap::new(),
@@ -2764,6 +2811,8 @@ fn analyze_contents(
             &rust_adapter,
             &java_adapter,
             &csharp_adapter,
+            &c_adapter,
+            &cpp_adapter,
             &parse_ctx,
             unit,
             content_str,
@@ -2782,6 +2831,8 @@ fn analyze_contents(
         &rust_adapter,
         &java_adapter,
         &csharp_adapter,
+        &c_adapter,
+        &cpp_adapter,
         &parse_ctx,
         snapshot.clone(),
         local_by_path,
@@ -2829,6 +2880,8 @@ fn assemble_artifacts(
     rust_adapter: &RustAdapter,
     java_adapter: &JavaAdapter,
     csharp_adapter: &CSharpAdapter,
+    c_adapter: &CAdapter,
+    cpp_adapter: &CppAdapter,
     parse_ctx: &ParseContext,
     snapshot: RepoSnapshot,
     mut local_by_path: BTreeMap<String, FileLocalAnalysis>,
@@ -2885,6 +2938,8 @@ fn assemble_artifacts(
                         "rust" => rust_adapter.parse(parse_ctx, unit, content_str).ok(),
                         "java" | "kotlin" => java_adapter.parse(parse_ctx, unit, content_str).ok(),
                         "csharp" => csharp_adapter.parse(parse_ctx, unit, content_str).ok(),
+                        "c" => c_adapter.parse(parse_ctx, unit, content_str).ok(),
+                        "cpp" => cpp_adapter.parse(parse_ctx, unit, content_str).ok(),
                         _ => ts_adapter.parse(parse_ctx, unit, content_str).ok(),
                     }
                 };
@@ -2902,6 +2957,8 @@ fn assemble_artifacts(
                         "rust" => rust_adapter.extract_edges(parsed, &symbol_index),
                         "java" | "kotlin" => java_adapter.extract_edges(parsed, &symbol_index),
                         "csharp" => csharp_adapter.extract_edges(parsed, &symbol_index),
+                        "c" => c_adapter.extract_edges(parsed, &symbol_index),
+                        "cpp" => cpp_adapter.extract_edges(parsed, &symbol_index),
                         _ => ts_adapter.extract_edges(parsed, &symbol_index),
                     }
                 };
@@ -3116,6 +3173,8 @@ fn try_incremental_artifacts(
     let rust_adapter = RustAdapter::with_root_dir(repo_root);
     let java_adapter = JavaAdapter::with_root_dir(repo_root);
     let csharp_adapter = CSharpAdapter::with_root_dir(repo_root);
+    let c_adapter = CAdapter::with_root_dir(repo_root);
+    let cpp_adapter = CppAdapter::with_root_dir(repo_root);
     let parse_ctx = ParseContext {
         project_root: repo_root.to_path_buf(),
         options: BTreeMap::new(),
@@ -3197,6 +3256,8 @@ fn try_incremental_artifacts(
             &rust_adapter,
             &java_adapter,
             &csharp_adapter,
+            &c_adapter,
+            &cpp_adapter,
             &parse_ctx,
             unit,
             &content_str,
@@ -3241,6 +3302,8 @@ fn try_incremental_artifacts(
         &rust_adapter,
         &java_adapter,
         &csharp_adapter,
+        &c_adapter,
+        &cpp_adapter,
         &parse_ctx,
         new_snapshot.clone(),
         local_by_path,
@@ -4708,6 +4771,26 @@ fn handle_doctor(cli: &Cli) -> Result<i32, CliError> {
             let caps = adapter.capabilities();
             (
                 "C#",
+                caps.language_id.clone(),
+                caps.adapter_version.clone(),
+                caps.supported_extensions.join(", "),
+            )
+        },
+        {
+            let adapter = CAdapter::with_root_dir(&cli.repo_root);
+            let caps = adapter.capabilities();
+            (
+                "C",
+                caps.language_id.clone(),
+                caps.adapter_version.clone(),
+                caps.supported_extensions.join(", "),
+            )
+        },
+        {
+            let adapter = CppAdapter::with_root_dir(&cli.repo_root);
+            let caps = adapter.capabilities();
+            (
+                "C++",
                 caps.language_id.clone(),
                 caps.adapter_version.clone(),
                 caps.supported_extensions.join(", "),

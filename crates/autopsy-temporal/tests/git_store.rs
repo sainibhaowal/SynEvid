@@ -444,15 +444,137 @@ fn test_rejects_pack_index_v1_magic() {
 }
 
 #[test]
-fn test_rejects_object_alternates() {
-    let git = scratch("alternates");
-    std::fs::create_dir_all(git.join("objects/info")).unwrap();
-    std::fs::write(git.join("objects/info/alternates"), "/elsewhere/objects\n").unwrap();
+fn test_alternates_resolve_objects_from_alternate_store() {
+    // Main repo holds refs only; every object lives in an alternate store.
+    let git = scratch("alternates-main");
+    let alt_git = scratch("alternates-alt");
+    let blob = write_loose(&alt_git, "blob", b"from alternate\n");
+    let tree = write_loose(
+        &alt_git,
+        "tree",
+        &tree_payload(&[(0o100644, "a.txt", blob)]),
+    );
+    let c1 = write_loose(
+        &alt_git,
+        "commit",
+        &commit_payload(tree, &[], "alt c1", 1_700_000_000),
+    );
+    let c2 = write_loose(
+        &alt_git,
+        "commit",
+        &commit_payload(tree, &[c1], "alt c2", 1_700_000_100),
+    );
 
-    match GitObjectStore::open(&git) {
-        Err(GitError::Unsupported(msg)) => assert!(msg.contains("alternates")),
-        other => panic!("expected Unsupported, got {other:?}"),
-    }
+    // Absolute alternate-manager entry (git format), plus a cycle back to the
+    // primary store to prove alternates traversal is cycle-safe.
+    std::fs::create_dir_all(git.join("objects/info")).unwrap();
+    std::fs::write(
+        git.join("objects/info/alternates"),
+        format!("{}\n", alt_git.join("objects").display()),
+    )
+    .unwrap();
+    std::fs::create_dir_all(alt_git.join("objects/info")).unwrap();
+    std::fs::write(
+        alt_git.join("objects/info/alternates"),
+        format!("{}\n", git.join("objects").display()),
+    )
+    .unwrap();
+
+    write_head(&git, "refs/heads/main");
+    write_ref(&git, "refs/heads/main", c2);
+
+    let mut store = GitObjectStore::open(&git).unwrap();
+    let head = store.head_commit().unwrap();
+    assert_eq!(head.oid, c2);
+    let files = flatten_tree(&store, head.tree).unwrap();
+    assert_eq!(store.blob(files["a.txt"].1).unwrap(), b"from alternate\n");
+    let history = store.walk_first_parent(head.oid, 10).unwrap();
+    assert_eq!(history.len(), 2);
+    assert_eq!(history[1].oid, c1);
+
+    let _ = std::fs::remove_dir_all(&git);
+    let _ = std::fs::remove_dir_all(&alt_git);
+}
+
+#[test]
+fn test_alternates_resolve_relative_paths() {
+    // Alternate paths in the file are relative to the primary objects dir.
+    let git = scratch("alternates-rel");
+    let alt_objects = git.parent().unwrap().join("alt-objects");
+    let blob_oid = compute_object_id("blob", b"relative alt\n");
+    let blob_hex = blob_oid.to_hex();
+    let fanout = alt_objects.join(&blob_hex[0..2]);
+    std::fs::create_dir_all(&fanout).unwrap();
+    std::fs::write(
+        fanout.join(&blob_hex[2..]),
+        zlib(&loose_body("blob", b"relative alt\n")),
+    )
+    .unwrap();
+    let tree = write_loose(
+        &git,
+        "tree",
+        &tree_payload(&[(0o100644, "a.txt", blob_oid)]),
+    );
+    let c1 = write_loose(
+        &git,
+        "commit",
+        &commit_payload(tree, &[], "rel c1", 1_700_000_000),
+    );
+
+    std::fs::create_dir_all(git.join("objects/info")).unwrap();
+    std::fs::write(git.join("objects/info/alternates"), "../../alt-objects\n").unwrap();
+    write_head(&git, "refs/heads/main");
+    write_ref(&git, "refs/heads/main", c1);
+
+    let mut store = GitObjectStore::open(&git).unwrap();
+    let head = store.head_commit().unwrap();
+    let files = flatten_tree(&store, head.tree).unwrap();
+    assert_eq!(store.blob(files["a.txt"].1).unwrap(), b"relative alt\n");
+
+    let _ = std::fs::remove_dir_all(&git);
+}
+
+#[test]
+fn test_shallow_clone_treats_boundary_as_root() {
+    // c2's parent c1 is deliberately NOT written (absent, as in a shallow
+    // clone); `.git/shallow` lists c2. Walks must stop at c2, not fail.
+    let git = scratch("shallow");
+    let blob = write_loose(&git, "blob", b"shallow data\n");
+    let tree = write_loose(&git, "tree", &tree_payload(&[(0o100644, "a.txt", blob)]));
+    let missing_parent = compute_object_id(
+        "commit",
+        &commit_payload(tree, &[], "absent c1", 1_699_999_900),
+    );
+    let c2 = write_loose(
+        &git,
+        "commit",
+        &commit_payload(tree, &[missing_parent], "shallow c2", 1_700_000_000),
+    );
+    let c3 = write_loose(
+        &git,
+        "commit",
+        &commit_payload(tree, &[c2], "shallow c3", 1_700_000_100),
+    );
+    std::fs::write(git.join("shallow"), format!("{}\n", c2.to_hex())).unwrap();
+    write_head(&git, "refs/heads/main");
+    write_ref(&git, "refs/heads/main", c3);
+
+    let store = GitObjectStore::open(&git).unwrap();
+    assert!(store.is_shallow(c2));
+    assert!(!store.is_shallow(c3));
+    assert!(store.shallow_commits().contains(&c2));
+
+    let history = store.walk_first_parent(c3, 10).unwrap();
+    assert_eq!(history.len(), 2);
+    assert_eq!(history[0].oid, c3);
+    assert_eq!(history[1].oid, c2);
+
+    let timeline = autopsy_temporal::timeline::Timeline::build(&store, c3, 10).unwrap();
+    let oids: Vec<&str> = timeline.iter().map(|n| n.oid.as_str()).collect();
+    assert_eq!(oids.len(), 2);
+    assert!(oids.contains(&c2.to_hex().as_str()));
+    assert!(oids.contains(&c3.to_hex().as_str()));
+    assert!(!oids.contains(&missing_parent.to_hex().as_str()));
 
     let _ = std::fs::remove_dir_all(&git);
 }

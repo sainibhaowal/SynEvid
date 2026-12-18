@@ -1,0 +1,1315 @@
+{
+  "config": {
+    "argv": [
+      "C:\\Program Files\\nodejs\\node.exe",
+      "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\node_modules\\@playwright\\test\\cli.js",
+      "test"
+    ],
+    "configFile": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\playwright.config.ts",
+    "rootDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/e2e",
+    "failOnFlakyTests": false,
+    "forbidOnly": false,
+    "fullyParallel": true,
+    "globalSetup": null,
+    "globalTeardown": null,
+    "globalTimeout": 0,
+    "grep": {},
+    "grepInvert": null,
+    "maxFailures": 0,
+    "metadata": {},
+    "preserveOutput": "always",
+    "projects": [
+      {
+        "outputDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "id": "chromium",
+        "name": "chromium",
+        "testDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 120000
+      },
+      {
+        "outputDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "id": "firefox",
+        "name": "firefox",
+        "testDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 120000
+      },
+      {
+        "outputDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "id": "webkit",
+        "name": "webkit",
+        "testDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 120000
+      },
+      {
+        "outputDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "id": "chromium-headless-shell",
+        "name": "chromium-headless-shell",
+        "testDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 120000
+      },
+      {
+        "outputDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "id": "chromium-reduced-motion",
+        "name": "chromium-reduced-motion",
+        "testDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 120000
+      },
+      {
+        "outputDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "id": "firefox-reduced-motion",
+        "name": "firefox-reduced-motion",
+        "testDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 120000
+      },
+      {
+        "outputDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "id": "webkit-reduced-motion",
+        "name": "webkit-reduced-motion",
+        "testDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 120000
+      },
+      {
+        "outputDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "id": "chromium-headless-shell-reduced-motion",
+        "name": "chromium-headless-shell-reduced-motion",
+        "testDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 120000
+      },
+      {
+        "outputDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "id": "chromium-high-contrast",
+        "name": "chromium-high-contrast",
+        "testDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 120000
+      },
+      {
+        "outputDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "id": "firefox-high-contrast",
+        "name": "firefox-high-contrast",
+        "testDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 120000
+      },
+      {
+        "outputDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "id": "webkit-high-contrast",
+        "name": "webkit-high-contrast",
+        "testDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 120000
+      },
+      {
+        "outputDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "id": "chromium-headless-shell-high-contrast",
+        "name": "chromium-headless-shell-high-contrast",
+        "testDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 120000
+      },
+      {
+        "outputDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "id": "chromium-reduced-motion-high-contrast",
+        "name": "chromium-reduced-motion-high-contrast",
+        "testDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 120000
+      },
+      {
+        "outputDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "id": "firefox-reduced-motion-high-contrast",
+        "name": "firefox-reduced-motion-high-contrast",
+        "testDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 120000
+      },
+      {
+        "outputDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "id": "webkit-reduced-motion-high-contrast",
+        "name": "webkit-reduced-motion-high-contrast",
+        "testDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 120000
+      },
+      {
+        "outputDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "id": "chromium-headless-shell-reduced-motion-high-contrast",
+        "name": "chromium-headless-shell-reduced-motion-high-contrast",
+        "testDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": [
+          "**/*.@(spec|test).?(c|m)[jt]s?(x)"
+        ],
+        "timeout": 120000
+      },
+      {
+        "outputDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "id": "stress",
+        "name": "stress",
+        "testDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "**/stress/*.spec.ts"
+        ],
+        "timeout": 120000
+      },
+      {
+        "outputDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "id": "chaos",
+        "name": "chaos",
+        "testDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "**/chaos/*.spec.ts"
+        ],
+        "timeout": 120000
+      },
+      {
+        "outputDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "id": "soap",
+        "name": "soap",
+        "testDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "**/soap/*.spec.ts"
+        ],
+        "timeout": 120000
+      },
+      {
+        "outputDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "id": "a11y",
+        "name": "a11y",
+        "testDir": "C:/Users/Ravin/Projects/Projetcs Alpha/SynEvid/apps/web/e2e",
+        "testIgnore": [],
+        "testMatch": [
+          "**/a11y/*.spec.ts"
+        ],
+        "timeout": 120000
+      }
+    ],
+    "filteredProjects": [
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "name": "chromium",
+        "testDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "snapshotDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 120000,
+        "use": {
+          "baseURL": "http://localhost:3000",
+          "trace": "on-first-retry",
+          "screenshot": "only-on-failure",
+          "video": "retain-on-failure",
+          "actionTimeout": 15000,
+          "navigationTimeout": 30000,
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.6 Safari/537.36",
+          "viewport": {
+            "width": 1280,
+            "height": 720
+          },
+          "screen": {
+            "width": 1920,
+            "height": 1080
+          },
+          "deviceScaleFactor": 1,
+          "isMobile": false,
+          "hasTouch": false,
+          "defaultBrowserType": "chromium"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "chromium"
+      },
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "name": "firefox",
+        "testDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "snapshotDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 120000,
+        "use": {
+          "baseURL": "http://localhost:3000",
+          "trace": "on-first-retry",
+          "screenshot": "only-on-failure",
+          "video": "retain-on-failure",
+          "actionTimeout": 15000,
+          "navigationTimeout": 30000,
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:159.0) Gecko/20100101 Firefox/159.0",
+          "viewport": {
+            "width": 1280,
+            "height": 720
+          },
+          "screen": {
+            "width": 1920,
+            "height": 1080
+          },
+          "deviceScaleFactor": 1,
+          "isMobile": false,
+          "hasTouch": false,
+          "defaultBrowserType": "firefox"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "firefox"
+      },
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "name": "webkit",
+        "testDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "snapshotDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 120000,
+        "use": {
+          "baseURL": "http://localhost:3000",
+          "trace": "on-first-retry",
+          "screenshot": "only-on-failure",
+          "video": "retain-on-failure",
+          "actionTimeout": 15000,
+          "navigationTimeout": 30000,
+          "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+          "viewport": {
+            "width": 1280,
+            "height": 720
+          },
+          "screen": {
+            "width": 1792,
+            "height": 1120
+          },
+          "deviceScaleFactor": 2,
+          "isMobile": false,
+          "hasTouch": false,
+          "defaultBrowserType": "webkit"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "webkit"
+      },
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "name": "chromium-headless-shell",
+        "testDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "snapshotDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 120000,
+        "use": {
+          "baseURL": "http://localhost:3000",
+          "trace": "on-first-retry",
+          "screenshot": "only-on-failure",
+          "video": "retain-on-failure",
+          "actionTimeout": 15000,
+          "navigationTimeout": 30000,
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.6 Safari/537.36",
+          "viewport": {
+            "width": 1280,
+            "height": 720
+          },
+          "screen": {
+            "width": 1920,
+            "height": 1080
+          },
+          "deviceScaleFactor": 1,
+          "isMobile": false,
+          "hasTouch": false,
+          "defaultBrowserType": "chromium",
+          "channel": "chromium-headless-shell"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "chromium-headless-shell"
+      },
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "name": "chromium-reduced-motion",
+        "testDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "snapshotDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 120000,
+        "use": {
+          "baseURL": "http://localhost:3000",
+          "trace": "on-first-retry",
+          "screenshot": "only-on-failure",
+          "video": "retain-on-failure",
+          "actionTimeout": 15000,
+          "navigationTimeout": 30000,
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.6 Safari/537.36",
+          "viewport": {
+            "width": 1280,
+            "height": 720
+          },
+          "screen": {
+            "width": 1920,
+            "height": 1080
+          },
+          "deviceScaleFactor": 1,
+          "isMobile": false,
+          "hasTouch": false,
+          "defaultBrowserType": "chromium",
+          "reducedMotion": "reduce"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "chromium-reduced-motion"
+      },
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "name": "firefox-reduced-motion",
+        "testDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "snapshotDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 120000,
+        "use": {
+          "baseURL": "http://localhost:3000",
+          "trace": "on-first-retry",
+          "screenshot": "only-on-failure",
+          "video": "retain-on-failure",
+          "actionTimeout": 15000,
+          "navigationTimeout": 30000,
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:159.0) Gecko/20100101 Firefox/159.0",
+          "viewport": {
+            "width": 1280,
+            "height": 720
+          },
+          "screen": {
+            "width": 1920,
+            "height": 1080
+          },
+          "deviceScaleFactor": 1,
+          "isMobile": false,
+          "hasTouch": false,
+          "defaultBrowserType": "firefox",
+          "reducedMotion": "reduce"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "firefox-reduced-motion"
+      },
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "name": "webkit-reduced-motion",
+        "testDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "snapshotDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 120000,
+        "use": {
+          "baseURL": "http://localhost:3000",
+          "trace": "on-first-retry",
+          "screenshot": "only-on-failure",
+          "video": "retain-on-failure",
+          "actionTimeout": 15000,
+          "navigationTimeout": 30000,
+          "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+          "viewport": {
+            "width": 1280,
+            "height": 720
+          },
+          "screen": {
+            "width": 1792,
+            "height": 1120
+          },
+          "deviceScaleFactor": 2,
+          "isMobile": false,
+          "hasTouch": false,
+          "defaultBrowserType": "webkit",
+          "reducedMotion": "reduce"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "webkit-reduced-motion"
+      },
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "name": "chromium-headless-shell-reduced-motion",
+        "testDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "snapshotDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 120000,
+        "use": {
+          "baseURL": "http://localhost:3000",
+          "trace": "on-first-retry",
+          "screenshot": "only-on-failure",
+          "video": "retain-on-failure",
+          "actionTimeout": 15000,
+          "navigationTimeout": 30000,
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.6 Safari/537.36",
+          "viewport": {
+            "width": 1280,
+            "height": 720
+          },
+          "screen": {
+            "width": 1920,
+            "height": 1080
+          },
+          "deviceScaleFactor": 1,
+          "isMobile": false,
+          "hasTouch": false,
+          "defaultBrowserType": "chromium",
+          "channel": "chromium-headless-shell",
+          "reducedMotion": "reduce"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "chromium-headless-shell-reduced-motion"
+      },
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "name": "chromium-high-contrast",
+        "testDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "snapshotDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 120000,
+        "use": {
+          "baseURL": "http://localhost:3000",
+          "trace": "on-first-retry",
+          "screenshot": "only-on-failure",
+          "video": "retain-on-failure",
+          "actionTimeout": 15000,
+          "navigationTimeout": 30000,
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.6 Safari/537.36",
+          "viewport": {
+            "width": 1280,
+            "height": 720
+          },
+          "screen": {
+            "width": 1920,
+            "height": 1080
+          },
+          "deviceScaleFactor": 1,
+          "isMobile": false,
+          "hasTouch": false,
+          "defaultBrowserType": "chromium",
+          "colorScheme": "dark",
+          "forcedColors": "active"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "chromium-high-contrast"
+      },
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "name": "firefox-high-contrast",
+        "testDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "snapshotDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 120000,
+        "use": {
+          "baseURL": "http://localhost:3000",
+          "trace": "on-first-retry",
+          "screenshot": "only-on-failure",
+          "video": "retain-on-failure",
+          "actionTimeout": 15000,
+          "navigationTimeout": 30000,
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:159.0) Gecko/20100101 Firefox/159.0",
+          "viewport": {
+            "width": 1280,
+            "height": 720
+          },
+          "screen": {
+            "width": 1920,
+            "height": 1080
+          },
+          "deviceScaleFactor": 1,
+          "isMobile": false,
+          "hasTouch": false,
+          "defaultBrowserType": "firefox",
+          "colorScheme": "dark",
+          "forcedColors": "active"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "firefox-high-contrast"
+      },
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "name": "webkit-high-contrast",
+        "testDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "snapshotDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 120000,
+        "use": {
+          "baseURL": "http://localhost:3000",
+          "trace": "on-first-retry",
+          "screenshot": "only-on-failure",
+          "video": "retain-on-failure",
+          "actionTimeout": 15000,
+          "navigationTimeout": 30000,
+          "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+          "viewport": {
+            "width": 1280,
+            "height": 720
+          },
+          "screen": {
+            "width": 1792,
+            "height": 1120
+          },
+          "deviceScaleFactor": 2,
+          "isMobile": false,
+          "hasTouch": false,
+          "defaultBrowserType": "webkit",
+          "colorScheme": "dark",
+          "forcedColors": "active"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "webkit-high-contrast"
+      },
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "name": "chromium-headless-shell-high-contrast",
+        "testDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "snapshotDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 120000,
+        "use": {
+          "baseURL": "http://localhost:3000",
+          "trace": "on-first-retry",
+          "screenshot": "only-on-failure",
+          "video": "retain-on-failure",
+          "actionTimeout": 15000,
+          "navigationTimeout": 30000,
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.6 Safari/537.36",
+          "viewport": {
+            "width": 1280,
+            "height": 720
+          },
+          "screen": {
+            "width": 1920,
+            "height": 1080
+          },
+          "deviceScaleFactor": 1,
+          "isMobile": false,
+          "hasTouch": false,
+          "defaultBrowserType": "chromium",
+          "channel": "chromium-headless-shell",
+          "colorScheme": "dark",
+          "forcedColors": "active"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "chromium-headless-shell-high-contrast"
+      },
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "name": "chromium-reduced-motion-high-contrast",
+        "testDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "snapshotDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 120000,
+        "use": {
+          "baseURL": "http://localhost:3000",
+          "trace": "on-first-retry",
+          "screenshot": "only-on-failure",
+          "video": "retain-on-failure",
+          "actionTimeout": 15000,
+          "navigationTimeout": 30000,
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.6 Safari/537.36",
+          "viewport": {
+            "width": 1280,
+            "height": 720
+          },
+          "screen": {
+            "width": 1920,
+            "height": 1080
+          },
+          "deviceScaleFactor": 1,
+          "isMobile": false,
+          "hasTouch": false,
+          "defaultBrowserType": "chromium",
+          "reducedMotion": "reduce",
+          "colorScheme": "dark",
+          "forcedColors": "active"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "chromium-reduced-motion-high-contrast"
+      },
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "name": "firefox-reduced-motion-high-contrast",
+        "testDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "snapshotDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 120000,
+        "use": {
+          "baseURL": "http://localhost:3000",
+          "trace": "on-first-retry",
+          "screenshot": "only-on-failure",
+          "video": "retain-on-failure",
+          "actionTimeout": 15000,
+          "navigationTimeout": 30000,
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:159.0) Gecko/20100101 Firefox/159.0",
+          "viewport": {
+            "width": 1280,
+            "height": 720
+          },
+          "screen": {
+            "width": 1920,
+            "height": 1080
+          },
+          "deviceScaleFactor": 1,
+          "isMobile": false,
+          "hasTouch": false,
+          "defaultBrowserType": "firefox",
+          "reducedMotion": "reduce",
+          "colorScheme": "dark",
+          "forcedColors": "active"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "firefox-reduced-motion-high-contrast"
+      },
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "name": "webkit-reduced-motion-high-contrast",
+        "testDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "snapshotDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 120000,
+        "use": {
+          "baseURL": "http://localhost:3000",
+          "trace": "on-first-retry",
+          "screenshot": "only-on-failure",
+          "video": "retain-on-failure",
+          "actionTimeout": 15000,
+          "navigationTimeout": 30000,
+          "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/27.2 Safari/605.1.15",
+          "viewport": {
+            "width": 1280,
+            "height": 720
+          },
+          "screen": {
+            "width": 1792,
+            "height": 1120
+          },
+          "deviceScaleFactor": 2,
+          "isMobile": false,
+          "hasTouch": false,
+          "defaultBrowserType": "webkit",
+          "reducedMotion": "reduce",
+          "colorScheme": "dark",
+          "forcedColors": "active"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "webkit-reduced-motion-high-contrast"
+      },
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "name": "chromium-headless-shell-reduced-motion-high-contrast",
+        "testDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "snapshotDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "testIgnore": [
+          "**/a11y/**",
+          "**/soap/**",
+          "**/stress/**",
+          "**/chaos/**"
+        ],
+        "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
+        "timeout": 120000,
+        "use": {
+          "baseURL": "http://localhost:3000",
+          "trace": "on-first-retry",
+          "screenshot": "only-on-failure",
+          "video": "retain-on-failure",
+          "actionTimeout": 15000,
+          "navigationTimeout": 30000,
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.6 Safari/537.36",
+          "viewport": {
+            "width": 1280,
+            "height": 720
+          },
+          "screen": {
+            "width": 1920,
+            "height": 1080
+          },
+          "deviceScaleFactor": 1,
+          "isMobile": false,
+          "hasTouch": false,
+          "defaultBrowserType": "chromium",
+          "channel": "chromium-headless-shell",
+          "reducedMotion": "reduce",
+          "colorScheme": "dark",
+          "forcedColors": "active"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "chromium-headless-shell-reduced-motion-high-contrast"
+      },
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "name": "stress",
+        "testDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "snapshotDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "testIgnore": [],
+        "testMatch": "**/stress/*.spec.ts",
+        "timeout": 120000,
+        "use": {
+          "baseURL": "http://localhost:3000",
+          "trace": "on-first-retry",
+          "screenshot": "only-on-failure",
+          "video": "retain-on-failure",
+          "actionTimeout": 15000,
+          "navigationTimeout": 30000,
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.6 Safari/537.36",
+          "viewport": {
+            "width": 1280,
+            "height": 720
+          },
+          "screen": {
+            "width": 1920,
+            "height": 1080
+          },
+          "deviceScaleFactor": 1,
+          "isMobile": false,
+          "hasTouch": false,
+          "defaultBrowserType": "chromium"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "stress"
+      },
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "name": "chaos",
+        "testDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "snapshotDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "testIgnore": [],
+        "testMatch": "**/chaos/*.spec.ts",
+        "timeout": 120000,
+        "use": {
+          "baseURL": "http://localhost:3000",
+          "trace": "on-first-retry",
+          "screenshot": "only-on-failure",
+          "video": "retain-on-failure",
+          "actionTimeout": 15000,
+          "navigationTimeout": 30000,
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.6 Safari/537.36",
+          "viewport": {
+            "width": 1280,
+            "height": 720
+          },
+          "screen": {
+            "width": 1920,
+            "height": 1080
+          },
+          "deviceScaleFactor": 1,
+          "isMobile": false,
+          "hasTouch": false,
+          "defaultBrowserType": "chromium"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "chaos"
+      },
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "name": "soap",
+        "testDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "snapshotDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "testIgnore": [],
+        "testMatch": "**/soap/*.spec.ts",
+        "timeout": 120000,
+        "use": {
+          "baseURL": "http://localhost:3000",
+          "trace": "on-first-retry",
+          "screenshot": "only-on-failure",
+          "video": "retain-on-failure",
+          "actionTimeout": 15000,
+          "navigationTimeout": 30000,
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.6 Safari/537.36",
+          "viewport": {
+            "width": 1280,
+            "height": 720
+          },
+          "screen": {
+            "width": 1920,
+            "height": 1080
+          },
+          "deviceScaleFactor": 1,
+          "isMobile": false,
+          "hasTouch": false,
+          "defaultBrowserType": "chromium"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "soap"
+      },
+      {
+        "grep": {},
+        "grepInvert": null,
+        "outputDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\test-results",
+        "repeatEach": 1,
+        "retries": 1,
+        "metadata": {},
+        "name": "a11y",
+        "testDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "snapshotDir": "C:\\Users\\Ravin\\Projects\\Projetcs Alpha\\SynEvid\\apps\\web\\e2e",
+        "testIgnore": [],
+        "testMatch": "**/a11y/*.spec.ts",
+        "timeout": 120000,
+        "use": {
+          "baseURL": "http://localhost:3000",
+          "trace": "on-first-retry",
+          "screenshot": "only-on-failure",
+          "video": "retain-on-failure",
+          "actionTimeout": 15000,
+          "navigationTimeout": 30000,
+          "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.6 Safari/537.36",
+          "viewport": {
+            "width": 1280,
+            "height": 720
+          },
+          "screen": {
+            "width": 1920,
+            "height": 1080
+          },
+          "deviceScaleFactor": 1,
+          "isMobile": false,
+          "hasTouch": false,
+          "defaultBrowserType": "chromium"
+        },
+        "dependencies": [],
+        "ignoreSnapshots": false,
+        "__projectId": "a11y"
+      }
+    ],
+    "quiet": false,
+    "reporter": [
+      [
+        "line",
+        null
+      ],
+      [
+        "html",
+        {
+          "outputFolder": "playwright-report",
+          "open": "never"
+        }
+      ],
+      [
+        "json",
+        {
+          "outputFile": "test-results/results.json"
+        }
+      ],
+      [
+        "junit",
+        {
+          "outputFile": "test-results/junit.xml"
+        }
+      ]
+    ],
+    "reportSlowTests": {
+      "max": 5,
+      "threshold": 300000
+    },
+    "shard": null,
+    "tags": [],
+    "updateSnapshots": "default",
+    "updateSourceMethod": "patch",
+    "version": "1.65.2",
+    "workers": 6,
+    "webServer": {
+      "command": "npm run dev",
+      "url": "http://localhost:3000",
+      "reuseExistingServer": true,
+      "timeout": 60000,
+      "env": {
+        "SYNEVID_DAEMON_URL": "http://127.0.0.1:3333",
+        "SYNEVID_LOOPBACK_TOKEN": "test-token-123"
+      }
+    }
+  },
+  "suites": [],
+  "errors": [
+    {
+      "message": "Error: Timed out waiting 60000ms from config.webServer.",
+      "stack": "Error: Timed out waiting 60000ms from config.webServer."
+    }
+  ],
+  "stats": {
+    "startTime": "2026-12-18T00:27:39.489Z",
+    "duration": 63781.544,
+    "expected": 0,
+    "skipped": 0,
+    "unexpected": 0,
+    "flaky": 0
+  }
+}

@@ -4,26 +4,27 @@
 #![allow(dead_code)]
 #![allow(unused_imports)]
 
-use jsonschema::JSONSchema;
+use jsonschema::Validator;
 use serde_json::Value;
 use std::fs;
 use std::path::PathBuf;
 
-fn compile_schema(schema: &Value) -> JSONSchema {
-    JSONSchema::compile(schema).expect("Failed to compile schema")
+fn compile_schema(schema: &Value) -> Validator {
+    jsonschema::validator_for(schema).expect("Failed to compile schema")
 }
 
-fn assert_valid(schema: &JSONSchema, instance: &Value, context: &str) {
-    let result = schema.validate(instance);
-    if let Err(errors) = result {
-        let error_msgs: Vec<String> = errors.map(|e| e.to_string()).collect();
-        panic!("{} validation failed: {}", context, error_msgs.join("; "));
+fn assert_valid(schema: &Validator, instance: &Value, context: &str) {
+    if let Err(error) = schema.validate(instance) {
+        panic!("{} validation failed: {}", context, error);
     }
 }
 
-fn assert_invalid(schema: &JSONSchema, instance: &Value, context: &str) {
-    let result = schema.validate(instance);
-    assert!(result.is_err(), "{} should be invalid but passed", context);
+fn assert_invalid(schema: &Validator, instance: &Value, context: &str) {
+    assert!(
+        !schema.is_valid(instance),
+        "{} should be invalid but passed",
+        context
+    );
 }
 
 fn fixture_path(name: &str) -> PathBuf {

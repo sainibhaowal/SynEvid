@@ -5,6 +5,7 @@ dist/
 
 # Test Coverage & Profiling Artifacts
 coverage/
+mutants.out/
 *.lcov
 *.profraw
 *.profdata

@@ -209,6 +209,14 @@ This directory contains **verification evidence** — not general documentation.
 | `97` | Milestone 3 End-to-End | Milestone 3 |
 | `98` | Milestone 4 End-to-End | Milestone 4 |
 | `99` | Python Runtime & Benchmarks | Benchmarks |
+| `110` | Phase 9 Real Testing & Coverage (honest baseline; superseded in part by 133) | Testing |
+| `120-132` | Phase 6–10 evaluation, ablation, forensic & performance dossiers (see `docs/reports/02_PHASE_STATUS_MATRIX.md`) | Evaluation |
+| `133` | Phase 11: Playwright a11y/states green, mutation 93.16%, C/C++ adapters, git alternates/shallow, real benches | Testing |
+| `132` | Phase 10 performance baseline (fresh measurements, superseded numbers corrected) | Performance |
+| `134` | Phase 10 close-out: resource ceilings, cancellation/back-pressure, loose fix, first CI performance-gate run green (PR #29) | Performance |
+| `135` | Phase 11 prep audit: observability/logging/diagnostics gaps G-1..G-8, spec rewritten production-grade (docs only) | Observability |
+| `136` | Phase 12 prep audit: release/versioning/installer gaps G-1..G-8, spec rewritten production-grade (docs only) | Release |
+| `137` | Rust production dependency upgrade (bincode 2 pin, jsonschema 0.61, axum 0.8, schemars 1, tree-sitter 0.27); workspace fmt/clippy/tests green, audit 0 vulns | Dependencies |
 
 ---
 

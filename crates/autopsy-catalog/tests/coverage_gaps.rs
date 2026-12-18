@@ -76,7 +76,10 @@ fn scan_file_limit_is_recorded_and_degrades_coverage() {
     let report = scan(&root, &DiscoveryOptions::new().with_max_files(2)).unwrap();
     assert_eq!(report.coverage, CoverageState::Partial);
     assert!(
-        report.notes.iter().any(|n| n.contains("file bound was reached")),
+        report
+            .notes
+            .iter()
+            .any(|n| n.contains("file bound was reached")),
         "notes: {:?}",
         report.notes
     );
@@ -94,10 +97,7 @@ fn scan_entity_without_owner_degrades_with_note() {
     let report = scan(&root, &DiscoveryOptions::new()).unwrap();
     assert_eq!(report.coverage, CoverageState::Partial);
     assert!(
-        report
-            .notes
-            .iter()
-            .any(|n| n.contains("declare no owner")),
+        report.notes.iter().any(|n| n.contains("declare no owner")),
         "notes: {:?}",
         report.notes
     );
@@ -137,12 +137,18 @@ fn scan_catalog_refusals_are_counted_not_fatal() {
     let report = scan(&root, &DiscoveryOptions::new()).unwrap();
     assert_eq!(report.coverage, CoverageState::Partial);
     assert!(
-        report.notes.iter().any(|n| n.contains("document(s) refused: no kind")),
+        report
+            .notes
+            .iter()
+            .any(|n| n.contains("document(s) refused: no kind")),
         "notes: {:?}",
         report.notes
     );
     // The valid entity and manifest still landed despite the refusal.
-    assert!(!report.entities.is_empty(), "valid entity must survive a refused sibling");
+    assert!(
+        !report.entities.is_empty(),
+        "valid entity must survive a refused sibling"
+    );
 }
 
 #[cfg(unix)]

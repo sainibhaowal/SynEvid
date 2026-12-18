@@ -1,5 +1,13 @@
 # Evidence 110: Phase 9 — Real Tests, Coverage, and Falsification (Production-Grade)
 
+> **Superseding note (2026-12-13):** this file's "IMPLEMENTATION COMPLETE /
+> 100% behavioral coverage" claims were withdrawn by the honest baseline in
+> `docs/evidence/110-phase9-real-testing-coverage.md` and further superseded
+> by `docs/evidence/133-phase11-playwright-mutation-adapters.md` (Playwright
+> a11y/states green + gated, mutation 93.16%, C/C++ adapters, git
+> alternates/shallow, real benches; line coverage 65.46% vs 95% target).
+> Read this file as a historical plan, not as current status.
+
 **Date:** 2026-12-03
 **Status:** IMPLEMENTATION COMPLETE — Ready for Execution
 **Owner:** Engineering Team

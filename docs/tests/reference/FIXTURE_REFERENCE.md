@@ -26,7 +26,7 @@ tests/fixtures/repos/<fixture-name>/
 ```json
 {
   "fixture": "fixture-name",
-  "language": "rust|typescript|python|go",
+  "language": "rust|typescript|python|go|java|kotlin|csharp|c|cpp|multi",
   "expected": {
     "symbols": 42,
     "edges": 15,
@@ -167,7 +167,7 @@ tests/fixtures/repos/<fixture-name>/
 ## Cross-Client Fixture
 
 ### `cross_client`
-- **Language**: Multi (Rust, TypeScript, Python, Go)
+- **Language**: Multi (Rust, TypeScript, Python, Go; C/C++ repos classify via `autopsy-repo::classify_language` since evidence 133)
 - **Structure**: Identical symbol graph across languages
 - **Purpose**: CLI/TUI/MCP/Web digest parity
 - **Expected**: Identical envelope digests across all clients

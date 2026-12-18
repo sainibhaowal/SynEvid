@@ -123,12 +123,16 @@ pub struct EvidenceEnvelope {
 impl EvidenceEnvelope {
     /// Serialize to canonical binary format (bincode) for storage/transport
     pub fn to_bytes(&self) -> Result<Vec<u8>, EnvelopeError> {
-        bincode::serialize(self).map_err(|e| EnvelopeError::Serialization(e.to_string()))
+        bincode::serde::encode_to_vec(self, bincode::config::standard())
+            .map_err(|e| EnvelopeError::Serialization(e.to_string()))
     }
 
     /// Deserialize from canonical binary format (bincode)
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, EnvelopeError> {
-        bincode::deserialize(bytes).map_err(|e| EnvelopeError::Serialization(e.to_string()))
+        let (value, _consumed) =
+            bincode::serde::decode_from_slice(bytes, bincode::config::standard())
+                .map_err(|e| EnvelopeError::Serialization(e.to_string()))?;
+        Ok(value)
     }
 
     /// Get canonical JSON bytes for digest computation (sorted keys, no timestamps in payload)
@@ -429,12 +433,6 @@ impl From<serde_json::Error> for EnvelopeError {
     }
 }
 
-impl From<bincode::Error> for EnvelopeError {
-    fn from(e: bincode::Error) -> Self {
-        EnvelopeError::Serialization(e.to_string())
-    }
-}
-
 impl Verdict {
     pub fn as_str(&self) -> &'static str {
         match self {
@@ -630,6 +628,129 @@ mod tests {
         .unwrap();
 
         assert_eq!(envelope.blake3_digest, envelope2.blake3_digest);
+    }
+
+    // ---- Mutation-killing tests (measured baseline: see mutants.out) ----
+
+    #[test]
+    fn test_verdict_helpers_all_variants() {
+        assert!(Verdict::Pass.is_success());
+        assert!(!Verdict::Pass.is_non_success());
+        for v in [
+            Verdict::Fail,
+            Verdict::Warn,
+            Verdict::Partial,
+            Verdict::Unknown,
+            Verdict::Error,
+            Verdict::Unavailable,
+        ] {
+            assert!(!v.is_success(), "{v:?} must not be success");
+            assert!(v.is_non_success(), "{v:?} must be non-success");
+        }
+    }
+
+    #[test]
+    fn test_verdict_as_str_all_variants() {
+        assert_eq!(Verdict::Pass.as_str(), "PASS");
+        assert_eq!(Verdict::Fail.as_str(), "FAIL");
+        assert_eq!(Verdict::Warn.as_str(), "WARN");
+        assert_eq!(Verdict::Partial.as_str(), "PARTIAL");
+        assert_eq!(Verdict::Unknown.as_str(), "UNKNOWN");
+        assert_eq!(Verdict::Error.as_str(), "ERROR");
+        assert_eq!(Verdict::Unavailable.as_str(), "UNAVAILABLE");
+    }
+
+    #[test]
+    fn test_canonical_bytes_exact_and_to_bytes_contract() {
+        let envelope = helpers::success(
+            "test-op".to_string(),
+            "0.6.0".to_string(),
+            serde_json::json!({ "result": "ok", "n": 1 }),
+            None,
+            None,
+        )
+        .unwrap();
+        let expected = serde_json::to_vec(&envelope.payload).unwrap();
+        assert_eq!(envelope.canonical_bytes().unwrap(), expected);
+        assert!(!expected.is_empty());
+
+        // bincode over the flattened serde_json::Value payload currently
+        // fails for representative payloads (found via benches/
+        // envelope_canonical). Either way the contract must not silently
+        // return placeholder bytes: Ok must round-trip, Err must be typed.
+        match envelope.to_bytes() {
+            Ok(bytes) => {
+                assert!(!bytes.is_empty());
+                let back = EvidenceEnvelope::from_bytes(&bytes).unwrap();
+                assert_eq!(back.blake3_digest, envelope.blake3_digest);
+            }
+            Err(e) => assert!(matches!(e, EnvelopeError::Serialization(_)), "{e:?}"),
+        }
+    }
+
+    #[test]
+    fn test_verify_envelope_rejects_tampering() {
+        // Payload mutated after signing.
+        let mut env = helpers::success(
+            "test-op".to_string(),
+            "0.6.0".to_string(),
+            serde_json::json!({ "result": "ok" }),
+            None,
+            None,
+        )
+        .unwrap();
+        env.payload = serde_json::json!({ "result": "evil" });
+        assert!(verify_envelope(&env).is_err());
+
+        // Digest field forged.
+        let mut env2 = helpers::success(
+            "test-op".to_string(),
+            "0.6.0".to_string(),
+            serde_json::json!({ "result": "ok" }),
+            None,
+            None,
+        )
+        .unwrap();
+        env2.blake3_digest = "blake3:deadbeef".to_string();
+        assert!(verify_envelope(&env2).is_err());
+
+        // Verdict/coverage inconsistency (digest still valid).
+        let mut env3 = helpers::success(
+            "test-op".to_string(),
+            "0.6.0".to_string(),
+            serde_json::json!({ "result": "ok" }),
+            None,
+            None,
+        )
+        .unwrap();
+        env3.coverage_state = CoverageState::Partial;
+        assert!(matches!(
+            verify_envelope(&env3),
+            Err(EnvelopeError::CoverageVerdictMismatch { .. })
+        ));
+    }
+
+    #[test]
+    fn test_ts_seconds_option_roundtrip() {
+        #[derive(serde::Serialize, serde::Deserialize)]
+        struct Probe {
+            #[serde(with = "crate::ts_seconds_option")]
+            ts: Option<chrono::DateTime<chrono::Utc>>,
+        }
+        let v: Probe = serde_json::from_str(r#"{"ts":1700000000}"#).unwrap();
+        assert_eq!(v.ts.unwrap().timestamp(), 1_700_000_000);
+
+        let v: Probe = serde_json::from_str(r#"{"ts":null}"#).unwrap();
+        assert!(v.ts.is_none());
+
+        let s = serde_json::to_string(&Probe {
+            ts: Some(chrono::DateTime::from_timestamp(42, 0).unwrap()),
+        })
+        .unwrap();
+        assert_eq!(s, r#"{"ts":42}"#);
+
+        let s = serde_json::to_string(&Probe { ts: None }).unwrap();
+        assert_eq!(s, r#"{"ts":null}"#);
     }
 }
 

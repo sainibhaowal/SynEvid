@@ -16,50 +16,67 @@ export function FocusTrap({
   children,
   active = true,
   onEscape,
+  className,
+  ...rest
 }: {
   children: React.ReactNode;
   active?: boolean;
   onEscape?: () => void;
-}) {
+  className?: string;
+} & Omit<React.HTMLAttributes<HTMLDivElement>, 'className'>) {
   const containerRef = useRef<HTMLDivElement>(null);
   const previousActiveElement = useRef<HTMLElement | null>(null);
+  // Latest Escape callback without re-running the trap effect (and stealing /
+  // restoring focus) on every parent re-render (e.g. SSE-driven pages).
+  const escapeRef = useRef(onEscape);
+  useEffect(() => {
+    escapeRef.current = onEscape;
+  });
 
   useEffect(() => {
     if (!active) return;
 
     const container = containerRef.current;
     if (!container) return;
+    const dialogEl = container;
 
     previousActiveElement.current = document.activeElement as HTMLElement;
 
-    // Get focusable elements
-    const focusableElements = container.querySelectorAll<HTMLElement>(
-      'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-    );
-    const firstElement = focusableElements[0];
-    const lastElement = focusableElements[focusableElements.length - 1];
+    const getFocusable = () =>
+      Array.from(
+        container.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      ).filter((el) => {
+        // offsetParent is unreliable for fixed-position subtrees; use computed style.
+        const style = window.getComputedStyle(el);
+        return style.display !== 'none' && style.visibility !== 'hidden';
+      });
 
-    firstElement?.focus();
+    getFocusable()[0]?.focus();
 
     function handleTab(e: KeyboardEvent) {
       if (e.key !== 'Tab') return;
+      // Recompute per press: modal content can change after mount (async lists).
+      const focusable = getFocusable();
+      if (focusable.length === 0) return;
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
 
       if (e.shiftKey) {
-        if (document.activeElement === firstElement) {
+        if (document.activeElement === first || !dialogEl.contains(document.activeElement)) {
           e.preventDefault();
-          lastElement?.focus();
+          last.focus();
         }
-      } else {
-        if (document.activeElement === lastElement) {
-          e.preventDefault();
-          firstElement?.focus();
-        }
+      } else if (document.activeElement === last || !dialogEl.contains(document.activeElement)) {
+        e.preventDefault();
+        first.focus();
       }
     }
 
     function handleEscape(e: KeyboardEvent) {
       if (e.key === 'Escape') {
-        onEscape?.();
+        escapeRef.current?.();
       }
     }
 
@@ -71,9 +88,13 @@ export function FocusTrap({
       container.removeEventListener('keydown', handleEscape);
       previousActiveElement.current?.focus();
     };
-  }, [active, onEscape]);
+  }, [active]);
 
-  return <div ref={containerRef} tabIndex={-1}>{children}</div>;
+  return (
+    <div ref={containerRef} tabIndex={-1} className={className} {...rest}>
+      {children}
+    </div>
+  );
 }
 
 /**
@@ -247,12 +268,14 @@ export function useArrowNavigation<T extends HTMLElement>({
  * Detect and respect prefers-reduced-motion
  */
 export function useReducedMotion(): boolean {
-  const [reduced, setReduced] = React.useState(false);
+  const [reduced, setReduced] = React.useState<boolean>(() =>
+    typeof window !== 'undefined'
+      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      : false
+  );
 
   React.useEffect(() => {
     const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setReduced(mediaQuery.matches);
-
     const handler = (e: MediaQueryListEvent) => setReduced(e.matches);
     mediaQuery.addEventListener('change', handler);
     return () => mediaQuery.removeEventListener('change', handler);

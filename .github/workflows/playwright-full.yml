@@ -40,8 +40,13 @@ jobs:
         run: cd apps/web && npm ci --prefer-offline --no-audit
       - name: Install Playwright chromium
         run: cd apps/web && npx playwright install --with-deps chromium
-      - name: Run full Playwright suite (chromium, all spec dirs)
-        run: cd apps/web && npx playwright test --project=chromium --reporter=line
+      - name: Run full Playwright suite (chromium + specialized projects)
+        # chromium covers states/visual/interactions (matrix projects now
+        # testIgnore the specialized dirs); a11y/soap/stress/chaos run once
+        # under their dedicated projects. continue-on-error stays until the
+        # weekly-only suites (visual/soap/stress/chaos) are rewritten against
+        # the real cockpit like a11y/states were.
+        run: cd apps/web && npx playwright test --project=chromium --project=a11y --project=soap --project=stress --project=chaos --reporter=line
       - name: Upload Playwright evidence
         if: always()
         uses: actions/upload-artifact@v4

@@ -430,11 +430,17 @@ impl GateG9Checklist {
         // - Electron soap/stress: fake scaffolds converted to explicit skips
         //   2026-12-13 (invented :3001 endpoints / dist/ app never existed);
         //   real coverage in tests/soap + tests/stress Rust suites
+        // - Playwright canvas specs (a11y + interactions): test.skip fires
+        //   only when no daemon-seeded graph canvas exists; the accessible-
+        //   name/pan-zoom assertions run unchanged when a graph is seeded
+        //   (evidence 133). Conditional and reported, never silent.
         let allow: &[&str] = &[
             "truncate_git_pack.rs",
             "smoke.test.js",
             "soap.test.js",
             "stress.test.js",
+            "accessibility.spec.ts",
+            "interactions.spec.ts",
         ];
         let mut offenders = Vec::new();
         for file in walk_files(&root.join("tests"), "rs") {

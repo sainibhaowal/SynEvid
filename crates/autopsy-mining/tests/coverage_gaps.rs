@@ -11,8 +11,8 @@ mod common;
 
 use autopsy_domain::{CoverageState, EdgeKind};
 use autopsy_mining::{
-    ChangeSet, CoChangeEdge, CoChangeOptions, EdgeClaim, ExclusionReason,
-    HistoryOptions, HistoryWindow, mine, recent_changes, wilson_interval_ppm,
+    ChangeSet, CoChangeEdge, CoChangeOptions, EdgeClaim, ExclusionReason, HistoryOptions,
+    HistoryWindow, mine, recent_changes, wilson_interval_ppm,
 };
 use autopsy_temporal::git::{GitObjectStore, ObjectId};
 use common::{commit_payload, scratch, tree_payload, write_head, write_loose, write_ref};
@@ -105,7 +105,11 @@ fn synthetic(change_sets: &[&[&str]]) -> HistoryWindow {
 
 #[test]
 fn strongest_truncates_and_never_panics() {
-    let window = synthetic(&[&["a.txt", "b.txt"], &["a.txt", "b.txt"], &["a.txt", "b.txt"]]);
+    let window = synthetic(&[
+        &["a.txt", "b.txt"],
+        &["a.txt", "b.txt"],
+        &["a.txt", "b.txt"],
+    ]);
     let report = mine(&window, &CoChangeOptions::new());
     assert_eq!(report.edges.len(), 1);
     assert_eq!(report.strongest(0).len(), 0);
@@ -124,7 +128,11 @@ fn equal_lift_edges_sort_by_name_tiebreak() {
         &["a.txt", "b.txt", "c.txt"],
     ]);
     let report = mine(&window, &CoChangeOptions::new());
-    let order: Vec<(&str, &str)> = report.edges.iter().map(|e| (e.a.as_str(), e.b.as_str())).collect();
+    let order: Vec<(&str, &str)> = report
+        .edges
+        .iter()
+        .map(|e| (e.a.as_str(), e.b.as_str()))
+        .collect();
     assert_eq!(
         order,
         vec![("a.txt", "b.txt"), ("a.txt", "c.txt"), ("b.txt", "c.txt")],
@@ -157,13 +165,20 @@ impl Repo {
     fn start(name: &str) -> Self {
         let dir = scratch_dir(name);
         write_head(&dir, "refs/heads/main");
-        Self { dir, head: ObjectId([0; 20]) }
+        Self {
+            dir,
+            head: ObjectId([0; 20]),
+        }
     }
     fn store(&self) -> GitObjectStore {
         GitObjectStore::open(&self.dir).expect("fixture git dir")
     }
     fn commit_tree(&mut self, tree: ObjectId, parents: &[ObjectId], ts: i64) -> ObjectId {
-        let oid = write_loose(&self.dir, "commit", &commit_payload(tree, parents, "fixture", ts));
+        let oid = write_loose(
+            &self.dir,
+            "commit",
+            &commit_payload(tree, parents, "fixture", ts),
+        );
         self.head = oid;
         oid
     }
@@ -175,7 +190,13 @@ impl Repo {
         };
         let entries: Vec<(u32, &str, ObjectId)> = files
             .iter()
-            .map(|(name, content)| (0o100644, *name, write_loose(&self.dir, "blob", content.as_bytes())))
+            .map(|(name, content)| {
+                (
+                    0o100644,
+                    *name,
+                    write_loose(&self.dir, "blob", content.as_bytes()),
+                )
+            })
             .collect();
         let tree = write_loose(&self.dir, "tree", &tree_payload(&entries));
         self.commit_tree(tree, &parents, ts)
@@ -195,16 +216,32 @@ fn gitlink_entries_are_skipped_not_recorded_as_paths() {
     let sub2 = ObjectId([0x22; 20]);
     let blob1 = write_loose(&repo.dir, "blob", b"one");
     let blob2 = write_loose(&repo.dir, "blob", b"two");
-    let t1 = write_loose(&repo.dir, "tree", &tree_payload(&[(0o100644, "a.txt", blob1), (0o160000, "sub", sub1)]));
+    let t1 = write_loose(
+        &repo.dir,
+        "tree",
+        &tree_payload(&[(0o100644, "a.txt", blob1), (0o160000, "sub", sub1)]),
+    );
     repo.commit_tree(t1, &[], 1000);
     let parent = repo.head;
-    let t2 = write_loose(&repo.dir, "tree", &tree_payload(&[(0o100644, "a.txt", blob2), (0o160000, "sub", sub2)]));
+    let t2 = write_loose(
+        &repo.dir,
+        "tree",
+        &tree_payload(&[(0o100644, "a.txt", blob2), (0o160000, "sub", sub2)]),
+    );
     repo.commit_tree(t2, &[parent], 2000);
     repo.publish();
 
     let window = repo.report_window(&HistoryOptions::new());
-    assert_eq!(window.changes.len(), 1, "only the child commit is considered: {:?}", window.changes.iter().map(|c| &c.paths).collect::<Vec<_>>());
-    assert_eq!(window.changes[0].paths, BTreeSet::from(["a.txt".to_string()]));
+    assert_eq!(
+        window.changes.len(),
+        1,
+        "only the child commit is considered: {:?}",
+        window.changes.iter().map(|c| &c.paths).collect::<Vec<_>>()
+    );
+    assert_eq!(
+        window.changes[0].paths,
+        BTreeSet::from(["a.txt".to_string()])
+    );
 }
 
 #[test]
@@ -213,7 +250,11 @@ fn tree_beyond_depth_bound_is_excluded_not_fatal() {
     repo.commit(&[("a.txt", "1")], 1000);
     // Build a 70-deep nested tree chain.
     let leaf_blob = write_loose(&repo.dir, "blob", b"deep");
-    let mut tree = write_loose(&repo.dir, "tree", &tree_payload(&[(0o100644, "leaf.txt", leaf_blob)]));
+    let mut tree = write_loose(
+        &repo.dir,
+        "tree",
+        &tree_payload(&[(0o100644, "leaf.txt", leaf_blob)]),
+    );
     for _ in 0..70 {
         tree = write_loose(&repo.dir, "tree", &tree_payload(&[(0o40000, "d", tree)]));
     }
@@ -222,13 +263,21 @@ fn tree_beyond_depth_bound_is_excluded_not_fatal() {
     repo.publish();
 
     let window = repo.report_window(&HistoryOptions::new());
-    assert_eq!(
-        window.accounting.excluded.get(&ExclusionReason::UndecodableTree).copied().unwrap_or(0) >= 1,
-        true,
+    assert!(
+        window
+            .accounting
+            .excluded
+            .get(&ExclusionReason::UndecodableTree)
+            .copied()
+            .unwrap_or(0)
+            >= 1,
         "depth-bound tree must be excluded as undecodable: {:?}",
         window.accounting.excluded
     );
-    assert!(window.changes.is_empty(), "no change set may come from the deep commit");
+    assert!(
+        window.changes.is_empty(),
+        "no change set may come from the deep commit"
+    );
 }
 
 #[test]
@@ -242,7 +291,13 @@ fn commits_outside_window_are_excluded_and_counted() {
     let options = HistoryOptions::new().with_window_seconds(1000);
     let window = repo.report_window(&options);
     assert!(
-        window.accounting.excluded.get(&ExclusionReason::OutsideWindow).copied().unwrap_or(0) >= 1,
+        window
+            .accounting
+            .excluded
+            .get(&ExclusionReason::OutsideWindow)
+            .copied()
+            .unwrap_or(0)
+            >= 1,
         "stale commit must be counted OutsideWindow: {:?}",
         window.accounting.excluded
     );
@@ -256,7 +311,11 @@ fn undecodable_parent_tree_excludes_both_commits() {
     let c1 = repo.commit_tree(blob_as_tree, &[], 1000);
     // c2: healthy tree, parent c1 (whose tree cannot be flattened).
     let good_blob = write_loose(&repo.dir, "blob", b"healthy");
-    let good_tree = write_loose(&repo.dir, "tree", &tree_payload(&[(0o100644, "a.txt", good_blob)]));
+    let good_tree = write_loose(
+        &repo.dir,
+        "tree",
+        &tree_payload(&[(0o100644, "a.txt", good_blob)]),
+    );
     repo.commit_tree(good_tree, &[c1], 2000);
     repo.publish();
 
@@ -265,13 +324,23 @@ fn undecodable_parent_tree_excludes_both_commits() {
     // c2 is healthy, but its parent tree (a blob) cannot be flattened, so
     // c2 is excluded as UndecodableTree rather than diffed against empty.
     assert_eq!(
-        window.accounting.excluded.get(&ExclusionReason::RootCommit).copied().unwrap_or(0),
+        window
+            .accounting
+            .excluded
+            .get(&ExclusionReason::RootCommit)
+            .copied()
+            .unwrap_or(0),
         1,
         "excluded: {:?}",
         window.accounting.excluded
     );
     assert_eq!(
-        window.accounting.excluded.get(&ExclusionReason::UndecodableTree).copied().unwrap_or(0),
+        window
+            .accounting
+            .excluded
+            .get(&ExclusionReason::UndecodableTree)
+            .copied()
+            .unwrap_or(0),
         1,
         "child of corrupt-tree parent must be excluded: {:?}",
         window.accounting.excluded
@@ -286,14 +355,21 @@ fn rename_pairing_leaves_unpaired_paths_changed() {
     repo.commit(&[("p1.txt", "same"), ("p2.txt", "same")], 1000);
     let parent = repo.head;
     let blob = write_loose(&repo.dir, "blob", b"same");
-    let tree2 = write_loose(&repo.dir, "tree", &tree_payload(&[(0o100644, "p3.txt", blob)]));
+    let tree2 = write_loose(
+        &repo.dir,
+        "tree",
+        &tree_payload(&[(0o100644, "p3.txt", blob)]),
+    );
     repo.commit_tree(tree2, &[parent], 2000);
     repo.publish();
 
     let window = repo.report_window(&HistoryOptions::new());
     assert_eq!(window.changes.len(), 1, "{:?}", window.changes);
     let change = &window.changes[0];
-    assert_eq!(change.renamed, 1, "one gone/arrived pair collapses as a rename");
+    assert_eq!(
+        change.renamed, 1,
+        "one gone/arrived pair collapses as a rename"
+    );
     assert_eq!(
         change.paths,
         BTreeSet::from(["p2.txt".to_string()]),

@@ -55,16 +55,9 @@ async fn test_truncate_git_pack() {
             if entry.path().extension().is_some_and(|e| e == "pack") {
                 // On Windows, we might not have permission to write to the pack file
                 // Skip this test on Windows if we can't write
-                #[cfg(windows)]
-                {
-                    _found_pack = true;
-                    break;
-                }
                 #[cfg(not(windows))]
-                {
-                    fs::write(entry.path(), b"truncated").unwrap();
-                    _found_pack = true;
-                }
+                fs::write(entry.path(), b"truncated").unwrap();
+                _found_pack = true;
                 break;
             }
         }

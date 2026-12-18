@@ -97,8 +97,26 @@ export function evidenceEnvelope(command: string, result: AutopsyExecutionResult
   if (!operationId) warnings.push('The CLI did not provide a request operation_id.');
   if (!digest) warnings.push('The CLI did not provide a valid BLAKE3 result digest.');
 
+  // Phase 10 budget (spec section 6): the daemon's verdict when it measured the
+  // budget wins; otherwise derive exhaustion from this call's measured latency
+  // against the resolved requested budget. Either way exhaustion never PASSes.
+  const latencyMs = typeof result.latencyMs === 'number' ? result.latencyMs : null;
+  const budgetMs =
+    typeof report?.budget_ms === 'number' && report.budget_ms > 0
+      ? report.budget_ms
+      : typeof result.budgetMs === 'number' && result.budgetMs > 0
+        ? result.budgetMs
+        : null;
+  const budgetExhausted =
+    typeof report?.budget_exhausted === 'boolean'
+      ? report.budget_exhausted
+      : latencyMs !== null && budgetMs !== null && latencyMs > budgetMs;
+
   // HARD BOUNDARY: UNKNOWN/PARTIAL coverage can never become PASS
-  const finalVerdict: Verdict = normalizedCoverage !== 'verified' && verdict === 'PASS' ? 'UNKNOWN' : verdict;
+  let finalVerdict: Verdict = normalizedCoverage !== 'verified' && verdict === 'PASS' ? 'UNKNOWN' : verdict;
+  if (budgetExhausted && finalVerdict === 'PASS') {
+    finalVerdict = 'PARTIAL';
+  }
 
   const envelope: EvidenceEnvelope = {
     command_id: command,
@@ -112,7 +130,9 @@ export function evidenceEnvelope(command: string, result: AutopsyExecutionResult
     verdict: finalVerdict,
     coverage_state: normalizedCoverage as CoverageState,
     warnings,
-    latency_ms: typeof result.latencyMs === 'number' ? result.latencyMs : null,
+    latency_ms: latencyMs,
+    budget_ms: budgetMs,
+    budget_exhausted: budgetExhausted,
     blake3_digest: digest ?? '',
     evidence_receipt: {
       algorithm: 'BLAKE3',
@@ -163,6 +183,8 @@ export function refusedEnvelope(
     verdict: 'ERROR',
     warnings: [reason],
     latency_ms: null,
+    budget_ms: null,
+    budget_exhausted: false,
     blake3_digest: '',
     evidence_receipt: {
       algorithm: 'BLAKE3',
@@ -201,6 +223,8 @@ export function unavailableEnvelope(
     coverage_state: 'unavailable',
     warnings: [reason],
     latency_ms: null,
+    budget_ms: null,
+    budget_exhausted: false,
     blake3_digest: '',
     evidence_receipt: {
       algorithm: 'BLAKE3',

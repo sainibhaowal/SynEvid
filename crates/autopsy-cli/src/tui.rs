@@ -78,6 +78,12 @@ pub struct TuiApp {
     pub impact_direction: String,
     pub impact_profile: String,
     pub impact_budget: usize,
+    /// Phase 10: measured latency of the last daemon status response (ms).
+    pub last_latency_ms: Option<f64>,
+    /// Phase 10: client-requested budget echoed by the daemon (ms), if any.
+    pub last_budget_ms: Option<f64>,
+    /// Phase 10: whether the last measured latency exceeded the budget.
+    pub last_budget_exhausted: bool,
     last_daemon_sync: Option<Instant>,
 }
 
@@ -157,6 +163,9 @@ impl TuiApp {
             impact_direction: "unknown".to_string(),
             impact_profile: "unknown".to_string(),
             impact_budget: 0,
+            last_latency_ms: None,
+            last_budget_ms: None,
+            last_budget_exhausted: false,
             last_daemon_sync: None,
         };
         app.load_fast();
@@ -195,6 +204,13 @@ impl TuiApp {
             self.freshness = "offline analysis not synchronized".to_string();
             return false;
         };
+        // Phase 10: measured latency + requested budget from the daemon envelope.
+        self.last_latency_ms = status.get("latency_ms").and_then(serde_json::Value::as_f64);
+        self.last_budget_ms = status.get("budget_ms").and_then(serde_json::Value::as_f64);
+        self.last_budget_exhausted = status
+            .get("budget_exhausted")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
         let previous_snapshot_id = self.snapshot_id.clone();
         let active_repo_id = status
             .get("active_repo_id")
@@ -783,7 +799,8 @@ pub fn run_tui(cli: &Cli) -> Result<i32, CliError> {
 
     let mut app = TuiApp::new(cli.repo_root.clone());
 
-    // Frame 1 renders IMMEDIATELY (0ms latency, zero black screen)
+    // Frame 1 renders immediately from local state (no daemon round-trip yet;
+    // measured daemon latency appears in the Sync line once synced).
     terminal
         .draw(|f| ui(f, &mut app))
         .map_err(|e| CliError::Analysis(e.to_string()))?;
@@ -1015,6 +1032,22 @@ fn render_overview(f: &mut Frame, app: &TuiApp, area: Rect) {
         ])
         .split(rows[0]);
 
+    // Phase 10: measured duration and requested budget are separate fields;
+    // absence renders as an explicit not-measured marker, never a number.
+    let latency_label = app
+        .last_latency_ms
+        .map(|v| format!("{v:.1} ms"))
+        .unwrap_or_else(|| "not measured".to_string());
+    let budget_label = app
+        .last_budget_ms
+        .map(|v| format!("{v:.0} ms"))
+        .unwrap_or_else(|| "none requested".to_string());
+    let budget_suffix = if app.last_budget_exhausted {
+        " / BUDGET EXHAUSTED"
+    } else {
+        ""
+    };
+
     // Active Workspace Card
     let info_text = vec![
         Line::from(vec![
@@ -1046,7 +1079,14 @@ fn render_overview(f: &mut Frame, app: &TuiApp, area: Rect) {
             Span::styled("Sync      : ", Style::default().fg(Color::DarkGray)),
             Span::styled(
                 if app.daemon_connected {
-                    format!("daemon / {} / seq {}", app.freshness, app.last_event_seq)
+                    format!(
+                        "daemon / {} / seq {} / latency {} / budget {}{}",
+                        app.freshness,
+                        app.last_event_seq,
+                        latency_label,
+                        budget_label,
+                        budget_suffix
+                    )
                 } else {
                     app.freshness.clone()
                 },
@@ -2329,6 +2369,9 @@ mod tests {
             impact_direction: "unknown".to_string(),
             impact_profile: "unknown".to_string(),
             impact_budget: 0,
+            last_latency_ms: None,
+            last_budget_ms: None,
+            last_budget_exhausted: false,
             last_daemon_sync: None,
         }
     }

@@ -1,5 +1,13 @@
 # Evidence 110 — Phase 9 Real Testing & Coverage (honest baseline)
 
+> **Update 2026-12-13 (evidence 133):** the "Measured baselines" and
+> "Remaining to reach spec targets" sections below are superseded for
+> Playwright (a11y/states green + gated), mutation (measured **93.16%**
+> subset, ≥80% CI gate), C/C++ adapters, alternate/shallow git layouts,
+> and benches (no longer a no-op). Line coverage re-measured at **65.46%**
+> (lib) — target still not met. See `docs/evidence/133-phase11-playwright-mutation-adapters.md`.
+> The rest of this file stands as the baseline record.
+
 Date: 2026-12-13. Spec: `Resource/6.1 Fixing/10_PHASE_9_REAL_TESTING_COVERAGE.md`.
 Matrix: `docs/tests/BEHAVIORAL_COVERAGE_MATRIX.md` (single source for row-level status).
 

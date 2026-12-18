@@ -110,9 +110,9 @@ export default function AiCockpitSection({
               <Sparkles className="w-4 h-4 fill-emerald-500 animate-pulse" />
               <span>AI Zero-Token-Waste Engine &amp; Live MCP Cockpit</span>
             </div>
-            <h1 className="text-xl font-bold text-[var(--text-primary)] mt-1 font-brand">
+            <h2 className="text-xl font-bold text-[var(--text-primary)] mt-1 font-brand">
               Persistent Working History &amp; Subgraph Cache
-            </h1>
+            </h2>
             <p className="text-xs text-[var(--text-muted)] font-mono mt-0.5">
               Replaces 25,000-token full AST dumps with delta-compressed pointer receipts (UNCHANGED_SINCE_STEP_X).
             </p>

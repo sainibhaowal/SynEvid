@@ -31,6 +31,7 @@ import {
   ManualFormula,
   ManualCardBox,
 } from '@/lib/manualData';
+import { FocusTrap } from '@/components/evidence/AccessibilityPrimitives';
 
 interface WorkspaceManualModalProps {
   isOpen: boolean;
@@ -96,19 +97,23 @@ export default function WorkspaceManualModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-md animate-fadeIn">
-      <div
+      <FocusTrap
+        onEscape={onClose}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="workspace-manual-title"
+        onClick={(e: React.MouseEvent) => e.stopPropagation()}
         className="relative w-full max-w-6xl h-[92vh] bg-[var(--card)] border border-[var(--border-subtle)] rounded-3xl shadow-2xl flex flex-col overflow-hidden text-[var(--foreground)]"
-        onClick={(e) => e.stopPropagation()}
       >
-        {/* Modal Top Header Bar */}
-        <header className="px-6 py-4 border-b border-[var(--border-subtle)] bg-[var(--card-elevated)] flex items-center justify-between shrink-0">
+        {/* Modal Top Header Bar (plain div: nested header would create a second banner landmark) */}
+        <div className="px-6 py-4 border-b border-[var(--border-subtle)] bg-[var(--card-elevated)] flex items-center justify-between shrink-0">
           <div className="flex items-center space-x-3">
             <div className="w-10 h-10 rounded-2xl bg-cyan-500/15 border border-cyan-500/30 flex items-center justify-center text-cyan-400 shadow-sm">
               <BookOpen className="w-5 h-5" />
             </div>
             <div>
               <div className="flex items-center space-x-2">
-                <h2 className="text-base font-bold font-brand tracking-tight text-[var(--text-primary)]">
+                <h2 id="workspace-manual-title" className="text-base font-bold font-brand tracking-tight text-[var(--text-primary)]">
                   {manual.workspaceName} — Production User Manual
                 </h2>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-md bg-cyan-500/15 text-cyan-400 font-semibold border border-cyan-500/30">
@@ -124,13 +129,14 @@ export default function WorkspaceManualModal({
           <div className="flex items-center space-x-2">
             <button
               onClick={onClose}
+              aria-label="Close manual"
               className="p-2 rounded-xl text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--card)] border border-transparent hover:border-[var(--border-subtle)] transition-colors cursor-pointer"
               title="Close Manual (Esc)"
             >
               <X className="w-5 h-5" />
             </button>
           </div>
-        </header>
+        </div>
 
         {/* Modal Body: Left Table of Contents + Right Reading Pane */}
         <div className="flex-1 flex overflow-hidden min-h-0">
@@ -143,7 +149,7 @@ export default function WorkspaceManualModal({
               </span>
             </div>
 
-            <nav className="mt-1 space-y-1.5">
+            <nav aria-label="Manual chapters" className="mt-1 space-y-1.5">
               {manual.sections.map((section) => {
                 const isSelected = section.id === currentSection.id;
                 return (
@@ -188,7 +194,8 @@ export default function WorkspaceManualModal({
           </aside>
 
           {/* Right Side: Rich Visual Reader Pane */}
-          <main className="flex-1 overflow-y-auto p-6 lg:p-8 space-y-7 bg-[var(--card-elevated)]/30">
+          {/* Plain div (not <main>): a second main landmark inside a dialog breaks landmark structure. */}
+          <div className="flex-1 overflow-y-auto p-6 lg:p-8 space-y-7 bg-[var(--card-elevated)]/30">
             {currentSection && (
               <div className="max-w-4xl space-y-7 animate-fadeIn">
                 {/* Title & Category Badge */}
@@ -201,9 +208,9 @@ export default function WorkspaceManualModal({
                       SynEvid Systems Engineering Manual &bull; Phase 4 Specification
                     </span>
                   </div>
-                  <h1 className="text-2xl font-bold font-brand tracking-tight text-[var(--text-primary)]">
+                  <h2 className="text-2xl font-bold font-brand tracking-tight text-[var(--text-primary)]">
                     {currentSection.title}
-                  </h1>
+                  </h2>
                   <p className="text-sm text-[var(--text-secondary)] leading-relaxed">
                     {currentSection.content.summary}
                   </p>
@@ -268,7 +275,7 @@ export default function WorkspaceManualModal({
                         <thead>
                           <tr className="border-b border-[var(--border-subtle)] bg-[var(--card-elevated)] text-[var(--text-primary)] font-mono">
                             {currentSection.content.comparisonTable.headers.map((h, i) => (
-                              <th key={i} className="p-3 font-semibold">
+                              <th key={i} scope="col" className="p-3 font-semibold">
                                 {h}
                               </th>
                             ))}
@@ -466,7 +473,7 @@ export default function WorkspaceManualModal({
                 </div>
               </div>
             )}
-          </main>
+          </div>
         </div>
 
         {/* Modal Footer Bar */}
@@ -483,7 +490,7 @@ export default function WorkspaceManualModal({
             Close Manual
           </button>
         </footer>
-      </div>
+      </FocusTrap>
     </div>
   );
 }

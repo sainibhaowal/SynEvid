@@ -109,7 +109,27 @@ FAIL + missing sample-set harness (Slice 1), not the workspace state.
 4. No performance regression gate exists in `.github/workflows/ci.yml` today
    (no galaxy/loose/SSE timing job); Slice 5 adds it (W19).
 
-## 6. Reproduction
+## 6. Implementation results (2026-12-13, same session)
+
+Code landed for spec Slices 1/3/4/5 (S2 partially). Verified by execution:
+
+| Item | Result |
+|---|---|
+| Harness (`tests/stress/src/{percentile,sample_record,galaxy_perf}.rs`, `schemas/performance-budget.schema.json`) | `cargo test -p tests_stress --lib`: **14 passed**, 1 ignored (galaxy gate). Stress smokes rewritten to emit `PERF_SAMPLE` records; records validate against the schema's required fields in a conformance test |
+| F-PACK5000 sample-set gate (release, n=30, warm, isolated) | **PASS**: p50 55.76 ms, **p95 75.30 ms**, min 46.20 ms, max 100.58 ms, budget 150 ms, `budget_exhausted: false`; fixture digest `blake3:b763af68…`, result digest `blake3:d793113e…` (full record in test log; wall 658.84 s dominated by 5,000× `git commit-tree` fixture spawns on Windows) |
+| Daemon budget envelope (`?budget_ms=`, `budget_ms`/`budget_exhausted`, PASS→PARTIAL on exhaustion; structured log fields) | `cargo test -p synevid-ui budget --lib`: **3 passed** (exhaustion, within-limit, garbage-parse) |
+| CLI forwarding (`AUTOPSY_BUDGET_MS` → `?budget_ms=`) + TUI latency/budget display | `cargo test -p autopsy-cli phase10_budget --lib`: **1 passed**; TUI tab-navigation test **passed** (struct-literal compile) |
+| MCP (`resolveBudgetMs`, child env forward, envelope fields + PASS→PARTIAL) | `npm run typecheck` clean; 2 new tests **pass**. Suite total 53 pass / **1 pre-existing fail**: `runAutopsy temporal` exits 3 because `target/release/autopsy.exe` is stale (2026-12-03) against the 2026-12-13 tree — unrelated to Phase 10 edits |
+| UI honesty sweep (`manualData.ts` ×9, `DashboardOverview.tsx:214`, `page.tsx` comment, `BenchmarkSection.tsx` withdrawn-claims rewrite, simulator budget chip + `api.ts` optional `budgetMs`) | `npx tsc --noEmit` **exit 0**. Fabricated-output scanner Phase-10 patterns (`Sub-50ms|<50ms`, `% Recall|RECALL GATE PASSED`): **zero hits in `apps/web/src`**; 27 pre-existing `placeholder` findings in untouched files remain. ESLint on touched files: 1 pre-existing error (`DashboardOverview.tsx:137` react-hooks/purity, untouched lines) |
+| CI `performance-gate` job (`.github/workflows/ci.yml`) | YAML parsed valid (15 jobs incl. new one); job definition verified by parser only — **not yet executed on a runner** |
+| Clippy/fmt on touched Rust packages | `cargo fmt --check` on `tests_stress`/`synevid-ui`/`autopsy-cli`: **my files clean** (only diffs are parallel's `crates/autopsy-cli/tests/coverage_gaps.rs`). Workspace clippy **blocked by parallel workstream**: `autopsy-git-engine/src/semantic.rs:235` too-many-arguments (their 03:30 edit) and `autopsy-temporal` compile errors from their 04:12 `git.rs` refactor (`load_object_dirs` etc. missing). Phase 10 tests above ran green before that break (`tests_stress` re-verified 14 passed after the `cfg(test)` gating fix; `serde`/`serde_json` moved to real `[dependencies]`) |
+
+Still open (not claimed): §4.4 memory/CPU ceilings ratification; dedicated
+cancellation + back-pressure tests (timeout path exists: MCP `resolveTimeoutMs`,
+daemon `ERR-TIMEOUT-408`); F-LOOSE5000 loose-object miss on Windows; Playwright runs
+(not executed — parallel web workstream active in the same tree); CI job first run.
+
+## 7. Reproduction
 
 Appendix B of the Phase 10 spec lists exact commands. Expected noise: packed Galaxy
 elapsed varies run-to-run on shared Windows hosts (122.95/122.96 ms observed on clean
