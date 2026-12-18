@@ -217,6 +217,7 @@ This directory contains **verification evidence** — not general documentation.
 | `135` | Phase 11 prep audit: observability/logging/diagnostics gaps G-1..G-8, spec rewritten production-grade (docs only) | Observability |
 | `136` | Phase 12 prep audit: release/versioning/installer gaps G-1..G-8, spec rewritten production-grade (docs only) | Release |
 | `137` | Rust production dependency upgrade (bincode 2 pin, jsonschema 0.61, axum 0.8, schemars 1, tree-sitter 0.27); workspace fmt/clippy/tests green, audit 0 vulns | Dependencies |
+| `138` | Unblock Dependabot PRs #55–#58: fix unix symlink-scan test expectation and react/react-dom 19.3.1 peer mismatch on main | CI |
 
 ---
 
