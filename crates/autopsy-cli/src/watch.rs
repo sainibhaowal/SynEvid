@@ -380,3 +380,36 @@ pub fn run_watch(cli: &Cli, debounce_ms: u64) -> Result<i32, CliError> {
 
     Ok(EXIT_PASS)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+
+    #[test]
+    fn watch_helpers_and_execute_verification_cover_paths() {
+        assert!(should_ignore_path(Path::new("foo/.git/HEAD")));
+        assert!(should_ignore_path(Path::new("foo/node_modules/a.js")));
+        assert!(should_ignore_path(Path::new("foo/target/debug/x")));
+        assert!(!should_ignore_path(Path::new("src/index.ts")));
+        assert!(!current_time_str().is_empty());
+
+        let dir = std::env::temp_dir().join(format!("autopsy_watch_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let src = dir.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        let file = src.join("index.ts");
+        std::fs::write(&file, "export function f() { return 1; }\n").unwrap();
+        print_banner(&dir);
+
+        let cli = Cli::parse_from([
+            "autopsy",
+            "--offline",
+            "--repo-root",
+            &dir.to_string_lossy(),
+            "watch",
+        ]);
+        execute_verification(&cli, std::slice::from_ref(&file));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

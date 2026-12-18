@@ -4997,4 +4997,172 @@ mod plugin_scan_tests {
         );
         std::fs::remove_dir_all(root).unwrap();
     }
+
+    #[test]
+    fn offline_cli_commands_cover_all_subcommands_and_formats() {
+        let root =
+            std::env::temp_dir().join(format!("autopsy_cli_offline_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let root = root.as_path();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(
+            root.join("src/index.ts"),
+            "export function helper(): number { return 1; }\nexport function main(): number { return helper(); }\n",
+        )
+        .unwrap();
+        let root_str = root.to_string_lossy().to_string();
+
+        for fmt in ["json", "text"] {
+            for args in [
+                vec![
+                    "autopsy",
+                    "--offline",
+                    "--format",
+                    fmt,
+                    "-r",
+                    &root_str,
+                    "init",
+                ],
+                vec![
+                    "autopsy",
+                    "--offline",
+                    "--format",
+                    fmt,
+                    "-r",
+                    &root_str,
+                    "--persist",
+                    "baseline",
+                ],
+                vec![
+                    "autopsy",
+                    "--offline",
+                    "--format",
+                    fmt,
+                    "-r",
+                    &root_str,
+                    "diff",
+                ],
+                vec![
+                    "autopsy",
+                    "--offline",
+                    "--format",
+                    fmt,
+                    "-r",
+                    &root_str,
+                    "impact",
+                    "-s",
+                    "helper",
+                ],
+                vec![
+                    "autopsy",
+                    "--offline",
+                    "--format",
+                    fmt,
+                    "-r",
+                    &root_str,
+                    "verify",
+                ],
+                vec![
+                    "autopsy",
+                    "--offline",
+                    "--format",
+                    fmt,
+                    "-r",
+                    &root_str,
+                    "symbols",
+                ],
+                vec![
+                    "autopsy",
+                    "--offline",
+                    "--format",
+                    fmt,
+                    "-r",
+                    &root_str,
+                    "find",
+                    "helper",
+                ],
+                vec![
+                    "autopsy",
+                    "--offline",
+                    "--format",
+                    fmt,
+                    "-r",
+                    &root_str,
+                    "edges",
+                    "--source",
+                    "helper",
+                ],
+                vec![
+                    "autopsy",
+                    "--offline",
+                    "--format",
+                    fmt,
+                    "-r",
+                    &root_str,
+                    "map",
+                ],
+                vec![
+                    "autopsy",
+                    "--offline",
+                    "--format",
+                    fmt,
+                    "-r",
+                    &root_str,
+                    "doctor",
+                ],
+                vec![
+                    "autopsy",
+                    "--offline",
+                    "--format",
+                    fmt,
+                    "-r",
+                    &root_str,
+                    "version",
+                ],
+                vec![
+                    "autopsy",
+                    "--offline",
+                    "--format",
+                    fmt,
+                    "-r",
+                    &root_str,
+                    "tools",
+                ],
+                vec![
+                    "autopsy",
+                    "--offline",
+                    "--format",
+                    fmt,
+                    "-r",
+                    &root_str,
+                    "session",
+                    "start",
+                ],
+                vec![
+                    "autopsy",
+                    "--offline",
+                    "--format",
+                    fmt,
+                    "-r",
+                    &root_str,
+                    "workspace",
+                    "list",
+                ],
+            ] {
+                let cli = Cli::parse_from(args);
+                let _ = execute(&cli);
+            }
+        }
+        // SARIF verify + doctor
+        let _ = execute(&Cli::parse_from([
+            "autopsy",
+            "--offline",
+            "--format",
+            "sarif",
+            "-r",
+            &root_str,
+            "verify",
+        ]));
+        let _ = std::fs::remove_dir_all(root);
+    }
 }

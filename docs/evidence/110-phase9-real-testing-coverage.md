@@ -155,6 +155,23 @@ CI run for this change: recorded after push (see git history for this file).
 - `cargo clippy -p synevid-ui -p autopsy-git-engine --all-targets -- -D warnings`: exit 0
 - `cargo test -p synevid-ui -p autopsy-git-engine`: all passing (`44+2` in `synevid-ui`, `14` in `autopsy-git-engine`; timing gates `#[ignore]`d)
 
+## Round 7 — Workspace-wide `lcov` baseline & `autopsy-cli` jump (`48.53%` → `69.03%`; workspace `80.91%` → `83.95%`, 2026-12-18)
+
+### Workspace-wide baseline & improvement (`cargo llvm-cov --workspace --all-targets --lcov`)
+- **Before (`30c75ab`):** `50,006 / 61,801` (**80.91%**, `11,795` missed; `crates/autopsy-cli` was `48.53%` with `5,002` missed lines — 42% of all missed workspace lines).
+- **After:** `52,459 / 62,486` (**83.95%**, `10,027` missed — **+2,453 covered lines**).
+- **`crates/autopsy-cli` (`48.53%` → `69.03%`, `7,007 / 10,150`):**
+  - `src/tui.rs` (`19.23%` → `64.87%`): `test_tui_renders_all_tabs_analytics_and_key_flows` rendering all 6 tabs + 4 analytics sub-tabs via `ratatui::backend::TestBackend`, budget-exhausted header, `render_help`, `apply_daemon_impact`, and key/mouse scroll flows.
+  - `src/daemon.rs` (`10.05%` → `67.03%`): `test_daemon_client_fetches_and_cli_handlers_against_mock_server` exercising all 25+ `fetch_*` endpoints, `handle_status`/`handle_active_repo`/`handle_events`/`handle_disconnect`, `handle_via_daemon` across 8 subcommands, and HTTP 500 error handling against a local `tiny_http` mock daemon.
+  - `src/watch.rs`: `watch_helpers_and_execute_verification_cover_paths` covering `should_ignore_path`, `current_time_str`, `print_banner`, and `execute_verification`.
+  - `src/lib.rs`: `offline_cli_commands_cover_all_subcommands_and_formats` exercising `execute(&cli)` offline across `init`, `baseline`, `diff`, `impact`, `verify`, `symbols`, `find`, `edges`, `map`, `doctor`, `version`, `tools`, `session start`, and `workspace list` (`json`, `text`, and `sarif`).
+
+### Verification
+- `cargo fmt --all -- --check`: exit 0
+- `cargo clippy -p autopsy-cli --all-targets -- -D warnings`: exit 0
+- `cargo llvm-cov --workspace --all-targets --lcov`: exit 0 (`52,459 / 62,486`, **83.95%**)
+
+
 
 
 

@@ -1584,4 +1584,173 @@ mod tests {
         );
         assert_eq!(encode_query_component("simple-name_1"), "simple-name_1");
     }
+
+    #[test]
+    fn test_daemon_client_fetches_and_cli_handlers_against_mock_server() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let addr = server.server_addr().to_ip().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_bg = Arc::clone(&stop);
+
+        let handle = std::thread::spawn(move || {
+            while !stop_bg.load(Ordering::Relaxed) {
+                match server.recv_timeout(Duration::from_millis(15)) {
+                    Ok(Some(req)) => {
+                        let url = req.url().to_string();
+                        if url.contains("force_err=1") || url.contains("force_err") {
+                            let resp =
+                                tiny_http::Response::from_string(r#"{"error":"forced failure"}"#)
+                                    .with_status_code(tiny_http::StatusCode(500));
+                            let _ = req.respond(resp);
+                        } else {
+                            let body = serde_json::json!({
+                                "status": "ok",
+                                "verdict": "PASS",
+                                "coverage_state": "Verified",
+                                "repository_id": "repo-mock",
+                                "events": [],
+                                "symbols": [],
+                                "edges": [],
+                                "findings": [],
+                                "nodes": [],
+                                "report": {}
+                            })
+                            .to_string();
+                            let resp = tiny_http::Response::from_string(body)
+                                .with_status_code(tiny_http::StatusCode(200));
+                            let _ = req.respond(resp);
+                        }
+                    }
+                    Ok(None) => continue,
+                    Err(_) => break,
+                }
+            }
+        });
+
+        let prev_host = std::env::var("SYNEVID_DAEMON_HOST").ok();
+        let prev_port = std::env::var("SYNEVID_DAEMON_PORT").ok();
+        let prev_tok = std::env::var("SYNEVID_LOOPBACK_TOKEN").ok();
+        let prev_lease = std::env::var("SYNEVID_LEASE_ID").ok();
+        unsafe {
+            std::env::set_var("SYNEVID_DAEMON_HOST", "127.0.0.1");
+            std::env::set_var("SYNEVID_DAEMON_PORT", addr.port().to_string());
+            std::env::set_var("SYNEVID_LOOPBACK_TOKEN", "mock-tok");
+            std::env::set_var("SYNEVID_LEASE_ID", "mock-lease");
+        }
+
+        let cli = Cli::parse_from(["autopsy", "--repo-root", ".", "verify"]);
+        assert!(fetch_status().is_ok());
+        assert!(fetch_status_for_client("tui").is_ok());
+        assert!(fetch_live_events(0).is_ok());
+        assert!(fetch_live_events_for_client(0, "tui").is_ok());
+        assert!(fetch_analytics_report_for_client("cli", true, false).is_ok());
+        assert!(fetch_impact("pkg::a").is_ok());
+        assert!(fetch_impact_for_client("pkg::a", "tui").is_ok());
+        assert!(fetch_baseline(&cli, None, false, None).is_ok());
+        assert!(fetch_diff(&cli, Some("HEAD~1"), Some("HEAD")).is_ok());
+        assert!(fetch_verify(&cli, false, None, None).is_ok());
+        assert!(fetch_symbols(&cli, 10, 0, None, None).is_ok());
+        assert!(fetch_find(&cli, "foo", None, false, 10, 0, None).is_ok());
+        assert!(fetch_edges(&cli, "foo", CliImpactDirection::Forward, None, 10, 0, None).is_ok());
+        assert!(fetch_map(&cli, 10, None, None).is_ok());
+        assert!(fetch_session(&cli, "status", None, None, None, None, None).is_ok());
+        assert!(fetch_git(&cli, "status", &[]).is_ok());
+        assert!(fetch_analytics_report(&cli, "json", false, false, None, None).is_ok());
+        assert!(fetch_temporal(&cli, Some("HEAD"), 5, true, false, None).is_ok());
+        assert!(
+            fetch_lineage(
+                &cli,
+                Some("a.ts"),
+                Some("HEAD"),
+                None,
+                None,
+                10,
+                1024,
+                false,
+                false,
+                None
+            )
+            .is_ok()
+        );
+        assert!(fetch_cochange(&cli, 3600, 10, 20, 1, false, false, None).is_ok());
+        assert!(
+            fetch_contract_dist(
+                &cli,
+                Path::new("a.json"),
+                Path::new("b.json"),
+                crate::extensions::ContractProtocol::Openapi,
+                false,
+                false,
+                None
+            )
+            .is_ok()
+        );
+        assert!(fetch_test_select(&cli, vec!["a.ts".to_string()], vec![], false, false).is_ok());
+        assert!(fetch_catalog(&cli, None, None, false, false, None).is_ok());
+        assert!(fetch_blast_radius(&cli, "svc", None, None, false, false, None).is_ok());
+        assert!(
+            fetch_telemetry(
+                &cli,
+                Path::new("traces.json"),
+                &"01".repeat(32),
+                None,
+                1,
+                false,
+                false,
+                false,
+                false,
+                None
+            )
+            .is_ok()
+        );
+
+        // handle_* wrappers
+        assert!(handle_status(&cli).is_ok());
+        assert!(handle_active_repo(&cli).is_ok());
+        assert!(handle_events(&cli, 0).is_ok());
+        assert!(handle_disconnect(&cli).is_ok());
+
+        // handle_via_daemon across subcommands
+        for args in [
+            vec!["autopsy", "--format", "json", "baseline"],
+            vec!["autopsy", "--format", "json", "diff"],
+            vec!["autopsy", "--format", "json", "impact", "-s", "foo"],
+            vec!["autopsy", "--format", "json", "verify"],
+            vec!["autopsy", "--format", "json", "symbols"],
+            vec!["autopsy", "--format", "json", "find", "foo"],
+            vec!["autopsy", "--format", "json", "edges", "--source", "foo"],
+            vec!["autopsy", "--format", "json", "map"],
+        ] {
+            let parsed = Cli::parse_from(args);
+            assert!(handle_via_daemon(&parsed).is_ok());
+        }
+
+        // HTTP 500 error path
+        let err = fetch_find(&cli, "force_err", None, false, 10, 0, None).unwrap_err();
+        assert!(err.to_string().contains("HTTP 500"));
+
+        // Restore env
+        match prev_host {
+            Some(v) => unsafe { std::env::set_var("SYNEVID_DAEMON_HOST", v) },
+            None => unsafe { std::env::remove_var("SYNEVID_DAEMON_HOST") },
+        }
+        match prev_port {
+            Some(v) => unsafe { std::env::set_var("SYNEVID_DAEMON_PORT", v) },
+            None => unsafe { std::env::remove_var("SYNEVID_DAEMON_PORT") },
+        }
+        match prev_tok {
+            Some(v) => unsafe { std::env::set_var("SYNEVID_LOOPBACK_TOKEN", v) },
+            None => unsafe { std::env::remove_var("SYNEVID_LOOPBACK_TOKEN") },
+        }
+        match prev_lease {
+            Some(v) => unsafe { std::env::set_var("SYNEVID_LEASE_ID", v) },
+            None => unsafe { std::env::remove_var("SYNEVID_LEASE_ID") },
+        }
+
+        stop.store(true, Ordering::Relaxed);
+        let _ = handle.join();
+    }
 }

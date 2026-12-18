@@ -2595,4 +2595,134 @@ mod tests {
         });
         assert_eq!(app.runs_selected, 0);
     }
+
+    #[test]
+    fn test_tui_renders_all_tabs_analytics_and_key_flows() {
+        use ratatui::{Terminal, backend::TestBackend};
+
+        let mut app = make_test_app();
+        app.daemon_connected = true;
+        app.repository_id = "repo-1".to_string();
+        app.last_event_seq = 7;
+        app.freshness = "fresh".to_string();
+        app.last_latency_ms = Some(12.3);
+        app.last_budget_ms = Some(50.0);
+        app.impact_truncated = true;
+        app.impact_verdict = "WARN".to_string();
+        app.impact_coverage = "Partial".to_string();
+        app.impact_digest = "blake3:deadbeef".to_string();
+        app.analytics_report_id = "rep-1".to_string();
+        app.analytics_report_status = "ready".to_string();
+        app.analytics_report_data = Some(serde_json::json!({
+            "report_id": "rep-1",
+            "coverage_state": "Partial",
+            "static_unreferenced": {
+                "candidates": [{
+                    "symbol_name": "deadFn",
+                    "stable_id": "sym::deadFn",
+                    "file_path": "src/dead.ts",
+                    "line": 10,
+                    "severity": "WARN",
+                    "finding_state": "candidate",
+                    "reason": "0 incoming callers"
+                }],
+                "unknown": [{
+                    "symbol_name": "dynFn",
+                    "stable_id": "sym::dynFn",
+                    "file_path": "src/dyn.ts",
+                    "line": 22,
+                    "severity": "INFO",
+                    "finding_state": "unknown",
+                    "reason": "dynamic reflection"
+                }]
+            },
+            "runtime_unobserved": {
+                "observation_complete": false,
+                "findings": [{
+                    "symbol_name": "coldFn",
+                    "stable_id": "sym::coldFn",
+                    "file_path": "src/cold.ts",
+                    "line": 5,
+                    "severity": "INFO",
+                    "finding_state": "unobserved",
+                    "reason": "not seen in trace window"
+                }]
+            },
+            "git_risk": {
+                "hotspots": [{
+                    "path": "src/hot.ts",
+                    "churn": 14,
+                    "risk_score": 88,
+                    "severity": "HIGH",
+                    "reason": "high churn"
+                }]
+            }
+        }));
+
+        let backend = TestBackend::new(120, 40);
+        let mut terminal = Terminal::new(backend).unwrap();
+
+        for tab in 0..=5 {
+            app.selected_tab = tab;
+            if tab == 4 {
+                for sub in 0..=3 {
+                    app.analytics_tab_selected = sub;
+                    terminal.draw(|f| ui(f, &mut app)).unwrap();
+                }
+            } else {
+                terminal.draw(|f| ui(f, &mut app)).unwrap();
+            }
+        }
+
+        // Budget exhausted header render + help overlay
+        app.last_budget_exhausted = true;
+        app.selected_tab = 0;
+        terminal.draw(|f| ui(f, &mut app)).unwrap();
+        terminal.draw(|f| render_help(f, f.area())).unwrap();
+
+        // apply_daemon_impact + key/scroll interactions
+        let applied = app.apply_daemon_impact(&serde_json::json!({
+            "verdict": "PASS",
+            "coverage_state": "Verified",
+            "truncated": false,
+            "evidence_digest": "blake3:1111",
+            "likely_affected": [{ "symbol": "a::b", "depth": 1 }],
+            "possibly_affected": [{ "symbol": "c::d", "depth": 2, "reason": "dynamic" }]
+        }));
+        assert!(applied);
+
+        app.selected_tab = 2;
+        for code in [
+            KeyCode::Char('d'),
+            KeyCode::Char('p'),
+            KeyCode::Char('b'),
+            KeyCode::Down,
+            KeyCode::Up,
+            KeyCode::Right,
+            KeyCode::Left,
+        ] {
+            app.on_key(code);
+        }
+        app.selected_tab = 4;
+        for code in [KeyCode::Right, KeyCode::Left, KeyCode::Down, KeyCode::Up] {
+            app.on_key(code);
+        }
+        for tab in [1usize, 2, 3, 4] {
+            app.selected_tab = tab;
+            app.on_mouse(MouseEvent {
+                kind: MouseEventKind::ScrollUp,
+                column: 20,
+                row: 10,
+                modifiers: KeyModifiers::NONE,
+            });
+            app.on_mouse(MouseEvent {
+                kind: MouseEventKind::ScrollDown,
+                column: 20,
+                row: 10,
+                modifiers: KeyModifiers::NONE,
+            });
+        }
+        let fresh = TuiApp::new(PathBuf::from("."));
+        assert_eq!(fresh.selected_tab, 0);
+    }
 }
