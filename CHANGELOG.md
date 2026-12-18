@@ -6,6 +6,13 @@
 - Fresh release baselines on this host (evidence 132): F-PACK5000 122.95/122.96 ms PASS (1 spike FAIL in 3 runs), F-LOOSE5000 573.59 ms FAIL on Windows, F-SSE p95 0.503 ms PASS, F-SIM2000 p95 10.203 ms PASS, F-FRAME 39.94 ms PASS, F-BROWSE1000 p95 7.879 ms PASS. (An unrelated in-flight `tests/parity` restructure briefly blocked reruns; resolved same day by its own workstream, untouched by this prep.)
 - Aligned tracking docs: F-009/F-010 (`19_CURRENT_FINDINGS_REGISTER.md`), TR-020 (`15_TRACEABILITY_MATRIX.md`), gate-number alias note (`00_MASTER_PRODUCTION_PROGRAM.md`), performance wiring summary (`26_EXACT_CODE_WIRING_MAP.md`), P10 rows (`docs/requirements/TRACEABILITY.md`). No engine, UI, or canvas code changed.
 
+## [0.7.7](https://github.com/sainibhaowal/SynEvid/compare/v0.7.6...v0.7.7) (2026-12-18)
+
+
+### Miscellaneous Chores
+
+* **dependabot:** ignore bincode (3.0.0 is poisoned upstream) ([12e1176](https://github.com/sainibhaowal/SynEvid/commit/12e1176ba340d0f9e223d5482446444b2130dba8))
+
 ## [0.7.6](https://github.com/sainibhaowal/SynEvid/compare/v0.7.5...v0.7.6) (2026-12-18)
 
 
