@@ -15,9 +15,19 @@ updates:
       prefix: "chore(cargo)"
     # bincode 3.0.0 is intentionally poisoned upstream (compile_error! to
     # https://xkcd.com/2347/); 2.x/3.x are API-breaking majors that need a
-    # manual migration, not a bulk bump (see closed PR #32).
+    # manual migration, not a bulk bump (see closed PRs #32 and #53).
+    # notify/jsonschema/schemars majors rewrite public APIs used across
+    # watch.rs, server.rs, schema_validation and the envelope/protocol
+    # derives — they need dedicated migration PRs, so only minor/patch
+    # updates are automated for them.
     ignore:
       - dependency-name: "bincode"
+      - dependency-name: "notify"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "jsonschema"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "schemars"
+        update-types: ["version-update:semver-major"]
     groups:
       rust-dev-dependencies:
         patterns:
