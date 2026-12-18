@@ -308,7 +308,7 @@ pub fn parse_catalog(source_path: &str, content: &str) -> Result<ParsedCatalogFi
             Ok(value) => value,
             Err(error) => {
                 *refusals.entry(format!("not YAML: {error}")).or_insert(0) += 1;
-                continue;
+                break;
             }
         };
         if value.is_null() {
@@ -734,5 +734,68 @@ spec:
             entity.unmodelled_spec_keys
         );
         assert_eq!(entity.coverage, autopsy_domain::CoverageState::Partial);
+    }
+
+    #[test]
+    fn resource_kind_and_refusals_and_malformed_relationships_are_covered() {
+        assert!(EntityRef::parse("   ", "component").is_err());
+
+        let yaml = "\
+---
+---
+- just a list
+---
+kind: Component
+metadata:
+  name: no-apiversion
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata: {}
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: db-main
+spec:
+  type: database
+  owner: group:default/team-data
+  system: system:default/core
+  dependsOn:
+    - resource:default/db-replica
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: bare-resource
+";
+        let parsed = parse_catalog("catalog-info.yaml", yaml).expect("parses with refusals");
+        assert_eq!(parsed.entities.len(), 2);
+        let db_main = parsed
+            .entities
+            .iter()
+            .find(|e| e.name == "db-main")
+            .expect("db-main present");
+        assert_eq!(db_main.kind, EntityKind::Resource);
+        assert_eq!(db_main.depends_on, ["resource:default/db-replica"]);
+        assert!(
+            parsed
+                .refusals
+                .contains_key("a document that is not a mapping")
+        );
+        assert!(parsed.refusals.contains_key("no apiVersion"));
+        assert!(
+            parsed
+                .refusals
+                .contains_key("a component with no metadata.name")
+        );
+
+        let bad_yaml =
+            parse_catalog("bad.yaml", "key: \"unclosed").expect("invalid yaml is refused");
+        assert!(bad_yaml.refusals.keys().any(|k| k.starts_with("not YAML:")));
+
+        let bad_rel = "apiVersion: backstage.io/v1alpha1\nkind: Component\nmetadata:\n  name: bad-rel\nspec:\n  dependsOn: not-a-list\n";
+        let err = parse_catalog("catalog-info.yaml", bad_rel).unwrap_err();
+        assert!(matches!(err, CatalogError::Malformed { .. }));
     }
 }

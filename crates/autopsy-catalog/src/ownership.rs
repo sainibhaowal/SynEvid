@@ -166,7 +166,7 @@ impl OwnershipIndex {
                         let kind = target
                             .split_once(':')
                             .map(|(kind, _)| kind.to_ascii_lowercase())
-                            .unwrap_or_else(|| "component".to_string());
+                            .expect("unmodelled target always has a kind prefix");
                         *index.unmodelled_reference_kinds.entry(kind).or_insert(0) += 1;
                     }
                 }
@@ -284,9 +284,7 @@ impl OwnershipIndex {
         let mut notes: Vec<String> = Vec::new();
         let mut unresolved: Vec<String> = Vec::new();
         let degrade = |notes: &mut Vec<String>, reason: String| {
-            if !notes.contains(&reason) {
-                notes.push(reason);
-            }
+            notes.push(reason);
         };
 
         // Team ownership.
@@ -341,24 +339,26 @@ impl OwnershipIndex {
         // and listing them here would put a contract in a list of services.
         let mut siblings: Vec<String> = Vec::new();
         if let Some(system) = &system {
-            match self.by_system.get(system) {
-                Some(members) => {
-                    siblings.extend(
-                        members
-                            .iter()
-                            .filter(|member| *member != &reference)
-                            .filter(|member| {
-                                known
-                                    .get(member.as_str())
-                                    .is_some_and(|entity| entity.kind == EntityKind::Component)
-                            })
-                            .cloned(),
-                    );
-                }
-                None => unresolved.push(format!(
+            if !known.contains_key(system.as_str()) {
+                unresolved.push(format!(
                     "{system} is referenced as the system but no such entity is in the catalog"
-                )),
+                ));
             }
+            let members = self
+                .by_system
+                .get(system)
+                .expect("resolve_system only returns systems present in by_system");
+            siblings.extend(
+                members
+                    .iter()
+                    .filter(|member| *member != &reference)
+                    .filter(|member| {
+                        known
+                            .get(member.as_str())
+                            .is_some_and(|entity| entity.kind == EntityKind::Component)
+                    })
+                    .cloned(),
+            );
         }
         siblings.sort();
 
@@ -875,5 +875,122 @@ spec:
                 .is_empty(),
             "a declaration in a subdirectory is not a declaration at the root"
         );
+    }
+
+    #[test]
+    fn unresolved_refs_non_component_and_deep_subcomponent_chains_are_covered() {
+        let mut parsed = parse_catalog(
+            "catalog-info.yaml",
+            "\
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: core
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: leaf
+spec:
+  customKey: true
+  system: system:default/missing-sys
+  providesApis:
+    - api:default/missing-api
+  dependsOn:
+    - component:default/present
+    - component:default/missing-dep
+  subcomponentOf: component:default/missing-parent
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: present
+spec:
+  owner: group:default/team
+  subcomponentOf: component:default/missing-parent
+",
+        )
+        .expect("parses");
+
+        // Mark `present` as Unknown coverage to cover the Unknown propagation arm.
+        let present = parsed
+            .entities
+            .iter_mut()
+            .find(|e| e.name == "present")
+            .expect("present entity");
+        present.coverage = autopsy_domain::CoverageState::Unknown;
+        // Inject an unmodelled kind reference to exercise `unmodelled_reference_kinds`.
+        present
+            .depends_on
+            .push("widget:default/bare-widget".to_string());
+
+        let index = OwnershipIndex::new(&parsed.entities);
+        assert!(index.unmodelled_reference_kinds.contains_key("widget"));
+
+        // Non-component blast radius -> Unsupported
+        let sys_radius = index
+            .blast_radius(&parsed.entities, "system:default/core")
+            .expect("system blast radius");
+        assert_eq!(
+            sys_radius.coverage,
+            autopsy_domain::CoverageState::Unsupported
+        );
+
+        // Component with missing owner, missing system, missing api, present+missing deps, unmodelled keys
+        let leaf_radius = index
+            .blast_radius(&parsed.entities, "component:default/leaf")
+            .expect("leaf blast radius");
+        assert_eq!(leaf_radius.coverage, autopsy_domain::CoverageState::Partial);
+        assert!(
+            leaf_radius
+                .notes
+                .iter()
+                .any(|n| n.contains("no `spec.owner`"))
+        );
+        assert!(leaf_radius.notes.iter().any(|n| n.contains("spec keys")));
+        assert!(
+            leaf_radius
+                .unresolved
+                .iter()
+                .any(|u| u.contains("missing-sys"))
+        );
+        assert!(
+            leaf_radius
+                .unresolved
+                .iter()
+                .any(|u| u.contains("missing-api"))
+        );
+        assert!(
+            leaf_radius
+                .unresolved
+                .iter()
+                .any(|u| u.contains("missing-dep"))
+        );
+
+        // Unknown entity coverage preserved when degraded
+        let present_radius = index
+            .blast_radius(&parsed.entities, "component:default/present")
+            .expect("present blast radius");
+        assert_eq!(
+            present_radius.coverage,
+            autopsy_domain::CoverageState::Unknown
+        );
+
+        // Deep subcomponentOf chain (> MAX_COMPONENT_DEPTH)
+        let mut chain_yaml = String::new();
+        for i in 0..=70 {
+            chain_yaml.push_str(&format!(
+                "---\napiVersion: backstage.io/v1alpha1\nkind: Component\nmetadata:\n  name: c{i}\nspec:\n  owner: group:default/team\n"
+            ));
+            if i < 70 {
+                chain_yaml.push_str(&format!("  subcomponentOf: component:default/c{}\n", i + 1));
+            }
+        }
+        let deep = parse_catalog("deep.yaml", &chain_yaml).expect("deep parses");
+        let deep_index = OwnershipIndex::new(&deep.entities);
+        let deep_radius = deep_index
+            .blast_radius(&deep.entities, "component:default/c0")
+            .expect("deep blast radius");
+        assert!(deep_radius.notes.iter().any(|n| n.contains("deeper than")));
     }
 }

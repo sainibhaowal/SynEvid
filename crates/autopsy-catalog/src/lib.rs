@@ -121,13 +121,14 @@ impl CatalogReport {
     /// derived from prose.
     fn digest_input(&self) -> String {
         let mut value = serde_json::to_value(self).expect("the report serializes");
-        if let Some(object) = value.as_object_mut() {
-            object.insert("notes".to_string(), serde_json::Value::Array(Vec::new()));
-            object.insert(
-                "digest".to_string(),
-                serde_json::Value::String(String::new()),
-            );
-        }
+        let object = value
+            .as_object_mut()
+            .expect("CatalogReport serializes as a JSON object");
+        object.insert("notes".to_string(), serde_json::Value::Array(Vec::new()));
+        object.insert(
+            "digest".to_string(),
+            serde_json::Value::String(String::new()),
+        );
         // `serde_json::Map` is a `BTreeMap` by default in this workspace, so this string is
         // key-sorted and independent of field declaration order.
         serde_json::to_string(&value).expect("canonical JSON")
@@ -171,7 +172,16 @@ impl CatalogReport {
 /// because an empty catalog and an absent catalog are indistinguishable downstream once a
 /// zero is on the page.
 pub fn scan(root: &Path, options: &DiscoveryOptions) -> Result<CatalogReport, CatalogError> {
-    let (files, discovery) = discover::discover(root, options)?;
+    scan_with(root, options, &discover::OsCatalogFs)
+}
+
+/// Scans `root` using an explicit [`discover::CatalogFs`] seam.
+pub fn scan_with(
+    root: &Path,
+    options: &DiscoveryOptions,
+    fs: &dyn discover::CatalogFs,
+) -> Result<CatalogReport, CatalogError> {
+    let (files, discovery) = discover::discover_with(root, options, fs)?;
 
     let mut entities: Vec<CatalogEntity> = Vec::new();
     let mut unmodelled_kinds: BTreeMap<String, usize> = BTreeMap::new();
@@ -402,4 +412,75 @@ pub fn modelled_ecosystems() -> BTreeSet<&'static str> {
         .iter()
         .map(|ecosystem| ecosystem.as_str())
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+
+    struct SymlinkedChildFs;
+
+    impl discover::CatalogFs for SymlinkedChildFs {
+        fn symlink_metadata(&self, path: &Path) -> std::io::Result<discover::CatalogMetadata> {
+            if path == Path::new("/repo") {
+                Ok(discover::CatalogMetadata {
+                    is_symlink: false,
+                    is_dir: true,
+                    is_file: false,
+                    len: 0,
+                })
+            } else if path == Path::new("/repo/package.json") {
+                Ok(discover::CatalogMetadata {
+                    is_symlink: false,
+                    is_dir: false,
+                    is_file: true,
+                    len: 2,
+                })
+            } else {
+                Ok(discover::CatalogMetadata {
+                    is_symlink: true,
+                    is_dir: false,
+                    is_file: false,
+                    len: 0,
+                })
+            }
+        }
+
+        fn read_dir(&self, _path: &Path) -> std::io::Result<discover::DirEntries> {
+            Ok(vec![
+                Ok((
+                    std::ffi::OsString::from("linked"),
+                    PathBuf::from("/repo/linked"),
+                )),
+                Ok((
+                    std::ffi::OsString::from("package.json"),
+                    PathBuf::from("/repo/package.json"),
+                )),
+            ])
+        }
+
+        fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+            assert_eq!(path, Path::new("/repo/package.json"));
+            Ok(b"{}".to_vec())
+        }
+    }
+
+    #[test]
+    fn scan_with_records_skipped_symlink_note_and_degrades_to_partial() {
+        let report = scan_with(
+            Path::new("/repo"),
+            &DiscoveryOptions::new(),
+            &SymlinkedChildFs,
+        )
+        .expect("scan_with succeeds");
+        assert_eq!(report.coverage, CoverageState::Partial);
+        assert_eq!(report.discovery.skipped_symlinks, 1);
+        assert!(
+            report
+                .notes
+                .iter()
+                .any(|n| n.contains("symbolic link(s) were not followed"))
+        );
+    }
 }

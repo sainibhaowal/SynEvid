@@ -639,9 +639,7 @@ fn toml_string(value: &toml::Value) -> Option<String> {
 fn parse_cargo_toml(path: &str, content: &str) -> Result<ManifestFile, CatalogError> {
     let value: toml::Value =
         toml::from_str(content).map_err(|error| malformed(path, "TOML", error.to_string()))?;
-    let table = value
-        .as_table()
-        .ok_or_else(|| malformed(path, "TOML", "the document is not a table"))?;
+    let table = value.as_table().expect("TOML root is always a table");
 
     let mut dependencies = Vec::new();
     let mut unmodelled: BTreeMap<String, usize> = BTreeMap::new();
@@ -954,5 +952,164 @@ mod tests {
         assert_eq!(ecosystem_for("pom.xml"), None);
         assert_eq!(ecosystem_for("pyproject.toml"), None);
         assert_eq!(Ecosystem::all().len(), 4);
+    }
+
+    #[test]
+    fn scope_strings_and_source_classification_cover_all_variants() {
+        assert_eq!(DependencyScope::Runtime.as_str(), "runtime");
+        assert_eq!(DependencyScope::Development.as_str(), "development");
+        assert_eq!(DependencyScope::Build.as_str(), "build");
+        assert_eq!(DependencyScope::Peer.as_str(), "peer");
+        assert_eq!(DependencyScope::Optional.as_str(), "optional");
+
+        assert_eq!(classify_source("workspace:*"), DependencySource::Workspace);
+        assert_eq!(classify_source("file:../local"), DependencySource::Path);
+        assert_eq!(classify_source("./local"), DependencySource::Path);
+        assert_eq!(classify_source("github:org/repo"), DependencySource::Git);
+        assert_eq!(
+            classify_source("https://example.com/a.tgz"),
+            DependencySource::Url
+        );
+        assert_eq!(classify_source("^1.0.0"), DependencySource::Registry);
+    }
+
+    #[test]
+    fn package_json_malformed_sections_bundled_and_unknown_directives() {
+        assert!(parse_manifest("package.json", "[]").is_err());
+        assert!(parse_manifest("package.json", r#"{"dependencies": []}"#).is_err());
+
+        let pkg = parse_manifest(
+            "package.json",
+            r#"{
+  "name": "app",
+  "dependencies": {
+    "ws-pkg": "workspace:^",
+    "local-pkg": "file:../local",
+    "git-pkg": "git+https://example.com/repo.git",
+    "bad-val": 123
+  },
+  "bundledDependencies": ["bundled-one"],
+  "bundleDependencies": "not-an-array",
+  "customDirective": true
+}"#,
+        )
+        .expect("parses with unmodelled notes");
+        assert_eq!(pkg.coverage, autopsy_domain::CoverageState::Partial);
+        assert!(
+            pkg.dependencies
+                .iter()
+                .any(|d| d.package == "bundled-one" && d.requirement.is_none())
+        );
+        assert!(
+            pkg.unmodelled
+                .contains_key("dependencies[bad-val] is not a string")
+        );
+        assert!(
+            pkg.unmodelled
+                .contains_key("`bundleDependencies` is not an array")
+        );
+        assert!(pkg.unmodelled.contains_key("top-level `customDirective`"));
+    }
+
+    #[test]
+    fn requirements_and_go_mod_cover_edge_directives() {
+        let reqs = parse_manifest("requirements.txt", "\\continuation-line\n==1.0\nrequests\n")
+            .expect("parses requirements");
+        assert!(
+            reqs.unmodelled
+                .keys()
+                .any(|k| k.starts_with("continuation"))
+        );
+        assert!(
+            reqs.unmodelled
+                .keys()
+                .any(|k| k.starts_with("unparsable requirement"))
+        );
+        assert!(
+            reqs.dependencies
+                .iter()
+                .any(|d| d.package == "requests" && d.requirement.is_none())
+        );
+
+        let gomod = parse_manifest(
+            "go.mod",
+            "\
+module example.com/app
+go 1.22
+retract v1.0.0
+require onlyone
+require example.com/a v1.0.0 // custom note
+exclude example.com/b v1.0.0
+replace example.com/c => example.com/fork v1.2.3
+",
+        )
+        .expect("parses go.mod");
+        assert!(
+            gomod
+                .unmodelled
+                .keys()
+                .any(|k| k.starts_with("unparsable require"))
+        );
+        assert!(
+            gomod
+                .unmodelled
+                .keys()
+                .any(|k| k.starts_with("require comment"))
+        );
+        assert!(gomod.unmodelled.contains_key("`exclude` example.com/b"));
+        assert!(
+            gomod
+                .unmodelled
+                .contains_key("`replace` example.com/c => another module")
+        );
+        assert!(gomod.unmodelled.contains_key("directive `retract`"));
+    }
+
+    #[test]
+    fn cargo_toml_shapes_and_clean_verified_manifest_are_covered() {
+        let cargo = parse_manifest(
+            "Cargo.toml",
+            "\
+[package]
+name = \"shapes\"
+
+[dependencies]
+git-dep = { git = \"https://example.com/repo.git\" }
+feature-only = { default-features = false }
+bad-entry = 42
+",
+        )
+        .expect("parses Cargo.toml");
+        assert_eq!(cargo.coverage, autopsy_domain::CoverageState::Partial);
+        assert!(
+            cargo
+                .dependencies
+                .iter()
+                .any(|d| d.package == "git-dep" && d.source == DependencySource::Git)
+        );
+        assert!(
+            cargo
+                .dependencies
+                .iter()
+                .any(|d| d.package == "feature-only" && d.source == DependencySource::Registry)
+        );
+        assert!(
+            cargo
+                .unmodelled
+                .contains_key("dependencies[bad-entry] is neither a string nor a table")
+        );
+
+        let clean = parse_manifest(
+            "Cargo.toml",
+            "\
+[package]
+name = \"clean\"
+
+[dependencies]
+serde = \"1.0\"
+",
+        )
+        .expect("parses clean Cargo.toml");
+        assert_eq!(clean.coverage, autopsy_domain::CoverageState::Verified);
     }
 }

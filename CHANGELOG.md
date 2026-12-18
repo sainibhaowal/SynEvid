@@ -1,5 +1,11 @@
 ## Unreleased
 
+### `autopsy-catalog` 100% line coverage & YAML refusal fix (2026-12-18)
+
+- **Bugfix (`crates/autopsy-catalog/src/backstage.rs`):** Fixed `parse_catalog` infinite loop on malformed YAML (`continue` → `break` on `serde_yaml::Deserializer` error).
+- **Seams & ownership fix:** Added `CatalogFs` / `discover_with` (`discover.rs`) and `scan_with` (`lib.rs`) for cross-platform symlink/IO fault testing; fixed `blast_radius` missing-system check (`ownership.rs` now checks `known.contains_key(system)`).
+- **100% line coverage (`lcov` `DA:0 = 0`):** Added unit tests across `backstage.rs`, `discover.rs`, `lib.rs`, `manifests.rs`, and `ownership.rs`; `cargo llvm-cov -p autopsy-catalog --all-targets --lcov` reports **100.00% (`0/2454` missed)** with **79/79** tests passing. Evidence: `docs/evidence/110-phase9-real-testing-coverage.md` (Round 2).
+
 ### Phase 10 daemon budget middleware & multi-stack verification (2026-12-18)
 
 - **Daemon budget middleware (`crates/autopsy-daemon/src/server.rs`):** Added `budget_middleware` measuring wall-clock latency, parsing `?budget_ms=`, injecting `latency_ms`/`budget_ms`/`budget_exhausted` into JSON responses, and downgrading `PASS` → `PARTIAL` on budget exhaustion; added 5 unit tests covering `PASS` → `PARTIAL` downgrade, within-budget `PASS` preservation, invalid `budget_ms` handling, and non-JSON passthrough.

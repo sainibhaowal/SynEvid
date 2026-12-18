@@ -46,3 +46,29 @@ Matrix: `docs/tests/BEHAVIORAL_COVERAGE_MATRIX.md` (single source for row-level 
 5. C/C++ adapters or spec scope amendment; alternate/shallow git fixtures; defined benches.
 
 CI run for this change: recorded after push (see git history for this file).
+
+## Round 2 — `autopsy-catalog` 100% line coverage (`lcov` `DA:0 = 0`, 2026-12-18)
+
+### Production & seam changes
+- **`crates/autopsy-catalog/src/discover.rs`:** Extracted `CatalogFs` / `CatalogMetadata` / `DirEntries` / `OsCatalogFs` and `discover_with(...)` so symlinked root, non-directory root, `read_dir` error, entry error, `symlink_metadata` error, child symlink, non-manifest file, `read` error, and `NotUtf8` are deterministically testable cross-platform (without OS symlink privileges).
+- **`crates/autopsy-catalog/src/lib.rs`:** Added `scan_with(...)` delegating from `scan(...)`; replaced unreachable `if let Some(object)` on `CatalogReport` JSON serialization with `.expect(...)`.
+- **`crates/autopsy-catalog/src/backstage.rs`:** Fixed infinite loop in `parse_catalog` on malformed YAML (`continue;` → `break;` on `serde_yaml::Deserializer` `Err` so invalid YAML is refused once instead of looping forever).
+- **`crates/autopsy-catalog/src/ownership.rs`:** Fixed `blast_radius` missing-system detection to check `!known.contains_key(system.as_str())` (previously checked `self.by_system.get(system)` which could never be `None` for an indexed component's own `system`); replaced unreachable `unwrap_or_else` in `unmodelled_reference_kinds` and unreachable `degrade` deduplication check.
+- **`crates/autopsy-catalog/src/manifests.rs`:** Replaced unreachable `as_table().ok_or_else(...)` on `toml::Value` root with `.expect(...)`.
+
+### Tests added
+- `discover.rs`: `discovery_options_default_matches_new`, `symlink_root_and_non_dir_root_are_refused`, `read_dir_and_entry_and_read_and_utf8_errors_propagate`, `child_symlinks_stat_failures_and_non_manifests_are_handled`.
+- `lib.rs`: `scan_with_records_skipped_symlink_note_and_degrades_to_partial`.
+- `backstage.rs`: `resource_kind_and_refusals_and_malformed_relationships_are_covered` (`Resource` kind, empty ref, invalid YAML, empty doc, non-mapping doc, missing `apiVersion`, missing `metadata.name`, non-list `spec.dependsOn`).
+- `ownership.rs`: `unresolved_refs_non_component_and_deep_subcomponent_chains_are_covered` (non-Component `Unsupported`, missing owner, missing system/API/dep, `unmodelled_spec_keys`, `Unknown` propagation, `widget:` unmodelled ref, >64-level `subcomponentOf` chain).
+- `manifests.rs`: `scope_strings_and_source_classification_cover_all_variants`, `package_json_malformed_sections_bundled_and_unknown_directives`, `requirements_and_go_mod_cover_edge_directives`, `cargo_toml_shapes_and_clean_verified_manifest_are_covered`.
+
+### Measured numbers (`cargo llvm-cov -p autopsy-catalog --all-targets --lcov`)
+- `backstage.rs`: **100.00%** (0/457 missed)
+- `discover.rs`: **100.00%** (0/340 missed)
+- `lib.rs`: **100.00%** (0/279 missed)
+- `manifests.rs`: **100.00%** (0/737 missed)
+- `ownership.rs`: **100.00%** (0/641 missed)
+- **Total (`autopsy-catalog`):** **100.00% (`0/2454` `DA:0` lines)**; **79/79** tests pass (42 unit + 6 `coverage_gaps` + 14 `schema_conformance` + 17 `step43_catalog`); `cargo fmt --all -- --check` and `cargo clippy -p autopsy-catalog --all-targets -- -D warnings` exit 0.
+- *Tooling caveat:* `cargo llvm-cov --lcov` exports `DA:` line records without `BRDA` branch records.
+

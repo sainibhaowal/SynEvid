@@ -194,17 +194,75 @@ pub fn is_manifest_name(name: &str) -> bool {
     MANIFEST_NAMES.contains(&name)
 }
 
+/// Metadata returned by [`CatalogFs::symlink_metadata`].
+#[derive(Debug, Clone, Copy)]
+pub struct CatalogMetadata {
+    pub is_symlink: bool,
+    pub is_dir: bool,
+    pub is_file: bool,
+    pub len: u64,
+}
+
+/// Directory entry stream returned by [`CatalogFs::read_dir`].
+pub type DirEntries = Vec<std::io::Result<(std::ffi::OsString, PathBuf)>>;
+
+/// Filesystem seam for bounded, deterministic catalog discovery.
+pub trait CatalogFs {
+    fn symlink_metadata(&self, path: &Path) -> std::io::Result<CatalogMetadata>;
+    fn read_dir(&self, path: &Path) -> std::io::Result<DirEntries>;
+    fn read(&self, path: &Path) -> std::io::Result<Vec<u8>>;
+}
+
+/// Real OS filesystem implementation of [`CatalogFs`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct OsCatalogFs;
+
+impl CatalogFs for OsCatalogFs {
+    fn symlink_metadata(&self, path: &Path) -> std::io::Result<CatalogMetadata> {
+        let meta = fs::symlink_metadata(path)?;
+        let ft = meta.file_type();
+        Ok(CatalogMetadata {
+            is_symlink: ft.is_symlink(),
+            is_dir: ft.is_dir(),
+            is_file: ft.is_file(),
+            len: meta.len(),
+        })
+    }
+
+    fn read_dir(&self, path: &Path) -> std::io::Result<DirEntries> {
+        let entries = fs::read_dir(path)?;
+        Ok(entries
+            .map(|res| res.map(|entry| (entry.file_name(), entry.path())))
+            .collect())
+    }
+
+    fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+        fs::read(path)
+    }
+}
+
 /// Walks `root` and returns the catalog and manifest files, with a full account of what
 /// was skipped.
 pub fn discover(
     root: &Path,
     options: &DiscoveryOptions,
 ) -> Result<(Vec<DiscoveredFile>, DiscoveryReport), CatalogError> {
-    let metadata = fs::symlink_metadata(root).map_err(|source| CatalogError::Root {
-        path: root.display().to_string(),
-        source,
-    })?;
-    if metadata.file_type().is_symlink() {
+    discover_with(root, options, &OsCatalogFs)
+}
+
+/// Walks `root` using an explicit [`CatalogFs`] seam.
+pub fn discover_with(
+    root: &Path,
+    options: &DiscoveryOptions,
+    fs: &dyn CatalogFs,
+) -> Result<(Vec<DiscoveredFile>, DiscoveryReport), CatalogError> {
+    let metadata = fs
+        .symlink_metadata(root)
+        .map_err(|source| CatalogError::Root {
+            path: root.display().to_string(),
+            source,
+        })?;
+    if metadata.is_symlink {
         // The root itself is the one path a caller chose deliberately. Refusing a
         // symlinked root would be defensible, but silently following it would not: the
         // caller named it, so it is read, and the decision is recorded where a reader can
@@ -217,7 +275,7 @@ pub fn discover(
             ),
         });
     }
-    if !metadata.is_dir() {
+    if !metadata.is_dir {
         return Err(CatalogError::Root {
             path: root.display().to_string(),
             source: std::io::Error::new(
@@ -237,35 +295,33 @@ pub fn discover(
             report.depth_truncated.push(prefix.clone());
             continue;
         }
-        let entries = fs::read_dir(&directory).map_err(|source| CatalogError::File {
-            path: directory.display().to_string(),
-            source,
-        })?;
+        let entries = fs
+            .read_dir(&directory)
+            .map_err(|source| CatalogError::File {
+                path: directory.display().to_string(),
+                source,
+            })?;
         // Sorted so the walk order is a function of the tree, not of the filesystem
         // (`NFR-001`).
         let mut names: Vec<(String, PathBuf)> = Vec::new();
         for entry in entries {
-            let entry = entry.map_err(|source| CatalogError::File {
+            let (file_name, entry_path) = entry.map_err(|source| CatalogError::File {
                 path: directory.display().to_string(),
                 source,
             })?;
-            names.push((
-                entry.file_name().to_string_lossy().to_string(),
-                entry.path(),
-            ));
+            names.push((file_name.to_string_lossy().to_string(), entry_path));
         }
         names.sort();
 
         for (name, path) in names {
-            let metadata = match fs::symlink_metadata(&path) {
+            let metadata = match fs.symlink_metadata(&path) {
                 Ok(metadata) => metadata,
                 Err(_) => {
                     report.skipped_symlinks += 1;
                     continue;
                 }
             };
-            let file_type = metadata.file_type();
-            if file_type.is_symlink() {
+            if metadata.is_symlink {
                 report.skipped_symlinks += 1;
                 continue;
             }
@@ -274,7 +330,7 @@ pub fn discover(
             } else {
                 format!("{prefix}/{name}")
             };
-            if file_type.is_dir() {
+            if metadata.is_dir {
                 if PRUNED_DIRECTORIES.contains(&name.as_str()) {
                     *report.pruned_directories.entry(name).or_insert(0) += 1;
                     continue;
@@ -282,10 +338,10 @@ pub fn discover(
                 queue.push((path, relative, depth + 1));
                 continue;
             }
-            if !file_type.is_file() || !is_manifest_name(&name) {
+            if !metadata.is_file || !is_manifest_name(&name) {
                 continue;
             }
-            if metadata.len() > options.max_file_bytes {
+            if metadata.len > options.max_file_bytes {
                 report.skipped_oversize_files.push(relative);
                 continue;
             }
@@ -293,7 +349,7 @@ pub fn discover(
                 report.skipped_beyond_file_limit.push(relative);
                 continue;
             }
-            let bytes = fs::read(&path).map_err(|source| CatalogError::File {
+            let bytes = fs.read(&path).map_err(|source| CatalogError::File {
                 path: relative.clone(),
                 source,
             })?;
@@ -347,5 +403,195 @@ mod tests {
         )
         .expect_err("a missing root is an error");
         assert!(matches!(error, CatalogError::Root { .. }));
+    }
+
+    struct StubFs {
+        meta: std::collections::BTreeMap<PathBuf, std::io::Result<CatalogMetadata>>,
+        dirs: std::collections::BTreeMap<PathBuf, std::io::Result<DirEntries>>,
+        files: std::collections::BTreeMap<PathBuf, std::io::Result<Vec<u8>>>,
+    }
+
+    impl StubFs {
+        fn new() -> Self {
+            Self {
+                meta: std::collections::BTreeMap::new(),
+                dirs: std::collections::BTreeMap::new(),
+                files: std::collections::BTreeMap::new(),
+            }
+        }
+    }
+
+    impl CatalogFs for StubFs {
+        fn symlink_metadata(&self, path: &Path) -> std::io::Result<CatalogMetadata> {
+            match self.meta.get(path).expect("stub metadata configured") {
+                Ok(m) => Ok(*m),
+                Err(e) => Err(std::io::Error::new(e.kind(), e.to_string())),
+            }
+        }
+
+        fn read_dir(&self, path: &Path) -> std::io::Result<DirEntries> {
+            match self.dirs.get(path).expect("stub dir configured") {
+                Ok(entries) => Ok(entries
+                    .iter()
+                    .map(|res| match res {
+                        Ok((name, p)) => Ok((name.clone(), p.clone())),
+                        Err(e) => Err(std::io::Error::new(e.kind(), e.to_string())),
+                    })
+                    .collect()),
+                Err(e) => Err(std::io::Error::new(e.kind(), e.to_string())),
+            }
+        }
+
+        fn read(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+            match self.files.get(path).expect("stub file configured") {
+                Ok(bytes) => Ok(bytes.clone()),
+                Err(e) => Err(std::io::Error::new(e.kind(), e.to_string())),
+            }
+        }
+    }
+
+    fn dir_meta() -> CatalogMetadata {
+        CatalogMetadata {
+            is_symlink: false,
+            is_dir: true,
+            is_file: false,
+            len: 0,
+        }
+    }
+
+    fn file_meta(len: u64) -> CatalogMetadata {
+        CatalogMetadata {
+            is_symlink: false,
+            is_dir: false,
+            is_file: true,
+            len,
+        }
+    }
+
+    #[test]
+    fn discovery_options_default_matches_new() {
+        assert_eq!(DiscoveryOptions::default(), DiscoveryOptions::new());
+    }
+
+    #[test]
+    fn symlink_root_and_non_dir_root_are_refused() {
+        let mut fs = StubFs::new();
+        let root = Path::new("/repo");
+        fs.meta.insert(
+            root.to_path_buf(),
+            Ok(CatalogMetadata {
+                is_symlink: true,
+                is_dir: false,
+                is_file: false,
+                len: 0,
+            }),
+        );
+        let err = discover_with(root, &DiscoveryOptions::new(), &fs).unwrap_err();
+        assert!(matches!(err, CatalogError::Root { .. }));
+        assert!(err.to_string().contains("symlink"));
+
+        fs.meta.insert(root.to_path_buf(), Ok(file_meta(10)));
+        let err = discover_with(root, &DiscoveryOptions::new(), &fs).unwrap_err();
+        assert!(matches!(err, CatalogError::Root { .. }));
+        assert!(err.to_string().contains("not a directory"));
+    }
+
+    #[test]
+    fn read_dir_and_entry_and_read_and_utf8_errors_propagate() {
+        let root = Path::new("/repo");
+        // read_dir error
+        let mut fs = StubFs::new();
+        fs.meta.insert(root.to_path_buf(), Ok(dir_meta()));
+        fs.dirs.insert(
+            root.to_path_buf(),
+            Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "denied",
+            )),
+        );
+        let err = discover_with(root, &DiscoveryOptions::new(), &fs).unwrap_err();
+        assert!(matches!(err, CatalogError::File { .. }));
+
+        // entry error
+        let mut fs = StubFs::new();
+        fs.meta.insert(root.to_path_buf(), Ok(dir_meta()));
+        fs.dirs.insert(
+            root.to_path_buf(),
+            Ok(vec![Err(std::io::Error::other("bad entry"))]),
+        );
+        let err = discover_with(root, &DiscoveryOptions::new(), &fs).unwrap_err();
+        assert!(matches!(err, CatalogError::File { .. }));
+
+        // read error on manifest
+        let mut fs = StubFs::new();
+        let pkg = root.join("package.json");
+        fs.meta.insert(root.to_path_buf(), Ok(dir_meta()));
+        fs.meta.insert(pkg.clone(), Ok(file_meta(12)));
+        fs.dirs.insert(
+            root.to_path_buf(),
+            Ok(vec![Ok((
+                std::ffi::OsString::from("package.json"),
+                pkg.clone(),
+            ))]),
+        );
+        fs.files.insert(
+            pkg,
+            Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "unreadable",
+            )),
+        );
+        let err = discover_with(root, &DiscoveryOptions::new(), &fs).unwrap_err();
+        assert!(matches!(err, CatalogError::File { .. }));
+
+        // non-UTF8 manifest
+        let mut fs = StubFs::new();
+        let pkg = root.join("package.json");
+        fs.meta.insert(root.to_path_buf(), Ok(dir_meta()));
+        fs.meta.insert(pkg.clone(), Ok(file_meta(4)));
+        fs.dirs.insert(
+            root.to_path_buf(),
+            Ok(vec![Ok((
+                std::ffi::OsString::from("package.json"),
+                pkg.clone(),
+            ))]),
+        );
+        fs.files.insert(pkg, Ok(vec![0xff, 0xfe, 0xfd]));
+        let err = discover_with(root, &DiscoveryOptions::new(), &fs).unwrap_err();
+        assert!(matches!(err, CatalogError::NotUtf8 { .. }));
+    }
+
+    #[test]
+    fn child_symlinks_stat_failures_and_non_manifests_are_handled() {
+        let root = Path::new("/repo");
+        let mut fs = StubFs::new();
+        fs.meta.insert(root.to_path_buf(), Ok(dir_meta()));
+        let link = root.join("linked");
+        let broken = root.join("broken");
+        let readme = root.join("README.md");
+        fs.meta.insert(
+            link.clone(),
+            Ok(CatalogMetadata {
+                is_symlink: true,
+                is_dir: false,
+                is_file: false,
+                len: 0,
+            }),
+        );
+        fs.meta
+            .insert(broken.clone(), Err(std::io::Error::other("stat failed")));
+        fs.meta.insert(readme.clone(), Ok(file_meta(5)));
+        fs.dirs.insert(
+            root.to_path_buf(),
+            Ok(vec![
+                Ok((std::ffi::OsString::from("linked"), link)),
+                Ok((std::ffi::OsString::from("broken"), broken)),
+                Ok((std::ffi::OsString::from("README.md"), readme)),
+            ]),
+        );
+        let (files, report) = discover_with(root, &DiscoveryOptions::new(), &fs).unwrap();
+        assert!(files.is_empty());
+        assert_eq!(report.skipped_symlinks, 2);
+        assert!(!report.is_complete());
     }
 }
