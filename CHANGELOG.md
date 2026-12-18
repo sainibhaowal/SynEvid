@@ -6,6 +6,32 @@
 - Fresh release baselines on this host (evidence 132): F-PACK5000 122.95/122.96 ms PASS (1 spike FAIL in 3 runs), F-LOOSE5000 573.59 ms FAIL on Windows, F-SSE p95 0.503 ms PASS, F-SIM2000 p95 10.203 ms PASS, F-FRAME 39.94 ms PASS, F-BROWSE1000 p95 7.879 ms PASS. (An unrelated in-flight `tests/parity` restructure briefly blocked reruns; resolved same day by its own workstream, untouched by this prep.)
 - Aligned tracking docs: F-009/F-010 (`19_CURRENT_FINDINGS_REGISTER.md`), TR-020 (`15_TRACEABILITY_MATRIX.md`), gate-number alias note (`00_MASTER_PRODUCTION_PROGRAM.md`), performance wiring summary (`26_EXACT_CODE_WIRING_MAP.md`), P10 rows (`docs/requirements/TRACEABILITY.md`). No engine, UI, or canvas code changed.
 
+## [0.7.6](https://github.com/sainibhaowal/SynEvid/compare/v0.7.5...v0.7.6) (2026-12-18)
+
+
+### Miscellaneous Chores
+
+* **desktop:** bump electron from 45.6.2 to 45.7.0 in /apps/desktop-electron ([949e0c8](https://github.com/sainibhaowal/SynEvid/commit/949e0c8f4bf8744ea0995aecc8d873fa521ed436))
+* **desktop:** bump electron in /apps/desktop-electron ([884202d](https://github.com/sainibhaowal/SynEvid/commit/884202dd23e3ff30b8bcc4cff16e70eb49a8e204))
+* **desktop:** bump eslint from 8.57.1 to 10.17.0 in /apps/desktop-electron ([6e18d4a](https://github.com/sainibhaowal/SynEvid/commit/6e18d4ad8353483d392e7380f6b70b2d5746e07c))
+* **desktop:** bump eslint in /apps/desktop-electron ([0a1fd30](https://github.com/sainibhaowal/SynEvid/commit/0a1fd300c88bdada0db4713df5570ed11ea97542))
+* **mcp:** bump @types/node from 20.19.43 to 26.6.12 in /apps/mcp-server ([38aa96b](https://github.com/sainibhaowal/SynEvid/commit/38aa96b26597c72da4af19c9691a2ea5a97892b0))
+* **mcp:** bump @types/node in /apps/mcp-server ([ddb1b05](https://github.com/sainibhaowal/SynEvid/commit/ddb1b058a4f66a858a1239b66f01aee7756fbf81))
+* **mcp:** bump eslint from 10.16.0 to 10.17.0 in /apps/mcp-server ([7c50548](https://github.com/sainibhaowal/SynEvid/commit/7c50548aac992a46267424198acc6ccf89a0ce43))
+* **mcp:** bump eslint from 10.16.0 to 10.17.0 in /apps/mcp-server ([785bc98](https://github.com/sainibhaowal/SynEvid/commit/785bc985596101d72e2fa89aefe2f5ce732847b6))
+* **vscode:** bump @types/node from 26.6.11 to 26.6.12 in /apps/vscode-extension ([b46d570](https://github.com/sainibhaowal/SynEvid/commit/b46d57048b6f0176fab0da2a06e48c5fd048cbed))
+* **vscode:** bump @types/node in /apps/vscode-extension ([5547aeb](https://github.com/sainibhaowal/SynEvid/commit/5547aeb54c2a160ea97fbb338bf81a77b91cd8d5))
+* **web:** bump eslint-config-next from 16.4.6 to 16.5.1 in /apps/web ([af85149](https://github.com/sainibhaowal/SynEvid/commit/af851492870d7620278f6ba1f8a6991cd3aadf76))
+* **web:** bump eslint-config-next from 16.4.6 to 16.5.1 in /apps/web ([f878822](https://github.com/sainibhaowal/SynEvid/commit/f878822d3b0eb7506b1b850beaa1791c330cfb0a))
+* **web:** bump lucide-react from 1.58.0 to 1.90.0 in /apps/web ([c95ca73](https://github.com/sainibhaowal/SynEvid/commit/c95ca731eb3cd6b741c6f3ca2e5f59ffba8d7070))
+* **web:** bump lucide-react from 1.58.0 to 1.90.0 in /apps/web ([2cccc11](https://github.com/sainibhaowal/SynEvid/commit/2cccc1106fa734cf894049debb17e049f72c69f2))
+* **web:** bump react-dom from 19.3.0 to 19.3.1 in /apps/web ([a569765](https://github.com/sainibhaowal/SynEvid/commit/a569765211ba40aac598f7c6ae9cf34b22afe9ea))
+* **web:** bump react-dom from 19.3.0 to 19.3.1 in /apps/web ([aa94ac4](https://github.com/sainibhaowal/SynEvid/commit/aa94ac46998677c23e13d0b9f40aecfa2c6e2243))
+* **web:** bump tailwindcss from 4.3.3 to 4.3.5 in /apps/web ([97b4b18](https://github.com/sainibhaowal/SynEvid/commit/97b4b18be736fdcf8f6b69b8a6cc959a472cc298))
+* **web:** bump tailwindcss from 4.3.3 to 4.3.5 in /apps/web ([633ac09](https://github.com/sainibhaowal/SynEvid/commit/633ac09fb70fa21f89bf43603695c5ec3addd7bf))
+* **web:** bump three and @types/three in /apps/web ([8025ade](https://github.com/sainibhaowal/SynEvid/commit/8025adea31c8b2bab26ea07dbdaf8d20ec587526))
+* **web:** bump three and @types/three in /apps/web ([4dcfa6e](https://github.com/sainibhaowal/SynEvid/commit/4dcfa6e78ff7a44919d0579b40a3f5c8654a6311))
+
 ## [0.7.5](https://github.com/sainibhaowal/SynEvid/compare/v0.7.4...v0.7.5) (2026-12-14)
 
 
