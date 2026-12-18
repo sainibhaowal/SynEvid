@@ -13,6 +13,11 @@ updates:
       - "rust"
     commit-message:
       prefix: "chore(cargo)"
+    # bincode 3.0.0 is intentionally poisoned upstream (compile_error! to
+    # https://xkcd.com/2347/); 2.x/3.x are API-breaking majors that need a
+    # manual migration, not a bulk bump (see closed PR #32).
+    ignore:
+      - dependency-name: "bincode"
     groups:
       rust-dev-dependencies:
         patterns:
