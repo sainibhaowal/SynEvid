@@ -43,6 +43,13 @@
 - **Loose Galaxy (P10-03):** diagnosed AV-bound cold file opens (3.59 s raw sequential) vs 140.47 ms warm PASS after 2× preload worker oversubscription in `autopsy-temporal`; loose budget now gated in the CI performance-gate job (strict step). Packed regression-checked at 59.33 ms.
 - **CI (P10-11):** loose strict step added to `performance-gate`. **First runner execution green** via PR #29 / run 49067671937: Performance Gate job success on ubuntu-latest — packed p95 12.47 ms, loose 28.64 ms, SSE p95 0.043 ms, browse p95 0.280 ms, SIM2000 p95 0.787 ms (evidence 134 Item 4). Other red jobs in that run are pre-existing base failures (`coverage_gaps` in catalog/mining), verified from logs.
 
+## [0.8.1](https://github.com/sainibhaowal/SynEvid/compare/v0.8.0...v0.8.1) (2026-12-18)
+
+
+### Features
+
+* **daemon:** add Phase 10 budget_middleware with PASS-&gt;PARTIAL tests and closeout docs ([1944e9f](https://github.com/sainibhaowal/SynEvid/commit/1944e9fd363fe35ffdb723fcb08f822a64f37db2))
+
 ## [0.8.0](https://github.com/sainibhaowal/SynEvid/compare/v0.7.8...v0.8.0) (2026-12-18)
 
 
