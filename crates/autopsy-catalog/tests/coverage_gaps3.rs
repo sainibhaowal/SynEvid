@@ -411,6 +411,22 @@ fn cargo_optional_dependency_is_conditional_without_unmodelled_keys() {
     assert_eq!(manifest.coverage, CoverageState::Partial);
 }
 
+#[test]
+fn cargo_fully_modelled_manifest_is_verified() {
+    // The complement of every degraded case above: a manifest whose sections
+    // are all read and whose dependencies are all unconditional stays
+    // `Verified`, which is the only way the `Partial` downgrade is skipped.
+    let manifest = parse_manifest(
+        "crates/demo/Cargo.toml",
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\n\n[dependencies]\nserde = \"1\"\n",
+    )
+    .expect("Cargo.toml parses");
+    assert!(manifest.unmodelled.is_empty());
+    assert_eq!(manifest.dependencies.len(), 1);
+    assert!(!manifest.dependencies[0].conditional);
+    assert_eq!(manifest.coverage, CoverageState::Verified);
+}
+
 // ---------------------------------------------------------------------------
 // OwnershipIndex: the remaining blast-radius arms
 // ---------------------------------------------------------------------------

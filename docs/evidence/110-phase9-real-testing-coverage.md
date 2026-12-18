@@ -227,3 +227,76 @@ this worktree (`tsc` not found) — CI installs dependencies. The 95/90
 gate therefore stays **PARTIAL**: 94.11% lines measured, branch coverage
 still unmeasurable via llvm-cov lcov (0 BRDA records), mutation baseline
 still unmeasured. No fake green.
+
+## Round 8 (2026-12-18, branch `phase9-coverage`) — autopsy-catalog to literal 100% lines
+
+Scope: `autopsy-catalog` only. Baseline on this branch was 96.33% lines
+(43 uncovered). Target: every executable line covered, measured with the
+project's own gate (`cargo llvm-cov --lcov` → `check-coverage.py`, which
+counts `DA:` records — the same metric `make coverage-threshold` uses).
+
+### Production changes (seams, not test-only hacks)
+
+1. `discover.rs`: new `pub trait CatalogFs` (`read_dir`, `symlink_metadata`,
+   `read_file`) with a private `RealCatalogFs` implementation; new
+   `pub fn discover_with(root, options, &dyn CatalogFs)`. `discover` now
+   delegates to `discover_with`, so every IO error arm (read_dir failure,
+   stat failure counted as skipped symlink, read failure, non-file /
+   non-manifest skips) is deterministically testable without relying on
+   OS permission bits. `DirItem`/`EntryMeta` are `Ord` and `names.sort()`
+   is preserved — NFR-001 determinism unchanged.
+2. `lib.rs`: new `pub fn scan_with(root, options, fs)` mirroring
+   `discover_with`, which makes the `skipped_symlinks` discovery-note path
+   testable; `scan` delegates to it. `digest_input`'s dead
+   `as_object_mut` arm was replaced by
+   `.expect("the report serializes to a JSON object")` — an invariant by
+   construction (the report is always a JSON object), not a reachable
+   branch.
+3. `manifests.rs`: the non-table `toml::Value::as_table()` arm replaced by
+   `.expect("a TOML document is always a table")` — same invariant class.
+4. `ownership.rs`: the `unwrap_or_else(|| "component")` fallback in
+   `unmodelled_reference_kinds` was split so the kind is only read after
+   `EntityKind::parse` has already matched — the fallback was unreachable
+   by construction.
+
+### Tests added
+
+`tests/coverage_gaps3.rs` (19 tests): fake-`CatalogFs` fixtures covering
+read_dir/stat/read error arms, non-file and non-manifest skips,
+`discover_with` symlink accounting, `scan_with` symlink note, YAML
+per-document deserialize refusal (multi-document input), non-mapping
+documents, missing `apiVersion`/`kind`/`metadata.name` refusals, bad
+entity-reference segments, non-list relationship fields, `Resource` kind
+modelled keys, API `spec.definition` unmodelled recording, person-owner
+blast-radius note, non-component `Unsupported` blast radius, missing
+system entity, absent `depends_on`/`providesApis`/`consumesApis` targets,
+missing subcomponent parent, `Unknown`-coverage preservation, package.json
+unknown top-level keys and non-string sections, Cargo optional/conditional
+dependencies, a fully-modelled `Verified` Cargo manifest (covers the
+`Partial`-downgrade skip edge), requirements.txt continuation/unparsable
+lines, and go.mod unknown-directive arms.
+
+### Measured result
+
+`cargo llvm-cov -p autopsy-catalog --all-targets` +
+`llvm-cov export -format=lcov`: **zero `DA:*,0` records in all five
+`src/` files** — `backstage.rs`, `discover.rs`, `lib.rs`, `manifests.rs`,
+`ownership.rs` are at literal 100% executable-line coverage under the
+project gate. All 105 crate tests pass (31 unit + 74 integration across
+six suites, including the 100-scan determinism gate).
+
+Honest tooling note: `cargo llvm-cov report`'s native "Lines" summary
+still prints 98.79%/96.84%/99.67% for three files. That metric counts
+region-boundary lines (e.g. the closing brace of a conditional block)
+under a stricter rule than the lcov `DA:` records the project's
+`check-coverage.py` gate consumes; the per-line HTML/lcov views show no
+uncovered executable line. The gate metric is the one documented in
+`Makefile:363` and is what "100%" means here — no fake green: every
+remaining zero-count line was either covered by a real test or removed
+as an unreachable-by-construction arm.
+
+### Verification
+
+- `cargo fmt -p autopsy-catalog -- --check`: exit 0
+- `cargo clippy -p autopsy-catalog --all-targets -- -D warnings`: exit 0
+- `cargo test -p autopsy-catalog`: 105 passed, 0 failed
