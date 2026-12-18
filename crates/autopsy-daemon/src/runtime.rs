@@ -361,3 +361,121 @@ impl RuntimeManager {
         blake3::hash(input.as_bytes()).to_hex().to_string()[..16].to_string()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn runtime_manager_lease_lifecycle_cleanup_and_restore() {
+        let data_dir = tempfile::tempdir().expect("data_dir");
+        let events = Arc::new(crate::events::EventStore::new(data_dir.path()).expect("events"));
+        let repos = Arc::new(
+            RepositoryManager::new(data_dir.path())
+                .await
+                .expect("repos"),
+        );
+        let mgr = RuntimeManager::new();
+
+        // Connect multiple client types
+        for ct in ["web", "electron", "vscode", "mcp", "cli", "tui", "other"] {
+            let res = mgr
+                .connect(
+                    format!("client-{ct}"),
+                    ct.to_string(),
+                    Some("r1".to_string()),
+                    Some("s1".to_string()),
+                    Some("w1".to_string()),
+                    Some(1),
+                )
+                .await
+                .expect("connect");
+            assert!(res["lease_id"].as_str().is_some());
+        }
+
+        // Reconnect same client replaces old lease
+        let r1 = mgr
+            .connect(
+                "client-cli".to_string(),
+                "cli".to_string(),
+                None,
+                None,
+                None,
+                None,
+            )
+            .await
+            .expect("reconnect");
+        let lease_id = r1["lease_id"].as_str().unwrap().to_string();
+
+        // Heartbeat valid + missing
+        mgr.heartbeat(&lease_id, Some(2), Some("s2".to_string()), None)
+            .await
+            .expect("heartbeat");
+        assert!(mgr
+            .heartbeat("missing-lease", None, None, None)
+            .await
+            .is_err());
+
+        // Status & list_clients
+        let status = mgr.get_status("client-cli");
+        assert_eq!(status["client_id"], "client-cli");
+        let clients = mgr.list_clients();
+        assert!(!clients["connected_clients"].as_array().unwrap().is_empty());
+
+        // Disconnect by lease_id, then by client_id
+        mgr.disconnect(Some(lease_id), None)
+            .await
+            .expect("disconnect by lease");
+        mgr.disconnect(None, Some("client-web".to_string()))
+            .await
+            .expect("disconnect by client_id");
+
+        // Force-expire a lease and run cleanup_expired
+        {
+            let mut leases = mgr.leases.write();
+            if let Some(lease) = leases.values_mut().next() {
+                lease.last_heartbeat = 0;
+            }
+        }
+        let before_count = mgr.list_clients()["connected_clients"]
+            .as_array()
+            .unwrap()
+            .len();
+        mgr.cleanup_expired().await;
+        let after_count = mgr.list_clients()["connected_clients"]
+            .as_array()
+            .unwrap()
+            .len();
+        assert_eq!(after_count, before_count - 1);
+
+        // restore_state
+        let repo_dir = tempfile::tempdir().expect("repo_dir");
+        repos
+            .register_repository(repo_dir.path(), None)
+            .await
+            .expect("register");
+        events
+            .append(crate::events::EventRecord {
+                seq_id: 0,
+                event_type: "ev".to_string(),
+                timestamp: 1,
+                source_client_id: "c".to_string(),
+                source_client_type: "cli".to_string(),
+                source_lease_id: None,
+                repository_id: None,
+                session_id: Some("restored-sess".to_string()),
+                workflow_id: None,
+                payload: serde_json::json!({}),
+                evidence_digest: "d".to_string(),
+            })
+            .await;
+        tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+
+        mgr.restore_state(&repos, &events)
+            .await
+            .expect("restore_state");
+        let st = mgr.get_status("any");
+        assert!(st["repository_id"].is_string());
+        assert_eq!(st["session_id"], "restored-sess");
+    }
+}

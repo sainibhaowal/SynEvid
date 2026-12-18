@@ -816,3 +816,64 @@ fn test_ref_write_io_errors_on_commit_merge_revert_checkout() {
 
     let _ = fs::remove_dir_all(&repo_root);
 }
+
+#[test]
+fn test_virtual_tree_blame_and_differ_root_and_deleted_symbols() {
+    let repo_root = create_isolated_test_repo();
+    let _ = fs::remove_file(repo_root.join("README.md"));
+    let manager = GitMutationManager::new(&repo_root);
+
+    // Root commit with two functions and a caller edge
+    fs::write(
+        repo_root.join("index.ts"),
+        "export function helper(): number { return 1; }\nexport function caller(): number { return helper(); }\n",
+    )
+    .expect("write root");
+    manager.stage(&["index.ts".to_string()]).expect("stage");
+    let c1 = manager.commit("feat: root", None, None).expect("c1");
+    let c1_oid = c1.new_commit_oid.expect("c1 oid");
+
+    // Build frame on root commit (no parent -> exercises parent_oid None branch + added status + edges)
+    let f1 = VirtualTreeBuilder::new(&repo_root)
+        .build_frame(&c1_oid, false)
+        .expect("root frame");
+    assert!(!f1.nodes.is_empty());
+
+    // Second commit removes `helper` -> exercises deleted symbol branch in VirtualTreeBuilder and differ
+    fs::write(
+        repo_root.join("index.ts"),
+        "export function caller(): number { return 42; }\n",
+    )
+    .expect("write c2");
+    fs::write(repo_root.join("extra.ts"), "export const X = 1;\n").expect("write extra");
+    manager
+        .stage(&["index.ts".to_string(), "extra.ts".to_string()])
+        .expect("stage c2");
+    let c2 = manager
+        .commit("feat: remove helper", None, None)
+        .expect("c2");
+    let c2_oid = c2.new_commit_oid.expect("c2 oid");
+
+    let f2 = VirtualTreeBuilder::new(&repo_root)
+        .build_frame(&c2_oid, true)
+        .expect("c2 frame");
+    assert!(!f2.nodes.is_empty());
+
+    // Diff root vs c2 and blame lines (including unsafe path check)
+    let diff = GitDiffer::new(&repo_root)
+        .diff_commits(&c1_oid, &c2_oid)
+        .expect("diff");
+    assert!(diff.total_changed_files >= 2);
+
+    let blame = GitBlameEngine::new(&repo_root)
+        .blame("index.ts", &c2_oid)
+        .expect("blame");
+    assert!(!blame.lines.is_empty());
+    assert!(
+        GitBlameEngine::new(&repo_root)
+            .blame("../evil", "HEAD")
+            .is_err()
+    );
+
+    let _ = fs::remove_dir_all(&repo_root);
+}

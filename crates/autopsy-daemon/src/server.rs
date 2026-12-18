@@ -651,8 +651,131 @@ mod tests {
             .unwrap();
         assert_eq!(export_res.status(), StatusCode::NOT_FOUND);
 
+        // Browse, files, and file_content while repo is active
+        let browse_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/fs/browse?path=.")
+                    .header(axum::http::header::AUTHORIZATION, &auth)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(browse_res.status(), StatusCode::OK);
+
+        let files_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/files")
+                    .header(axum::http::header::AUTHORIZATION, &auth)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(files_res.status(), StatusCode::OK);
+
+        let fc_ok = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/files/content?path=a.ts")
+                    .header(axum::http::header::AUTHORIZATION, &auth)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(fc_ok.status(), StatusCode::OK);
+
+        let fc_missing = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/files/content")
+                    .header(axum::http::header::AUTHORIZATION, &auth)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(fc_missing.status(), StatusCode::BAD_REQUEST);
+
+        // Runtime connect -> heartbeat -> disconnect
+        let rt_conn = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/runtime/connect")
+                    .header(axum::http::header::AUTHORIZATION, &auth)
+                    .header(axum::http::header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "client_id": "c1",
+                            "client_type": "cli",
+                            "repository_id": repo_id,
+                            "session_id": "s1",
+                            "workflow_id": "w1",
+                            "last_event_seq": 0
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(rt_conn.status(), StatusCode::OK);
+        let rt_bytes = to_bytes(rt_conn.into_body(), 8192).await.unwrap();
+        let rt_json: Value = serde_json::from_slice(&rt_bytes).unwrap();
+        let lease_id = rt_json["lease_id"].as_str().unwrap().to_string();
+        assert!(!lease_id.is_empty());
+
+        let rt_hb = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/runtime/heartbeat")
+                    .header(axum::http::header::AUTHORIZATION, &auth)
+                    .header(axum::http::header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "lease_id": lease_id,
+                            "last_event_seq": 1,
+                            "session_id": "s1"
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(rt_hb.status(), StatusCode::OK);
+
+        let rt_disc = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/runtime/disconnect")
+                    .header(axum::http::header::AUTHORIZATION, &auth)
+                    .header(axum::http::header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({ "lease_id": lease_id }).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(rt_disc.status(), StatusCode::OK);
+
         // Remove repo
         let remove_res = app
+            .clone()
             .oneshot(
                 Request::builder()
                     .method("POST")
@@ -667,5 +790,31 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(remove_res.status(), StatusCode::OK);
+
+        // Browse & files without active repo -> 404
+        let browse_404 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/fs/browse")
+                    .header(axum::http::header::AUTHORIZATION, &auth)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(browse_404.status(), StatusCode::NOT_FOUND);
+
+        let files_404 = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/files")
+                    .header(axum::http::header::AUTHORIZATION, &auth)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(files_404.status(), StatusCode::NOT_FOUND);
     }
 }

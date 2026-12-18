@@ -99,4 +99,21 @@ CI run for this change: recorded after push (see git history for this file).
 - `cargo test -p autopsy-daemon`: **15/15 passed**
 - `cargo test -p autopsy-git-engine`: **12/12 passed, 1 ignored**
 
+## Round 4 — `autopsy-daemon` 92.33% total (`error.rs` 100%, `runtime.rs` 92.36%, `handlers/*` >91%) & `virtual_tree.rs` 96.99% (2026-12-18)
+
+### Tests added
+- `autopsy-daemon` (**17/17 passing**; **92.33%** total `lcov`, **95.55%** library excluding `main.rs`):
+  - `error.rs` (**100.00%**, 0/142 missed): `app_error_variants_map_to_expected_status_codes` covering all 19 `AppError` variants + `From<&str>` / `From<String>`.
+  - `runtime.rs` (**92.36%**, 23/301 missed) & `handlers/runtime.rs` (**95.40%**, 4/87 missed): `runtime_manager_lease_lifecycle_cleanup_and_restore` (all client types, reconnect, heartbeat, disconnect by lease/client, `cleanup_expired`, `restore_state`).
+  - `handlers/repo.rs` (**91.85%**, 11/135 missed) & `server.rs` (**98.25%**, 11/630 missed): extended `repo_and_runtime_http_endpoints_end_to_end` with `/api/v1/fs/browse`, `/api/v1/files`, `/api/v1/files/content` (200 + 400 + 404), and `/api/v1/runtime/{connect,heartbeat,disconnect}`.
+- `autopsy-git-engine` (**13/13 passing, 1 ignored**; **72.38%** total `lcov`):
+  - `virtual_tree.rs` (**96.99%**, 5/166 missed), `differ.rs` (**86.51%**), `blame.rs` (**84.35%**): `test_virtual_tree_blame_and_differ_root_and_deleted_symbols` (root-commit frame, deleted symbols, cross-commit diff, blame + unsafe blame path rejection).
+
+### Verification
+- `cargo fmt --all -- --check`: exit 0
+- `cargo clippy -p autopsy-daemon -p autopsy-git-engine --all-targets -- -D warnings`: exit 0
+- `cargo test -p autopsy-daemon`: **17/17 passed**
+- `cargo test -p autopsy-git-engine`: **13/13 passed, 1 ignored**
+
+
 

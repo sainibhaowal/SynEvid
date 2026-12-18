@@ -1,5 +1,10 @@
 ## Unreleased
 
+### `autopsy-daemon` (92.33% lcov) & `autopsy-git-engine` `virtual_tree`/`blame`/`differ` coverage (2026-12-18)
+
+- **`autopsy-daemon`:** Added `AppError` 19-variant response mapping tests (`error.rs` 100.00%), `RuntimeManager` lease/cleanup/restore tests (`runtime.rs` 92.36%, `handlers/runtime.rs` 95.40%), and `/api/v1/fs/browse`, `/api/v1/files`, `/api/v1/files/content`, `/api/v1/runtime/*` HTTP integration tests (`handlers/repo.rs` 91.85%, `server.rs` 98.25%). Total `autopsy-daemon` `lcov` rose 73.60% → **92.33%** (17/17 passing).
+- **`autopsy-git-engine`:** Added root-commit frame, deleted-symbol, cross-commit diff, and blame/unsafe-path tests (`virtual_tree.rs` 96.99%, `differ.rs` 86.51%, `blame.rs` 84.35%; 13/13 passing, 1 ignored). Evidence: `docs/evidence/110-phase9-real-testing-coverage.md` (Round 4).
+
 ### `autopsy-daemon` & `autopsy-git-engine` bugfixes and coverage (2026-12-18)
 
 - **Bugfixes (`autopsy-daemon`):** Fixed `EventStore::get_events_since` overlapping memory/SQLite `[1, 2, 2]` duplicate replay (`events.rs`), fixed `RwLock` read-to-write deadlock in `RepositoryManager::register_repository` and `active_repo_id` persistence clear in `remove_repository` (`repository.rs`).

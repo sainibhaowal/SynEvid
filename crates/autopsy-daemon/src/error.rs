@@ -160,3 +160,78 @@ impl From<&str> for AppError {
         AppError::Internal(s.to_string())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn app_error_variants_map_to_expected_status_codes() {
+        let cases: Vec<(AppError, StatusCode)> = vec![
+            (AppError::Config("c".into()), StatusCode::BAD_REQUEST),
+            (AppError::Auth("a".into()), StatusCode::UNAUTHORIZED),
+            (AppError::Authorization("z".into()), StatusCode::FORBIDDEN),
+            (
+                AppError::Analysis("an".into()),
+                StatusCode::INTERNAL_SERVER_ERROR,
+            ),
+            (
+                AppError::Storage("st".into()),
+                StatusCode::INTERNAL_SERVER_ERROR,
+            ),
+            (AppError::Repository("rp".into()), StatusCode::NOT_FOUND),
+            (AppError::Git("g".into()), StatusCode::INTERNAL_SERVER_ERROR),
+            (
+                AppError::AnalysisError("ae".into()),
+                StatusCode::INTERNAL_SERVER_ERROR,
+            ),
+            (AppError::Validation("v".into()), StatusCode::BAD_REQUEST),
+            (AppError::NotFound("nf".into()), StatusCode::NOT_FOUND),
+            (
+                AppError::Internal("in".into()),
+                StatusCode::INTERNAL_SERVER_ERROR,
+            ),
+            (
+                AppError::Unsupported("u".into()),
+                StatusCode::NOT_IMPLEMENTED,
+            ),
+            (AppError::RateLimited, StatusCode::TOO_MANY_REQUESTS),
+            (AppError::Timeout, StatusCode::REQUEST_TIMEOUT),
+            (
+                AppError::Io(std::io::Error::other("io")),
+                StatusCode::INTERNAL_SERVER_ERROR,
+            ),
+            (
+                AppError::Serialization(
+                    serde_json::from_str::<serde_json::Value>("{").unwrap_err(),
+                ),
+                StatusCode::BAD_REQUEST,
+            ),
+            (
+                AppError::Database(rusqlite::Error::InvalidQuery),
+                StatusCode::INTERNAL_SERVER_ERROR,
+            ),
+            (
+                AppError::Http(axum::http::Method::from_bytes(b"").unwrap_err().into()),
+                StatusCode::BAD_REQUEST,
+            ),
+            (
+                AppError::Parse("abc".parse::<i32>().unwrap_err()),
+                StatusCode::BAD_REQUEST,
+            ),
+            (
+                AppError::from("from-str"),
+                StatusCode::INTERNAL_SERVER_ERROR,
+            ),
+            (
+                AppError::from("from-string".to_string()),
+                StatusCode::INTERNAL_SERVER_ERROR,
+            ),
+        ];
+
+        for (err, expected) in cases {
+            let res = err.into_response();
+            assert_eq!(res.status(), expected);
+        }
+    }
+}
