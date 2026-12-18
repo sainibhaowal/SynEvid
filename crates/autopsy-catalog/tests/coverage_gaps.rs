@@ -157,7 +157,13 @@ fn scan_does_not_follow_symlinked_trees() {
     let root = scratch("symlink-root");
     let outside = scratch("symlink-outside");
     write(&outside, "package.json", VALID_PACKAGE_JSON);
-    write(&root, "local.txt", "hello");
+    // A local manifest keeps `files` non-empty: an empty scan is `Unknown`
+    // (step43 gate), and the symlink degradation under test here is `Partial`.
+    write(
+        &root,
+        "package.json",
+        "{\"name\":\"local\",\"version\":\"1.0.0\",\"dependencies\":{\"vue\":\"^3.5.0\"}}",
+    );
     std::os::unix::fs::symlink(&outside, root.join("linked")).expect("create symlink");
 
     let report = scan(&root, &DiscoveryOptions::new()).unwrap();
@@ -170,8 +176,13 @@ fn scan_does_not_follow_symlinked_trees() {
         "notes: {:?}",
         report.notes
     );
-    assert!(
-        report.dependencies.is_empty(),
+    assert_eq!(
+        report
+            .dependencies
+            .iter()
+            .map(|dependency| dependency.package.as_str())
+            .collect::<Vec<_>>(),
+        vec!["vue"],
         "manifest behind symlink must not be read: {:?}",
         report.dependencies
     );
