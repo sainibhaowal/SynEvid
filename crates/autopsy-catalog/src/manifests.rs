@@ -639,9 +639,10 @@ fn toml_string(value: &toml::Value) -> Option<String> {
 fn parse_cargo_toml(path: &str, content: &str) -> Result<ManifestFile, CatalogError> {
     let value: toml::Value =
         toml::from_str(content).map_err(|error| malformed(path, "TOML", error.to_string()))?;
-    let table = value
-        .as_table()
-        .ok_or_else(|| malformed(path, "TOML", "the document is not a table"))?;
+    // `toml::from_str` only ever produces a table for a TOML document, so the
+    // non-table arm cannot be reached from real input; it is an invariant, not a
+    // refusal a caller could trigger.
+    let table = value.as_table().expect("a TOML document is always a table");
 
     let mut dependencies = Vec::new();
     let mut unmodelled: BTreeMap<String, usize> = BTreeMap::new();

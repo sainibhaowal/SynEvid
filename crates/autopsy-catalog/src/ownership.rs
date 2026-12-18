@@ -165,8 +165,9 @@ impl OwnershipIndex {
                     None => {
                         let kind = target
                             .split_once(':')
-                            .map(|(kind, _)| kind.to_ascii_lowercase())
-                            .unwrap_or_else(|| "component".to_string());
+                            .map(|(kind, _)| kind)
+                            .unwrap_or("component")
+                            .to_ascii_lowercase();
                         *index.unmodelled_reference_kinds.entry(kind).or_insert(0) += 1;
                     }
                 }
@@ -283,11 +284,9 @@ impl OwnershipIndex {
 
         let mut notes: Vec<String> = Vec::new();
         let mut unresolved: Vec<String> = Vec::new();
-        let degrade = |notes: &mut Vec<String>, reason: String| {
-            if !notes.contains(&reason) {
-                notes.push(reason);
-            }
-        };
+        // Every call site below fires at most once and each reason text is
+        // distinct, so a dedup guard could only ever take its never-taken arm.
+        let degrade = |notes: &mut Vec<String>, reason: String| notes.push(reason);
 
         // Team ownership.
         let owners: Vec<String> = entity.owner.iter().cloned().collect();

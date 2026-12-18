@@ -52,8 +52,8 @@ pub mod ownership;
 
 pub use backstage::{CatalogEntity, EntityKind, EntityRef, parse_catalog};
 pub use discover::{
-    CatalogError, DiscoveredFile, DiscoveryOptions, DiscoveryReport, MANIFEST_NAMES,
-    PRUNED_DIRECTORIES, discover,
+    CatalogError, CatalogFs, DirItem, DiscoveredFile, DiscoveryOptions, DiscoveryReport, EntryMeta,
+    MANIFEST_NAMES, PRUNED_DIRECTORIES, discover, discover_with,
 };
 pub use manifests::{
     DependencyScope, DependencySource, Ecosystem, ManifestDependency, ManifestFile, parse_manifest,
@@ -121,13 +121,14 @@ impl CatalogReport {
     /// derived from prose.
     fn digest_input(&self) -> String {
         let mut value = serde_json::to_value(self).expect("the report serializes");
-        if let Some(object) = value.as_object_mut() {
-            object.insert("notes".to_string(), serde_json::Value::Array(Vec::new()));
-            object.insert(
-                "digest".to_string(),
-                serde_json::Value::String(String::new()),
-            );
-        }
+        let object = value
+            .as_object_mut()
+            .expect("the report serializes to a JSON object");
+        object.insert("notes".to_string(), serde_json::Value::Array(Vec::new()));
+        object.insert(
+            "digest".to_string(),
+            serde_json::Value::String(String::new()),
+        );
         // `serde_json::Map` is a `BTreeMap` by default in this workspace, so this string is
         // key-sorted and independent of field declaration order.
         serde_json::to_string(&value).expect("canonical JSON")
@@ -171,7 +172,19 @@ impl CatalogReport {
 /// because an empty catalog and an absent catalog are indistinguishable downstream once a
 /// zero is on the page.
 pub fn scan(root: &Path, options: &DiscoveryOptions) -> Result<CatalogReport, CatalogError> {
-    let (files, discovery) = discover::discover(root, options)?;
+    scan_with(root, options, &discover::RealCatalogFs)
+}
+
+/// [`scan`] over an explicit filesystem, so the discovery-bound report notes are
+/// reachable from tests without racing the OS for a symlink or a vanished file.
+/// [`scan`] is the only production entry point; the seam exists for the same reason
+/// [`discover_with`] does.
+pub fn scan_with(
+    root: &Path,
+    options: &DiscoveryOptions,
+    filesystem: &dyn discover::CatalogFs,
+) -> Result<CatalogReport, CatalogError> {
+    let (files, discovery) = discover::discover_with(root, options, filesystem)?;
 
     let mut entities: Vec<CatalogEntity> = Vec::new();
     let mut unmodelled_kinds: BTreeMap<String, usize> = BTreeMap::new();

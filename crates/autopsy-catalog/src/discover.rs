@@ -194,17 +194,93 @@ pub fn is_manifest_name(name: &str) -> bool {
     MANIFEST_NAMES.contains(&name)
 }
 
+/// One directory entry, reduced to what the walk branches on.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct DirItem {
+    /// `file_name` rendered lossily, exactly as the walk has always recorded it.
+    pub name: String,
+    pub path: PathBuf,
+}
+
+/// The metadata bits the walk inspects. `symlink_metadata` never follows links, so
+/// `is_symlink` describes the entry itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EntryMeta {
+    pub is_dir: bool,
+    pub is_file: bool,
+    pub is_symlink: bool,
+    pub len: u64,
+}
+
+/// The filesystem surface the walk needs.
+///
+/// It is a trait because the traversal's I/O error arms cannot be provoked
+/// deterministically against a real filesystem: `read_dir`, `stat` and `read`
+/// failures are `TOCTOU` races there. [`discover`] runs this trait over the real
+/// filesystem; [`discover_with`] runs it over any implementation, which is how the
+/// error arms are tested without racing the OS.
+pub trait CatalogFs {
+    /// Immediate children of `path`, unsorted.
+    fn read_dir(&self, path: &Path) -> std::io::Result<Vec<DirItem>>;
+    fn symlink_metadata(&self, path: &Path) -> std::io::Result<EntryMeta>;
+    fn read_file(&self, path: &Path) -> std::io::Result<Vec<u8>>;
+}
+
+/// The production filesystem: every call delegates to `std::fs` unchanged.
+pub(crate) struct RealCatalogFs;
+
+impl CatalogFs for RealCatalogFs {
+    fn read_dir(&self, path: &Path) -> std::io::Result<Vec<DirItem>> {
+        fs::read_dir(path)?
+            .map(|entry| {
+                entry.map(|entry| DirItem {
+                    name: entry.file_name().to_string_lossy().to_string(),
+                    path: entry.path(),
+                })
+            })
+            .collect()
+    }
+
+    fn symlink_metadata(&self, path: &Path) -> std::io::Result<EntryMeta> {
+        let metadata = fs::symlink_metadata(path)?;
+        let file_type = metadata.file_type();
+        Ok(EntryMeta {
+            is_dir: file_type.is_dir(),
+            is_file: file_type.is_file(),
+            is_symlink: file_type.is_symlink(),
+            len: metadata.len(),
+        })
+    }
+
+    fn read_file(&self, path: &Path) -> std::io::Result<Vec<u8>> {
+        fs::read(path)
+    }
+}
+
 /// Walks `root` and returns the catalog and manifest files, with a full account of what
 /// was skipped.
 pub fn discover(
     root: &Path,
     options: &DiscoveryOptions,
 ) -> Result<(Vec<DiscoveredFile>, DiscoveryReport), CatalogError> {
-    let metadata = fs::symlink_metadata(root).map_err(|source| CatalogError::Root {
-        path: root.display().to_string(),
-        source,
-    })?;
-    if metadata.file_type().is_symlink() {
+    discover_with(root, options, &RealCatalogFs)
+}
+
+/// [`discover`] over an explicit filesystem, so the traversal's failure arms are
+/// reachable from tests. `RealCatalogFs` is the only implementation production code
+/// uses; the trait exists for the error paths, not for alternate sources.
+pub fn discover_with(
+    root: &Path,
+    options: &DiscoveryOptions,
+    fs: &dyn CatalogFs,
+) -> Result<(Vec<DiscoveredFile>, DiscoveryReport), CatalogError> {
+    let metadata = fs
+        .symlink_metadata(root)
+        .map_err(|source| CatalogError::Root {
+            path: root.display().to_string(),
+            source,
+        })?;
+    if metadata.is_symlink {
         // The root itself is the one path a caller chose deliberately. Refusing a
         // symlinked root would be defensible, but silently following it would not: the
         // caller named it, so it is read, and the decision is recorded where a reader can
@@ -217,7 +293,7 @@ pub fn discover(
             ),
         });
     }
-    if !metadata.is_dir() {
+    if !metadata.is_dir {
         return Err(CatalogError::Root {
             path: root.display().to_string(),
             source: std::io::Error::new(
@@ -237,35 +313,25 @@ pub fn discover(
             report.depth_truncated.push(prefix.clone());
             continue;
         }
-        let entries = fs::read_dir(&directory).map_err(|source| CatalogError::File {
-            path: directory.display().to_string(),
-            source,
-        })?;
-        // Sorted so the walk order is a function of the tree, not of the filesystem
-        // (`NFR-001`).
-        let mut names: Vec<(String, PathBuf)> = Vec::new();
-        for entry in entries {
-            let entry = entry.map_err(|source| CatalogError::File {
+        let mut names = fs
+            .read_dir(&directory)
+            .map_err(|source| CatalogError::File {
                 path: directory.display().to_string(),
                 source,
             })?;
-            names.push((
-                entry.file_name().to_string_lossy().to_string(),
-                entry.path(),
-            ));
-        }
+        // Sorted so the walk order is a function of the tree, not of the filesystem
+        // (`NFR-001`).
         names.sort();
 
-        for (name, path) in names {
-            let metadata = match fs::symlink_metadata(&path) {
+        for DirItem { name, path } in names {
+            let metadata = match fs.symlink_metadata(&path) {
                 Ok(metadata) => metadata,
                 Err(_) => {
                     report.skipped_symlinks += 1;
                     continue;
                 }
             };
-            let file_type = metadata.file_type();
-            if file_type.is_symlink() {
+            if metadata.is_symlink {
                 report.skipped_symlinks += 1;
                 continue;
             }
@@ -274,7 +340,7 @@ pub fn discover(
             } else {
                 format!("{prefix}/{name}")
             };
-            if file_type.is_dir() {
+            if metadata.is_dir {
                 if PRUNED_DIRECTORIES.contains(&name.as_str()) {
                     *report.pruned_directories.entry(name).or_insert(0) += 1;
                     continue;
@@ -282,10 +348,10 @@ pub fn discover(
                 queue.push((path, relative, depth + 1));
                 continue;
             }
-            if !file_type.is_file() || !is_manifest_name(&name) {
+            if !metadata.is_file || !is_manifest_name(&name) {
                 continue;
             }
-            if metadata.len() > options.max_file_bytes {
+            if metadata.len > options.max_file_bytes {
                 report.skipped_oversize_files.push(relative);
                 continue;
             }
@@ -293,7 +359,7 @@ pub fn discover(
                 report.skipped_beyond_file_limit.push(relative);
                 continue;
             }
-            let bytes = fs::read(&path).map_err(|source| CatalogError::File {
+            let bytes = fs.read_file(&path).map_err(|source| CatalogError::File {
                 path: relative.clone(),
                 source,
             })?;
