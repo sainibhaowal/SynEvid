@@ -130,3 +130,73 @@ fn generate_loopback_token() -> String {
     );
     blake3::hash(input.as_bytes()).to_hex().to_string()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use axum::http::{HeaderMap, HeaderValue};
+    use serial_test::serial;
+
+    #[test]
+    fn disabled_auth_lifecycle() {
+        let auth = LoopbackAuth::disabled();
+        assert!(auth.is_disabled());
+        assert_eq!(auth.get_token(), None);
+        assert_eq!(auth.ensure_token(), "");
+        assert!(auth.validate("anything"));
+    }
+
+    #[test]
+    #[serial]
+    fn env_file_empty_and_write_fail_auth_lifecycle() {
+        let dir = tempfile::tempdir().expect("tempdir");
+
+        // 1. Env token takes precedence
+        unsafe { std::env::set_var("SYNEVID_LOOPBACK_TOKEN", "  env-tok-123  ") };
+        let env_auth = LoopbackAuth::new(dir.path()).expect("env auth");
+        unsafe { std::env::remove_var("SYNEVID_LOOPBACK_TOKEN") };
+        assert!(!env_auth.is_disabled());
+        assert_eq!(env_auth.get_token().as_deref(), Some("env-tok-123"));
+        assert!(env_auth.validate("env-tok-123"));
+        assert!(!env_auth.validate("wrong"));
+
+        // 2. Empty token file falls back to None until ensure_token()
+        let token_path = dir.path().join("loopback-token");
+        fs::write(&token_path, "   \n").expect("empty token file");
+        let empty_auth = LoopbackAuth::new(dir.path()).expect("empty auth");
+        assert_eq!(empty_auth.get_token(), None);
+        assert!(!empty_auth.validate("anything"));
+
+        let generated = empty_auth.ensure_token();
+        assert!(!generated.is_empty());
+        assert_eq!(empty_auth.ensure_token(), generated);
+        assert!(empty_auth.validate(&generated));
+
+        // 3. Reloading existing token file
+        let reloaded = LoopbackAuth::new(dir.path()).expect("reloaded");
+        assert_eq!(reloaded.get_token().as_deref(), Some(generated.as_str()));
+
+        // 4. Write failure when token_file path is a directory
+        let bad_dir = tempfile::tempdir().expect("bad_dir");
+        fs::create_dir_all(bad_dir.path().join("loopback-token")).expect("dir as token file");
+        let write_fail = LoopbackAuth {
+            token: Arc::new(RwLock::new(None)),
+            token_file: bad_dir.path().join("loopback-token"),
+            disabled: false,
+        };
+        let fallback_tok = write_fail.ensure_token();
+        assert!(!fallback_tok.is_empty());
+        assert!(write_fail.validate(&fallback_tok));
+
+        // 5. Header extraction
+        let mut headers = HeaderMap::new();
+        assert_eq!(reloaded.extract_from_headers(&headers), None);
+        headers.insert("Authorization", HeaderValue::from_static("Basic abc"));
+        assert_eq!(reloaded.extract_from_headers(&headers), None);
+        headers.insert("Authorization", HeaderValue::from_static("Bearer my-tok"));
+        assert_eq!(
+            reloaded.extract_from_headers(&headers).as_deref(),
+            Some("my-tok")
+        );
+    }
+}

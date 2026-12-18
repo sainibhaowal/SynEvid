@@ -1,5 +1,10 @@
 ## Unreleased
 
+### `autopsy-daemon` & `autopsy-git-engine` bugfixes and coverage (2026-12-18)
+
+- **Bugfixes (`autopsy-daemon`):** Fixed `EventStore::get_events_since` overlapping memory/SQLite `[1, 2, 2]` duplicate replay (`events.rs`), fixed `RwLock` read-to-write deadlock in `RepositoryManager::register_repository` and `active_repo_id` persistence clear in `remove_repository` (`repository.rs`).
+- **Coverage & tests:** Added lifecycle/HTTP/error-arm tests across `autopsy-daemon` (`auth.rs` 96.90%, `config.rs` 92.75%, `events.rs` 94.55%, `repository.rs` 94.43%, `server.rs` 97.41%; 15/15 passing) and `autopsy-git-engine` (`WARN` trailers, revert conflict, `../evil` tree rejection, tag/branch/undo blockages, ref-write IO errors; 12/12 passing, 1 ignored). Evidence: `docs/evidence/110-phase9-real-testing-coverage.md` (Round 3).
+
 ### `autopsy-catalog` 100% line coverage & YAML refusal fix (2026-12-18)
 
 - **Bugfix (`crates/autopsy-catalog/src/backstage.rs`):** Fixed `parse_catalog` infinite loop on malformed YAML (`continue` → `break` on `serde_yaml::Deserializer` error).

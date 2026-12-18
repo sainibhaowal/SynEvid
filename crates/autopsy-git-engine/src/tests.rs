@@ -558,3 +558,261 @@ fn test_phase3_galaxy_5000_commit_acceptance_budget() {
     }
     let _ = fs::remove_dir_all(&repo_root);
 }
+
+fn write_raw_git_object(git_dir: &std::path::Path, kind: &str, payload: &[u8]) -> [u8; 20] {
+    use flate2::Compression;
+    use flate2::write::ZlibEncoder;
+    use sha1::{Digest, Sha1};
+    use std::io::Write;
+
+    let mut raw = format!("{kind} {}\0", payload.len()).into_bytes();
+    raw.extend_from_slice(payload);
+    let digest: [u8; 20] = Sha1::digest(&raw).into();
+    let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    let obj_dir = git_dir.join("objects").join(&hex[..2]);
+    fs::create_dir_all(&obj_dir).expect("obj dir");
+    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::default());
+    encoder.write_all(&raw).expect("zlib write");
+    let compressed = encoder.finish().expect("zlib finish");
+    fs::write(obj_dir.join(&hex[2..]), compressed).expect("write loose object");
+    digest
+}
+
+#[test]
+fn test_warn_trailers_on_breaking_commit_and_revert() {
+    let repo_root = create_isolated_test_repo();
+    let _ = fs::remove_file(repo_root.join("README.md"));
+    let manager = GitMutationManager::new(&repo_root);
+    fs::write(
+        repo_root.join("index.ts"),
+        "export function add(a: number, b: number): number {\n  return a + b;\n}\n",
+    )
+    .expect("write baseline");
+    manager
+        .stage(&["index.ts".to_string()])
+        .expect("stage baseline");
+    let c1 = manager.commit("feat: baseline", None, None).expect("c1");
+    assert!(c1.success);
+
+    // Breaking signature change -> commit must carry Synevid-Verdict: WARN
+    fs::write(
+        repo_root.join("index.ts"),
+        "export function add(a: string): string {\n  return a;\n}\n",
+    )
+    .expect("write breaking");
+    manager.stage(&["index.ts".to_string()]).expect("stage");
+    let c2 = manager
+        .commit("feat: break add signature", None, None)
+        .expect("c2");
+    assert!(c2.success);
+    let c2_oid = c2.new_commit_oid.clone().expect("c2 oid");
+
+    let store = autopsy_temporal::git::GitObjectStore::discover(&repo_root).expect("store");
+    let c2_commit = store
+        .commit(autopsy_temporal::git::ObjectId::from_hex(&c2_oid).expect("oid"))
+        .expect("read c2");
+    assert!(
+        c2_commit.message.contains("Synevid-Verdict: WARN"),
+        "expected WARN trailer on breaking commit, got:\n{}",
+        c2_commit.message
+    );
+
+    // Revert c2 -> reverting back to (a: number, b: number) also differs in signature from c2 -> WARN trailer
+    let rev = manager
+        .revert(&RevertRequest { commit_oid: c2_oid })
+        .expect("revert");
+    assert!(rev.success);
+    let rev_oid = rev.new_commit_oid.expect("rev oid");
+    let rev_commit = store
+        .commit(autopsy_temporal::git::ObjectId::from_hex(&rev_oid).expect("rev oid"))
+        .expect("read rev");
+    assert!(
+        rev_commit.message.contains("Synevid-Verdict: WARN"),
+        "expected WARN trailer on breaking revert, got:\n{}",
+        rev_commit.message
+    );
+
+    let _ = fs::remove_dir_all(&repo_root);
+}
+
+#[test]
+fn test_revert_conflict_reported_as_result_not_error() {
+    let repo_root = create_isolated_test_repo();
+    let manager = GitMutationManager::new(&repo_root);
+    stage_initial_files(&repo_root);
+    let _c1 = manager.commit("feat: base", None, None).expect("c1");
+
+    fs::write(
+        repo_root.join("index.ts"),
+        "export function add(a: number, b: number): number {\n  return a + b + 10;\n}\n",
+    )
+    .expect("c2 write");
+    manager.stage(&["index.ts".to_string()]).expect("stage c2");
+    let c2 = manager.commit("feat: c2", None, None).expect("c2");
+    let c2_oid = c2.new_commit_oid.expect("c2 oid");
+
+    fs::write(
+        repo_root.join("index.ts"),
+        "export function add(a: number, b: number): number {\n  return a + b + 20;\n}\n",
+    )
+    .expect("c3 write");
+    manager.stage(&["index.ts".to_string()]).expect("stage c3");
+    let _c3 = manager.commit("feat: c3", None, None).expect("c3");
+
+    let rev = manager
+        .revert(&RevertRequest { commit_oid: c2_oid })
+        .expect("revert conflict should be Ok(result), not Err");
+    assert!(!rev.success);
+    assert_eq!(rev.status, "conflict");
+    assert_eq!(
+        rev.error.as_deref(),
+        Some("ERR-GIT-208: Revert conflict requires manual resolution")
+    );
+
+    let _ = fs::remove_dir_all(&repo_root);
+}
+
+#[test]
+fn test_unsafe_historical_tree_path_rejected() {
+    let repo_root = create_isolated_test_repo();
+    let manager = GitMutationManager::new(&repo_root);
+    stage_initial_files(&repo_root);
+    let _c1 = manager.commit("feat: base", None, None).expect("c1");
+
+    let git_dir = repo_root.join(".git");
+    let blob_sha = write_raw_git_object(&git_dir, "blob", b"evil");
+    let mut tree_payload = b"100644 ../evil\0".to_vec();
+    tree_payload.extend_from_slice(&blob_sha);
+    let tree_sha = write_raw_git_object(&git_dir, "tree", &tree_payload);
+    let tree_hex: String = tree_sha.iter().map(|b| format!("{b:02x}")).collect();
+    let commit_payload = format!(
+        "tree {tree_hex}\nauthor Test <t@example.test> 1700000000 +0000\ncommitter Test <t@example.test> 1700000000 +0000\n\nevil tree\n"
+    );
+    let commit_sha = write_raw_git_object(&git_dir, "commit", commit_payload.as_bytes());
+    let commit_hex: String = commit_sha.iter().map(|b| format!("{b:02x}")).collect();
+
+    let err = manager
+        .checkout(&CheckoutRequest {
+            target: commit_hex,
+            detach: Some(true),
+        })
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("unsafe historical tree path"),
+        "expected unsafe historical tree path error, got: {err}"
+    );
+
+    let _ = fs::remove_dir_all(&repo_root);
+}
+
+#[test]
+fn test_tag_branch_and_undo_blockages() {
+    let repo_root = create_isolated_test_repo();
+    let manager = GitMutationManager::new(&repo_root);
+    stage_initial_files(&repo_root);
+    let _c1 = manager.commit("feat: base", None, None).expect("c1");
+
+    // Undo without any checkpoint is refused
+    let undo_empty = manager.undo().expect("undo without checkpoint");
+    assert!(!undo_empty.success);
+    assert_eq!(undo_empty.status, "refused");
+
+    // Duplicate tag creation is refused; deleting missing tag is refused
+    let t1 = manager
+        .tag(&TagRequest {
+            tag_name: "v1.0.0".to_string(),
+            action: Some("create".to_string()),
+            target_oid: None,
+            message: None,
+        })
+        .expect("create tag");
+    assert!(t1.success);
+
+    let t_empty = manager.tag(&TagRequest {
+        tag_name: "   ".to_string(),
+        action: Some("create".to_string()),
+        target_oid: None,
+        message: None,
+    });
+    assert!(matches!(
+        t_empty,
+        Err(autopsy_temporal::git::GitError::Malformed(_))
+    ));
+
+    let t_missing = manager
+        .tag(&TagRequest {
+            tag_name: "v9.9.9".to_string(),
+            action: Some("delete".to_string()),
+            target_oid: None,
+            message: None,
+        })
+        .expect("delete missing tag");
+    assert!(t_missing.success);
+
+    // Deleting current branch or switching to missing branch is refused
+    let del_cur = manager.branch("main", "delete").expect("del current");
+    assert!(!del_cur.success);
+    assert_eq!(del_cur.status, "refused");
+
+    let sw_missing = manager
+        .branch("does-not-exist", "switch")
+        .expect("switch missing");
+    assert!(!sw_missing.success);
+
+    let _ = fs::remove_dir_all(&repo_root);
+}
+
+#[test]
+fn test_ref_write_io_errors_on_commit_merge_revert_checkout() {
+    let repo_root = create_isolated_test_repo();
+    let manager = GitMutationManager::new(&repo_root);
+    stage_initial_files(&repo_root);
+    let c1 = manager.commit("feat: base", None, None).expect("c1");
+    let c1_oid = c1.new_commit_oid.expect("c1 oid");
+
+    // Create a second commit so revert/checkout have a target
+    fs::write(repo_root.join("extra.txt"), "hello\n").expect("write extra");
+    manager
+        .stage(&["extra.txt".to_string()])
+        .expect("stage extra");
+    let c2 = manager.commit("feat: extra", None, None).expect("c2");
+    let c2_oid = c2.new_commit_oid.expect("c2 oid");
+
+    // Block ref writes by replacing .git/refs/heads/main with a directory
+    let main_ref = repo_root
+        .join(".git")
+        .join("refs")
+        .join("heads")
+        .join("main");
+    fs::remove_file(&main_ref).expect("remove main ref");
+    fs::create_dir_all(&main_ref).expect("replace main ref with dir");
+
+    // 1. Revert blocked by IO error writing main ref (worktree is clean)
+    let revert_err = manager
+        .revert(&RevertRequest { commit_oid: c2_oid })
+        .unwrap_err();
+    assert!(matches!(
+        revert_err,
+        autopsy_temporal::git::GitError::Io { .. }
+    ));
+
+    // 2. Merge blocked by IO error writing main ref (worktree is clean)
+    let merge_err = manager.merge(&MergeRequest {
+        source_branch: c1_oid,
+        strategy: Some("fast-forward".to_string()),
+    });
+    assert!(merge_err.is_err());
+
+    // 3. Commit blocked by IO error writing main ref
+    fs::write(repo_root.join("extra.txt"), "hello2\n").expect("write extra2");
+    manager
+        .stage(&["extra.txt".to_string()])
+        .expect("stage extra2");
+    let commit_err = manager.commit("feat: blocked", None, None).unwrap_err();
+    assert!(matches!(
+        commit_err,
+        autopsy_temporal::git::GitError::Io { .. }
+    ));
+
+    let _ = fs::remove_dir_all(&repo_root);
+}

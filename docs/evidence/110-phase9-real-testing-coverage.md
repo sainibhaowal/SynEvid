@@ -72,3 +72,31 @@ CI run for this change: recorded after push (see git history for this file).
 - **Total (`autopsy-catalog`):** **100.00% (`0/2454` `DA:0` lines)**; **79/79** tests pass (42 unit + 6 `coverage_gaps` + 14 `schema_conformance` + 17 `step43_catalog`); `cargo fmt --all -- --check` and `cargo clippy -p autopsy-catalog --all-targets -- -D warnings` exit 0.
 - *Tooling caveat:* `cargo llvm-cov --lcov` exports `DA:` line records without `BRDA` branch records.
 
+## Round 3 — `autopsy-daemon` & `autopsy-git-engine` bugfixes and gap tests (2026-12-18)
+
+### Production & bug fixes
+- **`crates/autopsy-daemon/src/events.rs`:** Fixed overlapping memory/SQLite replay in `get_events_since` by merging into a `BTreeMap<EventSeq, EventRecord>` (eliminates `[1, 2, 2]` duplicates and enforces ascending `seq_id` order), and aligned `append` sequence assignment with `latest_seq()`.
+- **`crates/autopsy-daemon/src/repository.rs`:** Fixed a `parking_lot::RwLock` read-to-write deadlock in `register_repository` when re-registering an existing repository, and fixed `remove_repository` to check `was_active` before clearing `active_repo_id` so SQLite `daemon_state` is cleared too.
+- **`crates/autopsy-daemon/src/config.rs`:** Extracted `DaemonConfig::load_from_args(args)` for deterministic CLI-arg + validation testing.
+
+### Tests added
+- `autopsy-daemon` (**15/15 passing**):
+  - `auth.rs` (**65.48% → 96.90%**): `disabled_auth_lifecycle`, `env_file_empty_and_write_fail_auth_lifecycle`.
+  - `config.rs` (**33.33% → 92.75%**): `test_default_config` (timeouts/socket/base_url/`default_data_dir`), `test_load_from_args_applies_overrides_and_validates`.
+  - `events.rs` (**27.49% → 94.55%**): `event_store_dedups_overlapping_memory_and_sqlite_replay`, `event_store_empty_session_and_reopen_persist`.
+  - `repository.rs` (**14.44% → 94.43%**): `repository_lifecycle_persistence_and_failure_arms` (register/re-register, switch, refresh, reopen, remove active, `.autopsy` file open failure, central storage dropped).
+  - `server.rs` (**90.91% → 97.41%**): `repo_and_runtime_http_endpoints_end_to_end` (`/`, `/api/v1/capabilities`, `/api/v1/runtime/status`, `/api/v1/repos/{connect,list,switch,export,remove}`).
+- `autopsy-git-engine` (**12/12 passing, 1 ignored**; `mutation.rs` **63.17% → 69.71%**, crate **68.53% → 71.74%**):
+  - `test_warn_trailers_on_breaking_commit_and_revert` (`Synevid-Verdict: WARN` on breaking TS commit and revert).
+  - `test_revert_conflict_reported_as_result_not_error` (`status == "conflict"`, `ERR-GIT-208`).
+  - `test_unsafe_historical_tree_path_rejected` (`../evil` raw tree entry rejected).
+  - `test_tag_branch_and_undo_blockages` (empty tag, missing branch, current branch delete, empty undo).
+  - `test_ref_write_io_errors_on_commit_merge_revert_checkout` (`.git/refs/heads/main` replaced with dir).
+
+### Verification
+- `cargo fmt --all -- --check`: exit 0
+- `cargo clippy -p autopsy-daemon -p autopsy-git-engine --all-targets -- -D warnings`: exit 0
+- `cargo test -p autopsy-daemon`: **15/15 passed**
+- `cargo test -p autopsy-git-engine`: **12/12 passed, 1 ignored**
+
+

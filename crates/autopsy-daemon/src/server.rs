@@ -524,4 +524,148 @@ mod tests {
         let plain_body = to_bytes(plain.into_body(), 4096).await.expect("plain body");
         assert_eq!(&plain_body[..], b"plain text");
     }
+
+    #[tokio::test]
+    async fn repo_and_runtime_http_endpoints_end_to_end() {
+        let (app, token, _data_dir) = test_app().await;
+        let repo_dir = tempfile::tempdir().expect("repo_dir");
+        let auth = format!("Bearer {token}");
+
+        // Root & capabilities
+        let root_res = app
+            .clone()
+            .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(root_res.status(), StatusCode::OK);
+
+        let caps_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/capabilities")
+                    .header(axum::http::header::AUTHORIZATION, &auth)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(caps_res.status(), StatusCode::OK);
+
+        let status_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/runtime/status")
+                    .header(axum::http::header::AUTHORIZATION, &auth)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(status_res.status(), StatusCode::OK);
+
+        // Connect repo
+        let connect_body = serde_json::json!({
+            "root_path": repo_dir.path().to_string_lossy(),
+            "display_name": "Demo"
+        });
+        let connect_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/repos/connect")
+                    .header(axum::http::header::AUTHORIZATION, &auth)
+                    .header(axum::http::header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(connect_body.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(connect_res.status(), StatusCode::OK);
+        let conn_bytes = to_bytes(connect_res.into_body(), 8192).await.unwrap();
+        let conn_json: Value = serde_json::from_slice(&conn_bytes).unwrap();
+        let repo_id = conn_json["repo_id"].as_str().unwrap().to_string();
+
+        // List repos
+        let list_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/repos/list")
+                    .header(axum::http::header::AUTHORIZATION, &auth)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(list_res.status(), StatusCode::OK);
+
+        // Switch repo (valid + missing -> error)
+        let switch_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/repos/switch")
+                    .header(axum::http::header::AUTHORIZATION, &auth)
+                    .header(axum::http::header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({ "repo_id": repo_id }).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(switch_res.status(), StatusCode::OK);
+
+        let switch_missing = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/repos/switch")
+                    .header(axum::http::header::AUTHORIZATION, &auth)
+                    .header(axum::http::header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({ "repo_id": "missing" }).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_ne!(switch_missing.status(), StatusCode::OK);
+
+        // Export repo (no snapshot yet -> 404)
+        let export_res = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/repos/export")
+                    .header(axum::http::header::AUTHORIZATION, &auth)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(export_res.status(), StatusCode::NOT_FOUND);
+
+        // Remove repo
+        let remove_res = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/repos/remove")
+                    .header(axum::http::header::AUTHORIZATION, &auth)
+                    .header(axum::http::header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({ "repo_id": repo_id }).to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(remove_res.status(), StatusCode::OK);
+    }
 }

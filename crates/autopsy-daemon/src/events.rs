@@ -112,8 +112,9 @@ impl EventStore {
         // Assign sequence ID
         let seq = {
             let mut next = self.next_seq.lock().unwrap();
+            let current = *next;
             *next += 1;
-            *next
+            current
         };
         event.seq_id = seq;
 
@@ -155,7 +156,7 @@ impl EventStore {
 
     /// Get events since a sequence ID
     pub async fn get_events_since(&self, since_seq: EventSeq, limit: usize) -> Vec<EventRecord> {
-        let mut events: Vec<EventRecord> = self
+        let mut merged: BTreeMap<EventSeq, EventRecord> = self
             .memory_buffer
             .read()
             .range((
@@ -163,38 +164,36 @@ impl EventStore {
                 std::ops::Bound::Unbounded,
             ))
             .take(limit)
-            .map(|(_, v)| v.clone())
+            .map(|(seq, ev)| (*seq, ev.clone()))
             .collect();
 
-        // If not enough in memory, query SQLite
-        if events.len() < limit {
-            let remaining = limit - events.len();
+        // If not enough in memory, query SQLite and merge without duplicates
+        if merged.len() < limit {
             let sqlite = self.sqlite.clone();
             let since = since_seq;
+            let fetch_limit = limit;
 
-            // Use blocking task for SQLite query
             if let Ok(extra_events) = tokio::task::spawn_blocking(move || {
                 let mut extra = Vec::new();
                 if let Ok(conn_guard) = sqlite.lock() {
                     if let Some(conn) = conn_guard.as_ref() {
-                        let stmt = conn.prepare(
-                            "SELECT seq_id, event_type, timestamp, source_client_id, source_client_type, 
-                                   source_lease_id, repository_id, session_id, workflow_id, payload, evidence_digest
-                              FROM events 
-                              WHERE seq_id > ? 
-                              ORDER BY seq_id ASC 
-                              LIMIT ?"
-                        ).ok();
+                        let stmt = conn
+                            .prepare(
+                                "SELECT seq_id, event_type, timestamp, source_client_id, source_client_type, 
+                                       source_lease_id, repository_id, session_id, workflow_id, payload, evidence_digest
+                                  FROM events 
+                                  WHERE seq_id > ? 
+                                  ORDER BY seq_id ASC 
+                                  LIMIT ?",
+                            )
+                            .ok();
 
                         if let Some(mut stmt) = stmt {
-                            let rows = stmt.query(rusqlite::params![since, remaining as i64]);
+                            let rows = stmt.query(rusqlite::params![since, fetch_limit as i64]);
                             if let Ok(mut rows) = rows {
                                 while let Some(row) = rows.next().ok().flatten() {
                                     if let Ok(event) = Self::row_to_event(row) {
-                                        // Avoid duplicates from memory buffer
-                                        if !extra.iter().any(|e: &EventRecord| e.seq_id == event.seq_id) {
-                                            extra.push(event);
-                                        }
+                                        extra.push(event);
                                     }
                                 }
                             }
@@ -202,12 +201,16 @@ impl EventStore {
                     }
                 }
                 extra
-            }).await {
-                events.extend(extra_events);
+            })
+            .await
+            {
+                for event in extra_events {
+                    merged.entry(event.seq_id).or_insert(event);
+                }
             }
         }
 
-        events
+        merged.into_values().take(limit).collect()
     }
 
     /// Get latest event sequence ID
@@ -259,5 +262,73 @@ impl EventStore {
             payload,
             evidence_digest: row.get(10)?,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_event(session: Option<&str>) -> EventRecord {
+        EventRecord {
+            seq_id: 0,
+            event_type: "test_event".to_string(),
+            timestamp: 12345,
+            source_client_id: "client-1".to_string(),
+            source_client_type: "cli".to_string(),
+            source_lease_id: None,
+            repository_id: Some("repo-1".to_string()),
+            session_id: session.map(str::to_string),
+            workflow_id: None,
+            payload: serde_json::json!({ "ok": true }),
+            evidence_digest: "blake3:abc".to_string(),
+        }
+    }
+
+    #[tokio::test]
+    async fn event_store_dedups_overlapping_memory_and_sqlite_replay() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let store = EventStore::new(dir.path()).expect("event store");
+        let mut rx = store.subscribe();
+
+        let s1 = store.append(sample_event(Some("sess-1"))).await;
+        let s2 = store.append(sample_event(Some("sess-1"))).await;
+        assert!(s2 > s1);
+        assert_eq!(store.latest_seq(), s2);
+
+        let live1 = rx.recv().await.expect("live1");
+        assert_eq!(live1.seq_id, s1);
+
+        // Wait briefly for background SQLite insert
+        tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+
+        // Simulate partial eviction: keep only s2 in memory while SQLite has both s1 and s2
+        store.memory_buffer.write().remove(&s1);
+
+        let replayed = store.get_events_since(0, 10).await;
+        let seqs: Vec<EventSeq> = replayed.iter().map(|e| e.seq_id).collect();
+        assert_eq!(
+            seqs,
+            vec![s1, s2],
+            "overlap between memory and SQLite must not produce [1,2,2] duplicates"
+        );
+
+        let latest_session = store.get_latest_session().await.expect("latest session");
+        assert_eq!(latest_session.as_deref(), Some("sess-1"));
+    }
+
+    #[tokio::test]
+    async fn event_store_empty_session_and_reopen_persist() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        {
+            let store = EventStore::new(dir.path()).expect("event store");
+            assert_eq!(store.get_latest_session().await.expect("empty"), None);
+            store.append(sample_event(None)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+        }
+        let reopened = EventStore::new(dir.path()).expect("reopened");
+        let replayed = reopened.get_events_since(0, 10).await;
+        assert_eq!(replayed.len(), 1);
+        assert_eq!(replayed[0].event_type, "test_event");
     }
 }

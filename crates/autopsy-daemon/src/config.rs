@@ -93,8 +93,10 @@ fn default_data_dir() -> PathBuf {
 impl DaemonConfig {
     /// Load configuration from CLI args, environment variables, and config file
     pub fn load() -> anyhow::Result<Self> {
-        let args = Args::parse();
+        Self::load_from_args(Args::parse())
+    }
 
+    fn load_from_args(args: Args) -> anyhow::Result<Self> {
         let mut figment = Figment::new()
             .merge(Serialized::defaults(Self::default()))
             .merge(Env::prefixed("SYNEVID_").split("_"))
@@ -221,5 +223,45 @@ mod tests {
         assert_eq!(config.host, "127.0.0.1");
         assert_eq!(config.port, 3333);
         assert!(!config.no_auth);
+        assert_eq!(config.read_timeout(), Duration::from_secs(30));
+        assert_eq!(config.write_timeout(), Duration::from_secs(30));
+        assert_eq!(config.idle_timeout(), Duration::from_secs(60));
+        assert_eq!(config.request_timeout(), Duration::from_secs(60));
+        assert_eq!(config.socket_addr().to_string(), "127.0.0.1:3333");
+        assert_eq!(config.base_url(), "http://127.0.0.1:3333");
+        assert!(!default_data_dir().as_os_str().is_empty());
+    }
+
+    #[test]
+    fn test_load_from_args_applies_overrides_and_validates() {
+        let args = Args::try_parse_from([
+            "autopsy-daemon",
+            "--port",
+            "4444",
+            "--host",
+            "127.0.0.2",
+            "--data-dir",
+            "/tmp/synevid-data",
+            "--repo-root",
+            "/tmp/synevid-repo",
+            "--managed-runtime",
+            "--no-auth",
+            "--log-level",
+            "debug",
+            "--json-logs",
+        ])
+        .expect("parse args");
+        let cfg = DaemonConfig::load_from_args(args).expect("load config");
+        assert_eq!(cfg.port, 4444);
+        assert_eq!(cfg.host, "127.0.0.2");
+        assert_eq!(cfg.data_dir, PathBuf::from("/tmp/synevid-data"));
+        assert_eq!(cfg.repo_root, Some(PathBuf::from("/tmp/synevid-repo")));
+        assert!(cfg.managed_runtime);
+        assert!(cfg.no_auth);
+        assert_eq!(cfg.log_level, "debug");
+        assert!(cfg.json_logs);
+
+        let bad_port = Args::try_parse_from(["autopsy-daemon", "--port", "0"]).expect("port 0");
+        assert!(DaemonConfig::load_from_args(bad_port).is_err());
     }
 }

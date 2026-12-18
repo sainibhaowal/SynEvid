@@ -108,16 +108,17 @@ impl RepositoryManager {
                 .to_string()
         });
 
-        // Check if already registered
-        {
+        // Check if already registered (drop read lock before acquiring write lock to avoid deadlock)
+        let existing = {
             let repos = self.repositories.read();
-            if let Some(existing) = repos.get(&repo_id) {
-                let mut repos_mut = self.repositories.write();
-                if let Some(r) = repos_mut.get_mut(&repo_id) {
-                    r.last_accessed = current_timestamp();
-                }
-                return Ok(existing.clone());
+            repos.get(&repo_id).cloned()
+        };
+        if let Some(existing) = existing {
+            let mut repos_mut = self.repositories.write();
+            if let Some(r) = repos_mut.get_mut(&repo_id) {
+                r.last_accessed = current_timestamp();
             }
+            return Ok(existing);
         }
 
         // Open repository storage
@@ -222,13 +223,14 @@ impl RepositoryManager {
 
         // Clear active if it was this one
         let mut active = self.active_repo_id.write();
-        if active.as_ref() == Some(&repo_id.to_string()) {
+        let was_active = active.as_ref() == Some(&repo_id.to_string());
+        if was_active {
             *active = None;
         }
 
         // Persist removal
         if let Some(storage) = self.storage.lock().unwrap().as_ref() {
-            if active.as_ref() == Some(&repo_id.to_string()) {
+            if was_active {
                 storage
                     .set_daemon_state("active_repo_id", "")
                     .map_err(|e| format!("Failed to clear active repo: {}", e))?;
@@ -395,5 +397,120 @@ impl RepositoryManager {
             .ok_or_else(|| "Snapshot not found".to_string())?;
 
         Ok(repo_storage)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn repository_lifecycle_persistence_and_failure_arms() {
+        let data_dir = tempfile::tempdir().expect("data_dir");
+        let repo_dir = tempfile::tempdir().expect("repo_dir");
+        let repo2_dir = tempfile::tempdir().expect("repo2_dir");
+
+        let mgr = RepositoryManager::new(data_dir.path())
+            .await
+            .expect("manager");
+
+        // No active repo initially
+        assert!(mgr.get_active_repository().is_none());
+        assert!(mgr.get_active_repo_id().is_none());
+        assert!(mgr.get_active_session().is_none());
+        assert!(mgr.get_storage("snap-1").is_err());
+
+        // Non-existent path fails canonicalize
+        assert!(mgr
+            .register_repository(Path::new("/nonexistent-synevid-repo-xyz"), None)
+            .await
+            .is_err());
+
+        // Register repo1 & repo2
+        mgr.register_initial_repository(repo_dir.path())
+            .await
+            .expect("register initial");
+        let r1 = mgr
+            .register_repository(repo_dir.path(), Some("Repo One".to_string()))
+            .await
+            .expect("re-register returns existing");
+        let r2 = mgr
+            .register_repository(repo2_dir.path(), None)
+            .await
+            .expect("register repo2");
+        assert_eq!(mgr.list_repositories().len(), 2);
+        assert_eq!(
+            mgr.get_active_repo_id().as_deref(),
+            Some(r2.repo_id.as_str())
+        );
+
+        // Switch & refresh
+        let switched = mgr
+            .switch_repository(&r1.repo_id)
+            .await
+            .expect("switch to r1");
+        assert_eq!(switched.repo_id, r1.repo_id);
+        assert!(mgr.switch_repository("missing-id").await.is_err());
+        mgr.refresh_repository(&r1.repo_id)
+            .await
+            .expect("refresh r1");
+        assert!(mgr.refresh_repository("missing-id").await.is_err());
+
+        // get_storage_for_repo & get_storage (missing snapshot)
+        assert!(mgr.get_storage_for_repo(&r1.repo_id).is_some());
+        assert!(mgr.get_storage_for_repo("missing-id").is_none());
+        assert!(mgr.get_storage("nonexistent-snap").is_err());
+
+        // Stored active repo persisted
+        assert_eq!(
+            mgr.get_stored_active_repo()
+                .await
+                .expect("stored")
+                .as_deref(),
+            Some(r1.repo_id.as_str())
+        );
+
+        // Reopen manager on same data_dir to exercise load_persisted_repositories
+        drop(mgr);
+        let mgr = RepositoryManager::new(data_dir.path())
+            .await
+            .expect("reopened manager");
+        assert_eq!(mgr.list_repositories().len(), 2);
+        mgr.switch_repository(&r1.repo_id)
+            .await
+            .expect("re-switch to r1");
+
+        // Remove active repo -> clears active_repo_id in memory & SQLite
+        mgr.remove_repository(&r1.repo_id).await.expect("remove r1");
+        assert!(mgr.get_active_repo_id().is_none());
+        assert_eq!(
+            mgr.get_stored_active_repo()
+                .await
+                .expect("stored cleared")
+                .as_deref(),
+            Some("")
+        );
+
+        // Repo storage open failure arm when `.autopsy` is a file instead of a directory
+        let bad_repo = tempfile::tempdir().expect("bad_repo");
+        std::fs::write(bad_repo.path().join(".autopsy"), b"not a dir").expect("write .autopsy");
+        let err = mgr
+            .register_repository(bad_repo.path(), None)
+            .await
+            .unwrap_err();
+        assert!(err.contains("Failed to open repository storage"));
+
+        // Central storage dropped arm
+        *mgr.storage.lock().unwrap() = None;
+        assert_eq!(mgr.get_stored_active_repo().await.expect("none"), None);
+        mgr.switch_repository(&r2.repo_id)
+            .await
+            .expect("switch without central storage");
+        mgr.refresh_repository(&r2.repo_id)
+            .await
+            .expect("refresh without central storage");
+        mgr.remove_repository(&r2.repo_id)
+            .await
+            .expect("remove without central storage");
     }
 }
