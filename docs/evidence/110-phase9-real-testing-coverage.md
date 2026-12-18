@@ -171,6 +171,21 @@ CI run for this change: recorded after push (see git history for this file).
 - `cargo clippy -p autopsy-cli --all-targets -- -D warnings`: exit 0
 - `cargo llvm-cov --workspace --all-targets --lcov`: exit 0 (`52,459 / 62,486`, **83.95%**)
 
+## Round 8 — Workspace `85.09%` (`autopsy-adapter-python` `95.53%`, `autopsy-cli` `70.50%`, `autopsy-contracts-distributed` `89.86%`, 2026-12-18)
+
+### Tests added
+- `crates/autopsy-adapter-python/src/lib.rs`: `test_star_imports_relative_sibling_super_and_imported_class_calls` covering `from . import sibling`, `from pkg.mod_a import *` star-import resolution, imported class construction vs unresolved imported symbol (`CoverageState::Partial`), `self.ping()`, and `super().base_m()`. (`78.52%` → **95.53%**, `2,288/2,395`).
+- `crates/autopsy-contracts-distributed/src/openapi_diff.rs` & `asyncapi_diff.rs`:
+  - `openapi_diff_covers_type_narrowing_widening_incompatible_and_incomparable` (`ParameterTypeNarrowed`, `ParameterTypeWidened`, `IncomparableSubtree` for incompatible types & `oneOf`).
+  - `asyncapi_diff_covers_enum_add_remove_introduce_and_drop` (`PayloadEnumValueRemoved`/`Added` on swap, introduction, and drop). (`88.96%` → **89.86%**, `5,050/5,620`).
+- `crates/autopsy-cli/src/extensions.rs`: `git_dir_discover_test_files_and_test_select_edge_paths` covering `.git` file relative/absolute/invalid `gitdir:` pointers, `document_format`, `coverage_word`, `node_modules` pruning, non-UTF-8 test file skipping, and `test_select` with `lcov` input. (`69.03%` → **70.50%**, `7,199/10,211`).
+
+### Verification
+- `cargo fmt -p autopsy-cli -p autopsy-adapter-python -p autopsy-contracts-distributed`: exit 0
+- `cargo clippy -p autopsy-cli -p autopsy-adapter-python -p autopsy-contracts-distributed --all-targets -- -D warnings`: exit 0
+- `cargo llvm-cov --workspace --all-targets --lcov`: exit 0 (**85.09%**, `53,887 / 63,327`, `9,440` missed)
+
+
 
 
 

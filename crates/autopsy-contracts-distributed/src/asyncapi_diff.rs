@@ -2241,4 +2241,68 @@ mod tests {
             diff(PRODUCER_CONSUMER, reordered).digest
         );
     }
+
+    #[test]
+    fn asyncapi_diff_covers_enum_add_remove_introduce_and_drop() {
+        let doc = |enum_part: &str| {
+            format!(
+                r###"{{
+                  "asyncapi": "3.1.0",
+                  "info": {{ "title": "t", "version": "1" }},
+                  "channels": {{
+                    "orders": {{
+                      "address": "orders.v1",
+                      "messages": {{
+                        "Evt": {{
+                          "name": "Evt",
+                          "payload": {{
+                            "type": "object",
+                            "properties": {{
+                              "status": {{ "type": "string"{enum_part} }}
+                            }}
+                          }}
+                        }}
+                      }}
+                    }}
+                  }},
+                  "operations": {{
+                    "pub": {{ "action": "send", "channel": {{ "$ref": "#/channels/orders" }} }}
+                  }}
+                }}"###
+            )
+        };
+        let a_b = doc(r#", "enum": ["A", "B"]"#);
+        let b_c = doc(r#", "enum": ["B", "C"]"#);
+        let none = doc("");
+
+        let d_swap = diff(&a_b, &b_c);
+        assert!(
+            d_swap
+                .changes
+                .iter()
+                .any(|c| matches!(c.kind, ChangeKind::PayloadEnumValueRemoved))
+        );
+        assert!(
+            d_swap
+                .changes
+                .iter()
+                .any(|c| matches!(c.kind, ChangeKind::PayloadEnumValueAdded))
+        );
+
+        let d_intro = diff(&none, &a_b);
+        assert!(
+            d_intro
+                .changes
+                .iter()
+                .any(|c| matches!(c.kind, ChangeKind::PayloadEnumValueRemoved))
+        );
+
+        let d_drop = diff(&a_b, &none);
+        assert!(
+            d_drop
+                .changes
+                .iter()
+                .any(|c| matches!(c.kind, ChangeKind::PayloadEnumValueAdded))
+        );
+    }
 }

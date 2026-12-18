@@ -1,5 +1,12 @@
 ## Unreleased
 
+### Workspace `85.09%` `lcov` (`autopsy-adapter-python` `95.53%`, `autopsy-cli` `70.50%`, `autopsy-contracts-distributed` `89.86%`, 2026-12-18)
+
+- **`crates/autopsy-adapter-python`:** Added `test_star_imports_relative_sibling_super_and_imported_class_calls` (`78.52%` → **95.53%**, `2,288/2,395`).
+- **`crates/autopsy-contracts-distributed`:** Added OpenAPI type narrowing/widening/incomparable diff tests (`openapi_diff.rs`) and AsyncAPI enum constraint diff tests (`asyncapi_diff.rs`) (`88.96%` → **89.86%**, `5,050/5,620`).
+- **`crates/autopsy-cli`:** Added `git_dir_discover_test_files_and_test_select_edge_paths` (`extensions.rs`) (`69.03%` → **70.50%**, `7,199/10,211`).
+- **Workspace total:** `cargo llvm-cov --workspace --all-targets --lcov` rose `83.95%` → **85.09%** (`53,887/63,327`, +1,428 covered lines). Evidence: `docs/evidence/110-phase9-real-testing-coverage.md` (Round 8).
+
 ### Workspace-wide `lcov` coverage (`80.91%` → `83.95%`) & `autopsy-cli` (`48.53%` → `69.03%`, 2026-12-18)
 
 - **`crates/autopsy-cli`:** Added `test_tui_renders_all_tabs_analytics_and_key_flows` (`tui.rs` 19.23% → **64.87%** via `TestBackend`), `test_daemon_client_fetches_and_cli_handlers_against_mock_server` (`daemon.rs` 10.05% → **67.03%** against `tiny_http` mock), `watch_helpers_and_execute_verification_cover_paths` (`watch.rs`), and `offline_cli_commands_cover_all_subcommands_and_formats` (`lib.rs`). `autopsy-cli` `lcov` rose `48.53%` → **69.03%** (`7,007/10,150`), lifting full workspace `cargo llvm-cov --workspace --all-targets --lcov` from `80.91%` → **83.95%** (`52,459/62,486`, +2,453 covered lines). Evidence: `docs/evidence/110-phase9-real-testing-coverage.md` (Round 7).

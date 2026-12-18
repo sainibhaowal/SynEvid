@@ -656,3 +656,74 @@ pub fn parameter_identities(operation: &Operation) -> BTreeMap<ParamIdentity, bo
         .map(|(id, p)| (id.clone(), p.required))
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::document::SpecDocument;
+    use crate::openapi::parse_openapi;
+
+    fn spec_with_schema(schema: &str) -> OpenApiSpec {
+        let doc = SpecDocument::load(
+            "api.json",
+            &format!(
+                r#"{{
+                  "openapi": "3.0.3",
+                  "info": {{ "title": "t", "version": "1" }},
+                  "paths": {{
+                    "/items": {{
+                      "post": {{
+                        "requestBody": {{
+                          "required": true,
+                          "content": {{ "application/json": {{ "schema": {schema} }} }}
+                        }},
+                        "responses": {{
+                          "200": {{
+                            "description": "ok",
+                            "content": {{ "application/json": {{ "schema": {schema} }} }}
+                          }}
+                        }}
+                      }}
+                    }}
+                  }}
+                }}"#
+            ),
+        )
+        .unwrap();
+        parse_openapi(&doc).unwrap()
+    }
+
+    #[test]
+    fn openapi_diff_covers_type_narrowing_widening_incompatible_and_incomparable() {
+        let str_num = spec_with_schema(r#"{"type":["string","integer"]}"#);
+        let only_str = spec_with_schema(r#"{"type":"string"}"#);
+        let only_bool = spec_with_schema(r#"{"type":"boolean"}"#);
+        let one_of_a = spec_with_schema(r#"{"oneOf":[{"type":"string"}]}"#);
+        let one_of_b = spec_with_schema(r#"{"oneOf":[{"type":"integer"}]}"#);
+
+        let d1 = diff_openapi(&str_num, &only_str);
+        assert!(
+            d1.changes
+                .iter()
+                .any(|c| matches!(c.kind, ChangeKind::ParameterTypeNarrowed))
+        );
+        let d2 = diff_openapi(&only_str, &str_num);
+        assert!(
+            d2.changes
+                .iter()
+                .any(|c| matches!(c.kind, ChangeKind::ParameterTypeWidened))
+        );
+        let d3 = diff_openapi(&only_str, &only_bool);
+        assert!(
+            d3.changes
+                .iter()
+                .any(|c| matches!(c.kind, ChangeKind::IncomparableSubtree))
+        );
+        let d4 = diff_openapi(&one_of_a, &one_of_b);
+        assert!(
+            d4.changes
+                .iter()
+                .any(|c| matches!(c.kind, ChangeKind::IncomparableSubtree))
+        );
+    }
+}

@@ -1681,4 +1681,80 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn git_dir_discover_test_files_and_test_select_edge_paths() {
+        use clap::Parser;
+        let root = std::env::temp_dir().join(format!("autopsy_ext_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(root.join(".realgit")).unwrap();
+        fs::create_dir_all(root.join("tests")).unwrap();
+        fs::create_dir_all(root.join("node_modules")).unwrap();
+
+        // .git file relative, absolute, and invalid pointer
+        fs::write(root.join(".git"), "gitdir: .realgit\n").unwrap();
+        assert_eq!(git_dir(&root).unwrap(), root.join(".realgit"));
+        let abs_git = root.join(".realgit");
+        fs::write(
+            root.join(".git"),
+            format!("gitdir: {}\n", abs_git.display()),
+        )
+        .unwrap();
+        assert_eq!(git_dir(&root).unwrap(), abs_git);
+        fs::write(root.join(".git"), "not-a-gitdir\n").unwrap();
+        assert!(git_dir(&root).is_err());
+
+        // document_format + coverage_word
+        assert_eq!(
+            document_format(Path::new("a.yaml")),
+            autopsy_contracts_distributed::DocFormat::Yaml
+        );
+        assert_eq!(
+            document_format(Path::new("a.yml")),
+            autopsy_contracts_distributed::DocFormat::Yaml
+        );
+        assert_eq!(
+            document_format(Path::new("a.json")),
+            autopsy_contracts_distributed::DocFormat::Json
+        );
+        for cov in [
+            CoverageState::Verified,
+            CoverageState::Partial,
+            CoverageState::Unsupported,
+            CoverageState::Unknown,
+        ] {
+            assert!(!coverage_word(cov).is_empty());
+        }
+
+        // discover_test_files + test_select with pruned node_modules, non-UTF8 test file, and lcov
+        fs::write(root.join("tests/a.test.ts"), "test('ok', () => {});\n").unwrap();
+        fs::write(root.join("tests/bad.test.ts"), [0xff, 0xfe, 0xfd]).unwrap();
+        fs::write(
+            root.join("node_modules/skip.test.ts"),
+            "test('skip', () => {});\n",
+        )
+        .unwrap();
+        let lcov_path = root.join("cov.lcov");
+        fs::write(&lcov_path, "TN:\nSF:src/a.ts\nDA:1,1\nend_of_record\n").unwrap();
+
+        let cli = Cli::parse_from([
+            "autopsy",
+            "--offline",
+            "-r",
+            &root.to_string_lossy(),
+            "version",
+        ]);
+        let outcome = test_select(
+            &cli,
+            &["src/unknown.ts".to_string()],
+            std::slice::from_ref(&lcov_path),
+            true,
+            false,
+        )
+        .unwrap();
+        assert!(outcome.text.contains("test-select:"));
+        assert!(outcome.text.contains("skipped"));
+
+        let _ = fs::remove_dir_all(&root);
+    }
 }

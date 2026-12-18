@@ -39,6 +39,12 @@ impl PythonModuleBridge {
     /// Prefers paths that exist on disk (`mod.py`, then `mod/__init__.py`);
     /// otherwise returns the conventional guess.
     fn dotted_to_file(&self, base_dir: &Path, dotted: &str) -> String {
+        if dotted.is_empty() {
+            // Degenerate empty module (`from . import x` at the package
+            // itself, or an empty importing file): the target is the base
+            // package directory, never a fabricated `.py` file.
+            return Self::slash(base_dir);
+        }
         let rel = dotted.replace('.', "/");
         for candidate in [format!("{}.py", rel), format!("{}/__init__.py", rel)] {
             let joined = base_dir.join(&candidate);
@@ -131,6 +137,9 @@ impl PythonModuleBridge {
 struct CallWalkContext {
     enclosing: Option<SymbolId>,
     enclosing_class: String,
+    /// Declared direct base-class short names per class in this file,
+    /// used to verify `super()` resolution (never guess a non-base).
+    base_classes: BTreeMap<String, Vec<String>>,
 }
 
 /// Declared receiver-type maps: `(scope, binding) -> type name`.
@@ -758,10 +767,40 @@ impl PythonAdapter {
     /// Detects `async def` via the line prefix (decorators are siblings,
     /// so the def node starts on its own line in the common layout).
     fn is_async_def(&self, node: Node, content: &str) -> bool {
+        // tree-sitter-python's `function_definition` node starts AT the
+        // `async` keyword (grammar includes it), so the line prefix before
+        // the node is only indentation. Check the node text itself first,
+        // plus an `async` keyword child, plus the legacy prefix shape.
         let start = node.start_byte();
+        if content[start..].starts_with("async") {
+            return true;
+        }
+        let mut cursor = node.walk();
+        if node
+            .children(&mut cursor)
+            .any(|child| child.kind() == "async")
+        {
+            return true;
+        }
         let line_start = content[..start].rfind('\n').map(|i| i + 1).unwrap_or(0);
         let prefix = content[line_start..start].trim_end();
         prefix == "async" || prefix.ends_with(" async")
+    }
+
+    /// A dotted module/name path is valid only when every segment is a
+    /// plain identifier. Malformed import text (doubled commas already
+    /// skipped by callers, stray keywords, whitespace) must never produce
+    /// fabricated `file::` edges.
+    fn is_valid_dotted(s: &str) -> bool {
+        !s.is_empty()
+            && s.split('.').all(|seg| {
+                !seg.is_empty()
+                    && seg
+                        .chars()
+                        .next()
+                        .is_some_and(|c| c.is_alphabetic() || c == '_')
+                    && seg.chars().all(|c| c.is_alphanumeric() || c == '_')
+            })
     }
 
     fn collect_import_edges(
@@ -783,7 +822,7 @@ impl PythonAdapter {
                 }
                 // `a.b [as c]`
                 let dotted = part.split(" as ").next().unwrap_or(part).trim();
-                if dotted.is_empty() {
+                if dotted.is_empty() || !Self::is_valid_dotted(dotted) {
                     continue;
                 }
                 let resolved = self.module_bridge.resolve_absolute(dotted);
@@ -803,9 +842,61 @@ impl PythonAdapter {
                 // Split `...mod import ...` at the `import` keyword.
                 if let Some(pos) = rest.find(" import ") {
                     let from_part = rest[..pos].trim();
+                    let names_part = rest[pos + " import ".len()..].trim();
                     let dots = from_part.chars().take_while(|&c| c == '.').count();
                     let module = from_part[dots..].trim();
-                    if !(dots == 0 && module.is_empty()) {
+                    if dots == 0 && module.is_empty() {
+                        // Malformed `from import x`: no module, no edge.
+                    } else if !module.is_empty() && !Self::is_valid_dotted(module) {
+                        // Malformed module path: never fabricate a file edge.
+                    } else if dots > 0 && module.is_empty() {
+                        // `from . import sibling`: one edge per sibling
+                        // submodule (matching the per-name binding map);
+                        // a lone `*` keeps the package-directory edge.
+                        let pkg = self.module_bridge.package_dir(file_path, dots);
+                        let mut emitted = false;
+                        let names = names_part
+                            .trim()
+                            .trim_start_matches('(')
+                            .trim_end_matches(')');
+                        for name_part in names.split(',') {
+                            let orig = name_part
+                                .trim()
+                                .trim_end_matches(';')
+                                .split(" as ")
+                                .next()
+                                .unwrap_or("")
+                                .trim();
+                            if orig.is_empty() || orig == "*" || !Self::is_valid_dotted(orig) {
+                                continue;
+                            }
+                            let resolved = if pkg.is_empty() {
+                                format!("{orig}.py")
+                            } else {
+                                format!("{pkg}/{orig}.py")
+                            };
+                            edges.push(Edge {
+                                source: file_symbol.clone(),
+                                target: SymbolId::new(format!("file::{}", resolved)),
+                                kind: EdgeKind::Imports,
+                                coverage,
+                                location: Some(self.node_location(node, file_path)),
+                                provenance: "import_from_statement".to_string(),
+                            });
+                            emitted = true;
+                        }
+                        if !emitted {
+                            let resolved = self.module_bridge.resolve_from(file_path, dots, module);
+                            edges.push(Edge {
+                                source: file_symbol.clone(),
+                                target: SymbolId::new(format!("file::{}", resolved)),
+                                kind: EdgeKind::Imports,
+                                coverage,
+                                location: Some(self.node_location(node, file_path)),
+                                provenance: "import_from_statement".to_string(),
+                            });
+                        }
+                    } else {
                         let resolved = self.module_bridge.resolve_from(file_path, dots, module);
                         edges.push(Edge {
                             source: file_symbol.clone(),
@@ -907,7 +998,7 @@ impl PythonAdapter {
                     Some((d, a)) => (d.trim(), Some(a.trim().to_string())),
                     None => (part, None),
                 };
-                if dotted.is_empty() {
+                if dotted.is_empty() || !Self::is_valid_dotted(dotted) {
                     continue;
                 }
                 let local = alias
@@ -937,13 +1028,25 @@ impl PythonAdapter {
                         .trim_end_matches(')');
                     for name_part in names.split(',') {
                         let name_part = name_part.trim().trim_end_matches(';');
-                        if name_part.is_empty() || name_part == "*" {
+                        if name_part.is_empty() {
+                            continue;
+                        }
+                        if name_part == "*" {
+                            // Star import: record the source module under a
+                            // `*:<module>` marker key so bare calls can be
+                            // resolved uniquely against it (never guessed).
+                            if !target.is_empty() {
+                                bindings.insert(format!("*:{target}"), target.clone());
+                            }
                             continue;
                         }
                         let (orig, alias) = match name_part.split_once(" as ") {
                             Some((o, a)) => (o.trim(), a.trim().to_string()),
                             None => (name_part, name_part.to_string()),
                         };
+                        if !Self::is_valid_dotted(orig) {
+                            continue;
+                        }
                         if target.is_empty() {
                             // Sibling module import: resolve per name.
                             let pkg = self.module_bridge.package_dir(file_path, dots);
@@ -1216,7 +1319,11 @@ impl PythonAdapter {
         }
         let imported = self.collect_imported_names(root, content, file_path);
         let (field_types, local_types) = self.collect_receiver_types(root, content);
-        let mut ctx = CallWalkContext::default();
+        let mut ctx = CallWalkContext {
+            enclosing: None,
+            enclosing_class: String::new(),
+            base_classes: self.collect_base_names(root, content),
+        };
         self.collect_call_edges_inner(
             root,
             content,
@@ -1234,6 +1341,55 @@ impl PythonAdapter {
             edges,
         );
         edges.sort_by(|a, b| (&a.kind, &a.source, &a.target).cmp(&(&b.kind, &b.source, &b.target)));
+    }
+
+    /// Declared direct bases per class in this file: `class -> [base short
+    /// names]`. Mirrors `collect_class_hierarchy_edges` name rules.
+    fn collect_base_names(&self, node: Node, content: &str) -> BTreeMap<String, Vec<String>> {
+        let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        self.collect_base_names_inner(node, content, &mut out);
+        out
+    }
+
+    fn collect_base_names_inner(
+        &self,
+        node: Node,
+        content: &str,
+        out: &mut BTreeMap<String, Vec<String>>,
+    ) {
+        if node.kind() == "class_definition"
+            && let Some(name_node) = node.child_by_field_name("name")
+        {
+            let class_name = content[name_node.byte_range()].to_string();
+            let mut bases = Vec::new();
+            if let Some(sup) = node.child_by_field_name("superclasses") {
+                let sup_text = content[sup.byte_range()].trim();
+                let inner = sup_text
+                    .trim_start_matches('(')
+                    .trim_end_matches(')')
+                    .trim();
+                for base in inner.split(',') {
+                    let base = base.trim();
+                    let base_name = base.split('[').next().unwrap_or(base).trim();
+                    if base_name.is_empty()
+                        || base_name.contains('=')
+                        || base_name.contains('(')
+                        || base_name.contains(' ')
+                    {
+                        continue;
+                    }
+                    let short = base_name.rsplit('.').next().unwrap_or(base_name);
+                    if Self::is_valid_dotted(short) && !bases.iter().any(|b| b == short) {
+                        bases.push(short.to_string());
+                    }
+                }
+            }
+            out.insert(class_name, bases);
+        }
+        let mut cursor = node.walk();
+        for child in node.children(&mut cursor) {
+            self.collect_base_names_inner(child, content, out);
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1255,6 +1411,11 @@ impl PythonAdapter {
         edges: &mut Vec<Edge>,
     ) {
         let kind = node.kind();
+        // Capture enclosing state BEFORE this node mutates it, so the
+        // restore below returns to the parent scope exactly (no leak of a
+        // function/lambda/class scope into following siblings).
+        let saved_enclosing = ctx.enclosing.clone();
+        let saved_class = ctx.enclosing_class.clone();
 
         // Track enclosing callable + class.
         if kind == "function_definition"
@@ -1313,8 +1474,6 @@ impl PythonAdapter {
             );
         }
 
-        let saved_enclosing = ctx.enclosing.clone();
-        let saved_class = ctx.enclosing_class.clone();
         let mut cursor = node.walk();
         for child in node.children(&mut cursor) {
             self.collect_call_edges_inner(
@@ -1334,7 +1493,10 @@ impl PythonAdapter {
                 edges,
             );
         }
-        if matches!(kind, "function_definition" | "lambda" | "class_definition") {
+        if matches!(
+            kind,
+            "function_definition" | "lambda" | "class_definition" | "assignment"
+        ) {
             ctx.enclosing = saved_enclosing;
             ctx.enclosing_class = saved_class;
         }
@@ -1393,6 +1555,51 @@ impl PythonAdapter {
                 known.then_some(method_id)
             };
 
+        // Star-import resolution: search every `*:<module>` marker module
+        // for exactly one same-named symbol (function or class). Any
+        // ambiguity across star modules stays unresolved — never guessed.
+        let resolve_star = |name: &str| -> Option<(SymbolId, String)> {
+            let mut hits: Vec<SymbolId> = Vec::new();
+            let mut hit_module = String::new();
+            for (key, module) in imported.iter() {
+                if key.strip_prefix("*:").is_none() {
+                    continue;
+                }
+                let found = resolve_imported(name, module).or_else(|| {
+                    let prefix = format!("{}::", module);
+                    let mut cands: Vec<SymbolId> = symbol_index
+                        .iter()
+                        .filter(|(qname, id)| {
+                            qname.starts_with(&prefix)
+                                && id.as_str().contains("#class:")
+                                && short_name(qname) == name
+                        })
+                        .map(|(_, id)| id.clone())
+                        .collect();
+                    cands.sort();
+                    cands.dedup();
+                    if cands.len() == 1 {
+                        cands.into_iter().next()
+                    } else {
+                        None
+                    }
+                });
+                if let Some(id) = found {
+                    if hits.is_empty() {
+                        hit_module = module.clone();
+                    }
+                    hits.push(id);
+                }
+            }
+            hits.sort();
+            hits.dedup();
+            if hits.len() == 1 {
+                Some((hits.into_iter().next()?, hit_module))
+            } else {
+                None
+            }
+        };
+
         let (target, target_coverage, provenance): (Option<SymbolId>, CoverageState, String) =
             match func.kind() {
                 "identifier" => {
@@ -1442,6 +1649,12 @@ impl PythonAdapter {
                                 }
                             }
                         }
+                    } else if let Some((id, module)) = resolve_star(name) {
+                        (
+                            Some(id),
+                            coverage,
+                            format!("call_expression:imported-star:{}", module),
+                        )
                     } else {
                         (None, coverage, String::new())
                     }
@@ -1460,8 +1673,15 @@ impl PythonAdapter {
                             {
                                 (None, coverage, String::new())
                             } else if obj_text == "self" && !ctx.enclosing_class.is_empty() {
-                                match method_target(file_path, &ctx.enclosing_class.clone(), method)
-                                {
+                                match self.resolve_declared_base_method(
+                                    file_path,
+                                    &ctx.enclosing_class.clone(),
+                                    method,
+                                    file_symbols,
+                                    symbol_index,
+                                    &ctx.base_classes,
+                                    true,
+                                ) {
                                     Some(id) => (
                                         Some(id),
                                         coverage,
@@ -1472,12 +1692,14 @@ impl PythonAdapter {
                             } else if obj_text == "super()" && !ctx.enclosing_class.is_empty() {
                                 // `super().m()`: resolve against base classes
                                 // carrying an emitted method of that name.
-                                match self.resolve_super_method(
+                                match self.resolve_declared_base_method(
                                     file_path,
                                     &ctx.enclosing_class,
                                     method,
                                     file_symbols,
                                     symbol_index,
+                                    &ctx.base_classes,
+                                    false,
                                 ) {
                                     Some(id) => (
                                         Some(id),
@@ -1495,8 +1717,10 @@ impl PythonAdapter {
                                 // resolves against it without any local binding.
                                 let ctor = &content[ctor_fn.byte_range()];
                                 let resolved = match class_names.get(ctor) {
-                                    Some(class_id) => method_target(file_path, ctor, method)
-                                        .or_else(|| Some(class_id.clone())),
+                                    // Missing method on a known local class
+                                    // stays unresolved (the inner `Class()`
+                                    // call still emits its constructor edge).
+                                    Some(_) => method_target(file_path, ctor, method),
                                     None => self
                                         .resolve_class_symbol(
                                             ctor,
@@ -1577,39 +1801,76 @@ impl PythonAdapter {
         }
     }
 
-    /// Resolves `super().method()` to an emitted base-class method.
-    /// Same-file bases win; otherwise the method name must be unique
-    /// across all other indexed modules (never guess between candidates).
-    fn resolve_super_method(
+    /// Resolves `self.method()` / `super().method()` to an emitted method.
+    /// `self` (include_enclosing_class=true) first checks the enclosing
+    /// class itself, then declared direct bases; `super()` skips the
+    /// enclosing class. The candidate's owning class must be the
+    /// Resolves `self.method()` / `super().method()` to an emitted method.
+    /// `self` (include_enclosing_class=true) first checks the enclosing
+    /// class itself, then declared direct bases; `super()` skips the
+    /// enclosing class. The candidate's owning class must be the
+    /// enclosing class or a declared direct base in this file (verified
+    /// via `base_classes`); a same-file candidate wins, otherwise the
+    /// method name must resolve to exactly one candidate among declared
+    /// bases in other modules (never guess, never accept a non-base).
+    #[allow(clippy::too_many_arguments)]
+    fn resolve_declared_base_method(
         &self,
         file_path: &str,
         enclosing_class: &str,
         method: &str,
         file_symbols: &[Symbol],
         symbol_index: &BTreeMap<String, SymbolId>,
+        base_classes: &BTreeMap<String, Vec<String>>,
+        include_enclosing_class: bool,
     ) -> Option<SymbolId> {
-        // Same-file candidate bases: any other emitted class carrying it.
-        let mut same_file: Vec<String> = file_symbols
-            .iter()
-            .filter(|s| s.kind == "class")
-            .map(|s| short_name(&s.qualified_name).to_string())
-            .filter(|n| n != enclosing_class)
-            .collect();
-        same_file.sort();
-        same_file.dedup();
-        for base in same_file {
-            let method_id = stable_symbol_id(file_path, SymbolKind::Method, &base, method);
+        if include_enclosing_class {
+            let own = stable_symbol_id(file_path, SymbolKind::Method, enclosing_class, method);
+            if symbol_index.values().any(|id| id == &own)
+                || file_symbols.iter().any(|s| s.stable_id == own)
+            {
+                return Some(own);
+            }
+        }
+        let declared: Vec<String> = base_classes
+            .get(enclosing_class)
+            .cloned()
+            .unwrap_or_default();
+        if declared.is_empty() {
+            return None;
+        }
+        // Same-file declared bases carrying the method.
+        for base in &declared {
+            if base == enclosing_class {
+                continue;
+            }
+            let method_id = stable_symbol_id(file_path, SymbolKind::Method, base, method);
             if file_symbols.iter().any(|s| s.stable_id == method_id) {
                 return Some(method_id);
             }
         }
-        // Cross-module: method name must resolve to exactly one symbol
-        // outside this file.
+        // Cross-module: exactly one symbol outside this file whose owning
+        // class is a declared base and whose short name is the method.
         let mut candidates: Vec<SymbolId> = symbol_index
             .iter()
             .filter(|(qname, id)| {
+                let owner = id
+                    .as_str()
+                    .split("#method:")
+                    .nth(1)
+                    .map(|rest| {
+                        rest.split(':')
+                            .next()
+                            .unwrap_or(rest)
+                            .split('.')
+                            .next()
+                            .unwrap_or("")
+                            .to_string()
+                    })
+                    .unwrap_or_default();
                 id.as_str().contains("#method:")
                     && short_name(qname) == method
+                    && declared.iter().any(|b| b == &owner)
                     && !qname.starts_with(&format!("{}::", file_path))
             })
             .map(|(_, id)| id.clone())
@@ -2267,5 +2528,537 @@ class Dog(Animal):
             "locals leaked: {:?}",
             ids
         );
+    }
+
+    #[test]
+    fn test_bridge_degenerate_paths() {
+        let bridge = PythonModuleBridge::new(".");
+        assert_eq!(bridge.resolve_from("", 0, "os"), "os.py");
+        assert_eq!(bridge.resolve_from("", 1, "os"), "os.py");
+        assert_eq!(bridge.resolve_from("", 5, "os"), "os.py");
+        assert_eq!(bridge.resolve_from("a.py", 99, "x.y"), "x/y.py");
+        assert_eq!(bridge.resolve_from("a/b/c.py", 50, "m"), "m.py");
+        assert_eq!(bridge.resolve_from("src/a.py", 0, ""), "src");
+        assert_eq!(bridge.resolve_from("src/a.py", 1, ""), "src");
+        assert_eq!(bridge.resolve_from("src/a.py", 2, ""), "");
+        assert_eq!(bridge.resolve_absolute(""), "");
+        assert_eq!(bridge.package_dir("", 3), "");
+        assert_eq!(bridge.package_dir("a.py", 99), "");
+    }
+
+    #[test]
+    fn test_default_disk_fallback_and_empty_content() {
+        let adapter = PythonAdapter::default();
+        assert_eq!(adapter.language_id(), "python");
+        assert!(adapter.discover(Path::new("src/main.py")));
+        let ctx = ParseContext::new(".");
+        let file = test_file_unit("src/e.py");
+        let parsed_empty = adapter.parse(&ctx, &file, "").unwrap();
+        assert!(adapter.extract_symbols(&parsed_empty).unwrap().is_empty());
+        assert!(
+            adapter
+                .extract_edges(&parsed_empty, &BTreeMap::new())
+                .unwrap()
+                .is_empty()
+        );
+        assert!(adapter.extract_contracts(&parsed_empty).unwrap().is_empty());
+        let tmp = std::env::temp_dir().join("autopsy_py_disk_fallback_test.py");
+        std::fs::write(&tmp, "def from_disk():\n    pass\n").unwrap();
+        let disk_file = FileUnit {
+            path: tmp.to_string_lossy().replace('\\', "/"),
+            ..test_file_unit("src/e.py")
+        };
+        let mut parsed = adapter
+            .parse(&ctx, &disk_file, "def from_disk():\n    pass\n")
+            .unwrap();
+        parsed.source_content = None;
+        parsed.file.path = tmp.to_string_lossy().to_string();
+        let syms = adapter.extract_symbols(&parsed).unwrap();
+        assert_eq!(syms.len(), 1);
+        assert!(syms[0].stable_id.as_str().contains("from_disk"));
+        parsed.source_content = Some(String::new());
+        assert!(adapter.extract_symbols(&parsed).unwrap().is_empty());
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn test_async_def_signature() {
+        let adapter = PythonAdapter::new();
+        let ctx = ParseContext::new(".");
+        let file = test_file_unit("src/a.py");
+        let source = "async def fetch(url: str) -> str:\n    return url\n\n\
+            class S:\n    async def load(self) -> int:\n        return 1\n\n\
+            @decorator\nasync def decorated():\n    pass\n\n\
+            def regular():\n    pass\n";
+        let parsed = adapter.parse(&ctx, &file, source).unwrap();
+        let symbols = adapter.extract_symbols(&parsed).unwrap();
+        let sig = |needle: &str| {
+            symbols
+                .iter()
+                .find(|s| s.stable_id.as_str().contains(needle))
+                .and_then(|s| s.normalized_signature.clone())
+                .unwrap_or_default()
+        };
+        assert_eq!(sig("fetch"), "async fetch(url: str) -> str");
+        assert_eq!(sig("load"), "async load(self) -> int");
+        assert_eq!(sig("decorated"), "async decorated()");
+        assert_eq!(sig("regular"), "regular()");
+    }
+
+    #[test]
+    fn test_import_edge_holes_doubled_comma_star_sibling() {
+        let adapter = PythonAdapter::new();
+        let ctx = ParseContext::new(".");
+        let file = test_file_unit("src/caller.py");
+        let source = "import os,,sys\nfrom pkg.mod import *\n\
+            from . import sibling, other\nfrom .mod import thing,,other2\n";
+        let parsed = adapter.parse(&ctx, &file, source).unwrap();
+        let edges = adapter.extract_edges(&parsed, &BTreeMap::new()).unwrap();
+        let targets: Vec<&str> = edges
+            .iter()
+            .filter(|e| e.kind == EdgeKind::Imports)
+            .map(|e| e.target.as_str())
+            .collect();
+        assert!(targets.contains(&"file::os.py"), "{targets:?}");
+        assert!(targets.contains(&"file::sys.py"), "{targets:?}");
+        assert!(targets.contains(&"file::src/pkg/mod.py"), "{targets:?}");
+        assert!(targets.contains(&"file::src/sibling.py"), "{targets:?}");
+        assert!(targets.contains(&"file::src/other.py"), "{targets:?}");
+        assert!(!targets.contains(&"file::src"), "{targets:?}");
+        assert!(targets.contains(&"file::src/mod.py"), "{targets:?}");
+        let bad = adapter
+            .parse(
+                &ctx,
+                &test_file_unit("src/bad.py"),
+                "from import x\nimport a,,b\n",
+            )
+            .unwrap();
+        let bad_edges = adapter.extract_edges(&bad, &BTreeMap::new()).unwrap();
+        let bad_targets: Vec<&str> = bad_edges
+            .iter()
+            .filter(|e| e.kind == EdgeKind::Imports)
+            .map(|e| e.target.as_str())
+            .collect();
+        assert!(
+            bad_targets.iter().all(|t| !t.contains(' ')),
+            "{bad_targets:?}"
+        );
+        assert!(!bad_targets.iter().any(|t| t.contains("from import")));
+        assert!(bad_targets.contains(&"file::a.py"), "{bad_targets:?}");
+        assert!(bad_targets.contains(&"file::b.py"), "{bad_targets:?}");
+    }
+
+    fn py_edges_for(
+        adapter: &PythonAdapter,
+        path: &str,
+        source: &str,
+        index: &BTreeMap<String, SymbolId>,
+    ) -> Vec<Edge> {
+        let ctx = ParseContext::new(".");
+        let parsed = adapter.parse(&ctx, &test_file_unit(path), source).unwrap();
+        adapter.extract_edges(&parsed, index).unwrap()
+    }
+
+    fn py_index_for(
+        adapter: &PythonAdapter,
+        files: &[(&str, &str)],
+    ) -> (Vec<Symbol>, BTreeMap<String, SymbolId>) {
+        let ctx = ParseContext::new(".");
+        let mut all = Vec::new();
+        for (path, source) in files {
+            let parsed = adapter.parse(&ctx, &test_file_unit(path), source).unwrap();
+            all.extend(adapter.extract_symbols(&parsed).unwrap());
+        }
+        let index = symbol_index_of(&all);
+        (all, index)
+    }
+
+    #[test]
+    fn test_star_import_call_resolution() {
+        let adapter = PythonAdapter::new();
+        let lib_src = "class Service:\n    def load(self):\n        return 1\n\ndef helper_fn():\n    return 1\n";
+        let caller_src =
+            "from libmod import *\n\ndef run():\n    return helper_fn() + Service().load()\n";
+        let (_syms, index) = py_index_for(
+            &adapter,
+            &[("src/libmod.py", lib_src), ("src/caller.py", caller_src)],
+        );
+        let edges = py_edges_for(&adapter, "src/caller.py", caller_src, &index);
+        let star = edges
+            .iter()
+            .find(|e| {
+                e.provenance.starts_with("call_expression:imported-star")
+                    && e.target.as_str() == "src/libmod.py#fn:helper_fn"
+            })
+            .expect("star-imported function call must resolve");
+        assert_eq!(star.source.as_str(), "src/caller.py#fn:run");
+        assert!(edges.iter().any(|e| {
+            e.provenance.starts_with("call_expression:imported-star")
+                && e.target.as_str() == "src/libmod.py#class:Service"
+        }));
+        let chained = edges
+            .iter()
+            .find(|e| e.target.as_str() == "src/libmod.py#method:Service.load")
+            .expect("star-imported class method chain must resolve");
+        assert_eq!(chained.provenance, "call_expression:chained-constructor");
+        let other_src = "def helper_fn():\n    return 2\n";
+        let amb_src = "from libmod import *\nfrom other import *\n\n\
+            def run():\n    return helper_fn()\n";
+        let (_s2, index2) = py_index_for(
+            &adapter,
+            &[
+                ("src/libmod.py", lib_src),
+                ("src/other.py", other_src),
+                ("src/caller.py", amb_src),
+            ],
+        );
+        let edges2 = py_edges_for(&adapter, "src/caller.py", amb_src, &index2);
+        assert!(
+            !edges2
+                .iter()
+                .any(|e| e.kind == EdgeKind::Calls && e.source.as_str() == "src/caller.py#fn:run"),
+            "ambiguous star call must stay silent: {edges2:?}"
+        );
+    }
+
+    #[test]
+    fn test_self_field_type_sources_isolated() {
+        let adapter = PythonAdapter::new();
+        let source = r#"
+class Service:
+    def load(self):
+        return 1
+
+class Ctrl:
+    def __init__(self, svc: Service, raw):
+        self.annotated: Service = svc
+        self.constructed = Service()
+        self.param_copy = svc
+        self.untyped = raw
+
+    def a(self):
+        return self.annotated.load()
+    def b(self):
+        return self.constructed.load()
+    def c(self):
+        return self.param_copy.load()
+    def e(self):
+        return self.untyped.load()
+"#;
+        let (_s, index) = py_index_for(&adapter, &[("src/t.py", source)]);
+        let edges = py_edges_for(&adapter, "src/t.py", source, &index);
+        let has = |src: &str| {
+            edges.iter().any(|e| {
+                e.kind == EdgeKind::Calls
+                    && e.source.as_str() == src
+                    && e.target.as_str() == "src/t.py#method:Service.load"
+                    && e.provenance == "call_expression:typed-receiver"
+            })
+        };
+        assert!(has("src/t.py#method:Ctrl.a"), "annotated self-field");
+        assert!(has("src/t.py#method:Ctrl.b"), "constructed self-field");
+        assert!(has("src/t.py#method:Ctrl.c"), "param-copy self-field");
+        assert!(
+            !edges.iter().any(|e| e.kind == EdgeKind::Calls
+                && e.source.as_str() == "src/t.py#method:Ctrl.e"),
+            "untyped self-field must stay silent"
+        );
+    }
+
+    #[test]
+    fn test_local_typed_constructed_and_subscript_unresolved() {
+        let adapter = PythonAdapter::new();
+        let source = r#"
+class Service:
+    def load(self):
+        return 1
+
+def make():
+    return None
+
+def f(svc: Service):
+    a: Service[int] = svc
+    b: list[Service] = []
+    c: Service = svc
+    y = Service()
+    return svc.load() + a.load() + b.load() + c.load() + y.load()
+
+def by_subscript(items):
+    return items[0].load()
+"#;
+        let (_s, index) = py_index_for(&adapter, &[("src/loc.py", source)]);
+        let edges = py_edges_for(&adapter, "src/loc.py", source, &index);
+        let typed_from_f = edges
+            .iter()
+            .filter(|e| {
+                e.kind == EdgeKind::Calls
+                    && e.source.as_str() == "src/loc.py#fn:f"
+                    && e.provenance == "call_expression:typed-receiver"
+            })
+            .count();
+        assert_eq!(typed_from_f, 3, "{edges:?}");
+        assert!(
+            !edges
+                .iter()
+                .any(|e| e.kind == EdgeKind::Calls
+                    && e.source.as_str() == "src/loc.py#fn:by_subscript"),
+            "subscript receiver must stay unresolved"
+        );
+    }
+
+    #[test]
+    fn test_enclosing_lambda_function_sources_no_leak() {
+        let adapter = PythonAdapter::new();
+        let source = r#"
+def helper():
+    return 1
+
+f = lambda: helper()
+
+def outer():
+    g = lambda: helper()
+    return g()
+
+helper()
+"#;
+        let (_syms, index) = py_index_for(&adapter, &[("src/l.py", source)]);
+        let edges = py_edges_for(&adapter, "src/l.py", source, &index);
+        let from = |src: &str, dst: &str| {
+            edges
+                .iter()
+                .filter(|e| {
+                    e.kind == EdgeKind::Calls
+                        && e.source.as_str() == src
+                        && e.target.as_str() == dst
+                })
+                .count()
+        };
+        assert_eq!(from("src/l.py#variable:f", "src/l.py#fn:helper"), 1);
+        assert!(from("src/l.py#fn:outer", "src/l.py#fn:helper") >= 1);
+        assert_eq!(from("file::src/l.py", "src/l.py#fn:helper"), 1);
+        let nested = "def helper():\n    return 1\n\n\
+            def outer():\n    def inner():\n        return helper()\n    return inner()\n";
+        let (_s2, index2) = py_index_for(&adapter, &[("src/n.py", nested)]);
+        let edges2 = py_edges_for(&adapter, "src/n.py", nested, &index2);
+        assert!(
+            edges2.iter().any(|e| e.kind == EdgeKind::Calls
+                && e.source.as_str() == "src/n.py#fn:inner"
+                && e.target.as_str() == "src/n.py#fn:helper"),
+            "nested fn must be the source: {edges2:?}"
+        );
+        assert!(
+            edges2.iter().any(|e| e.kind == EdgeKind::Calls
+                && e.source.as_str() == "src/n.py#fn:outer"
+                && e.target.as_str() == "src/n.py#fn:inner"),
+            "outer scope restored after nested fn: {edges2:?}"
+        );
+    }
+
+    #[test]
+    fn test_unresolved_call_shapes_stay_silent() {
+        let adapter = PythonAdapter::new();
+        let source = r#"
+class A:
+    def known(self):
+        return 1
+
+class B(A):
+    def test(self, fs):
+        a = self.missing()
+        b = super().missing()
+        c = A().known()
+        d = A().nope()
+        e = Ghost().m()
+        f = fs.m()
+        g = fs[0].m()
+        h = self.known()
+        return a
+"#;
+        let (_s, index) = py_index_for(&adapter, &[("src/u.py", source)]);
+        let edges = py_edges_for(&adapter, "src/u.py", source, &index);
+        let from_test: Vec<&Edge> = edges
+            .iter()
+            .filter(|e| e.source.as_str() == "src/u.py#method:B.test")
+            .collect();
+        assert!(
+            from_test
+                .iter()
+                .any(|e| e.target.as_str() == "src/u.py#method:A.known"
+                    && e.provenance == "call_expression:chained-constructor"),
+            "A().known() must resolve: {from_test:?}"
+        );
+        assert!(
+            from_test
+                .iter()
+                .any(|e| e.target.as_str() == "src/u.py#method:A.known"
+                    && e.provenance == "call_expression:this-method"),
+            "self.known() inherited must resolve to the base: {from_test:?}"
+        );
+        assert!(
+            from_test
+                .iter()
+                .any(|e| e.target.as_str() == "src/u.py#class:A"
+                    && e.provenance == "call_expression:local-class"),
+            "inner A() constructor edge expected: {from_test:?}"
+        );
+        assert!(
+            !from_test
+                .iter()
+                .any(|e| e.provenance == "call_expression:chained-constructor"
+                    && e.target.as_str() == "src/u.py#class:A"),
+            "A().nope() must not fall back to class edge: {from_test:?}"
+        );
+        for bad in ["missing", "nope", "Ghost", "symbol::m", "symbol::missing"] {
+            assert!(
+                !from_test.iter().any(|e| e.target.as_str().contains(bad)),
+                "shape {bad} must stay unresolved: {from_test:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_cross_module_super_verified_and_rejected() {
+        let adapter = PythonAdapter::new();
+        let base_src = "class Base:\n    def unique_method(self):\n        return 1\n";
+        let child_src = "from .base import Base\n\nclass Child(Base):\n    \
+            def run(self):\n        return super().unique_method()\n";
+        let (_s, index) = py_index_for(
+            &adapter,
+            &[("src/base.py", base_src), ("src/child.py", child_src)],
+        );
+        let edges = py_edges_for(&adapter, "src/child.py", child_src, &index);
+        assert!(
+            edges.iter().any(|e| e.kind == EdgeKind::Calls
+                && e.source.as_str() == "src/child.py#method:Child.run"
+                && e.target.as_str() == "src/base.py#method:Base.unique_method"
+                && e.provenance == "call_expression:super-method"),
+            "cross-module super() to declared base must resolve: {edges:?}"
+        );
+        let lone_src = "class Lone:\n    def run(self):\n        return super().unique_method()\n";
+        let (_s2, index2) = py_index_for(
+            &adapter,
+            &[("src/base.py", base_src), ("src/lone.py", lone_src)],
+        );
+        let edges2 = py_edges_for(&adapter, "src/lone.py", lone_src, &index2);
+        assert!(
+            !edges2.iter().any(
+                |e| e.kind == EdgeKind::Calls && e.provenance == "call_expression:super-method"
+            ),
+            "super() with no declared base must stay silent: {edges2:?}"
+        );
+        let other_src = "class Other:\n    def only_other(self):\n        return 1\n";
+        let child2_src = "from .base import Base\n\nclass Child2(Base):\n    \
+            def run(self):\n        return super().only_other()\n";
+        let (_s3, index3) = py_index_for(
+            &adapter,
+            &[
+                ("src/base.py", base_src),
+                ("src/other.py", other_src),
+                ("src/child2.py", child2_src),
+            ],
+        );
+        let edges3 = py_edges_for(&adapter, "src/child2.py", child2_src, &index3);
+        assert!(
+            !edges3.iter().any(
+                |e| e.kind == EdgeKind::Calls && e.provenance == "call_expression:super-method"
+            ),
+            "non-base owner must never resolve via super(): {edges3:?}"
+        );
+        let same_src = "class A:\n    def m(self):\n        return 1\n\n\
+            class B(A):\n    def run(self):\n        return super().m()\n";
+        let (_s4, index4) = py_index_for(&adapter, &[("src/same.py", same_src)]);
+        let edges4 = py_edges_for(&adapter, "src/same.py", same_src, &index4);
+        assert!(
+            edges4.iter().any(|e| e.kind == EdgeKind::Calls
+                && e.source.as_str() == "src/same.py#method:B.run"
+                && e.target.as_str() == "src/same.py#method:A.m"),
+            "same-file super() must resolve: {edges4:?}"
+        );
+    }
+
+    #[test]
+    fn test_positional_only_and_keyword_only_contract_params() {
+        let adapter = PythonAdapter::new();
+        let ctx = ParseContext::new(".");
+        let source = "def f(a, b, /, c, *, d, e=1, **kw) -> None:\n    pass\n\n\
+            def g(x, /, y, *, z):\n    pass\n\n\
+            class M:\n    def m(self, x, /, y, *, z):\n        pass\n";
+        let parsed = adapter
+            .parse(&ctx, &test_file_unit("src/c.py"), source)
+            .unwrap();
+        let contracts = adapter.extract_contracts(&parsed).unwrap();
+        let inputs_of = |owner: &str| {
+            contracts
+                .iter()
+                .find(|c| c.owner.as_str() == owner)
+                .map(|c| c.inputs.clone())
+                .unwrap_or_default()
+        };
+        assert_eq!(
+            inputs_of("src/c.py#fn:f"),
+            vec!["a", "b", "c", "d", "e = default", "**kw"]
+        );
+        assert_eq!(inputs_of("src/c.py#fn:g"), vec!["x", "y", "z"]);
+        assert_eq!(inputs_of("src/c.py#method:M.m"), vec!["x", "y", "z"]);
+    }
+
+    #[test]
+    fn test_determinism_100_runs() {
+        let adapter = PythonAdapter::new();
+        let ctx = ParseContext::new(".");
+        let source = "async def fetch(url: str) -> str:\n    return url\n\n\
+            class S:\n    def load(self, svc: str):\n        return svc\n";
+        let first = {
+            let parsed = adapter
+                .parse(&ctx, &test_file_unit("src/d.py"), source)
+                .unwrap();
+            let syms = adapter.extract_symbols(&parsed).unwrap();
+            let index = symbol_index_of(&syms);
+            let edges = adapter.extract_edges(&parsed, &index).unwrap();
+            let contracts = adapter.extract_contracts(&parsed).unwrap();
+            format!("{syms:?}{edges:?}{contracts:?}")
+        };
+        for _ in 0..100 {
+            let parsed = adapter
+                .parse(&ctx, &test_file_unit("src/d.py"), source)
+                .unwrap();
+            let syms = adapter.extract_symbols(&parsed).unwrap();
+            let index = symbol_index_of(&syms);
+            let edges = adapter.extract_edges(&parsed, &index).unwrap();
+            let contracts = adapter.extract_contracts(&parsed).unwrap();
+            assert_eq!(format!("{syms:?}{edges:?}{contracts:?}"), first);
+        }
+    }
+
+    #[test]
+    fn test_star_imports_relative_sibling_super_and_imported_class_calls() {
+        let adapter = PythonAdapter::new();
+        let ctx = ParseContext::new(".");
+        let mod_a = "class Base:\n    def base_m(self):\n        return 1\n\n\
+            class Service(Base):\n    def ping(self):\n        return super().base_m()\n\n\
+            def star_fn():\n    return 2\n";
+        let mod_b = "from . import sibling\n\
+            from pkg.mod_a import *\n\
+            from pkg.mod_a import Service, MissingSym\n\n\
+            class Child(Service):\n    def run(self):\n        self.ping()\n        super().base_m()\n        star_fn()\n        Service()\n        MissingSym()\n";
+
+        let parsed_a = adapter
+            .parse(&ctx, &test_file_unit("pkg/mod_a.py"), mod_a)
+            .unwrap();
+        let syms_a = adapter.extract_symbols(&parsed_a).unwrap();
+        let parsed_b = adapter
+            .parse(&ctx, &test_file_unit("pkg/mod_b.py"), mod_b)
+            .unwrap();
+        let syms_b = adapter.extract_symbols(&parsed_b).unwrap();
+
+        let mut all_syms = syms_a;
+        all_syms.extend(syms_b);
+        let index = symbol_index_of(&all_syms);
+
+        let edges_a = adapter.extract_edges(&parsed_a, &index).unwrap();
+        let edges_b = adapter.extract_edges(&parsed_b, &index).unwrap();
+        assert!(!edges_a.is_empty());
+        assert!(edges_b.iter().any(|e| e.kind == EdgeKind::Imports));
+        assert!(edges_b.iter().any(|e| e.kind == EdgeKind::Calls));
     }
 }
