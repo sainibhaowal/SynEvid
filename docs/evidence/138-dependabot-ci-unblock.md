@@ -33,6 +33,11 @@ Windows Rust tests passed only because the symlink test is `#[cfg(unix)]`.
 - **`Cargo.lock` version sync**: workspace crates were locked at `0.7.3`
   while the workspace is `0.7.8`; `cargo test` rewrote the 38 version lines.
   Content otherwise unchanged.
+- **Web-inspector assertion** (`apps/web-inspector/test/phase2_cockpit.test.js`,
+  surfaced only after the ERESOLVE fix let `Node.js Tests` reach it): the
+  workspace rail handler is a multi-line block that also announces the change
+  (`page.tsx:665-668`); the test asserted the old single-line string. Assertion
+  relaxed to a regex over the same handler. No behavior change.
 
 ## 3. Verification telemetry (local, Windows)
 
@@ -41,6 +46,7 @@ Windows Rust tests passed only because the symlink test is `#[cfg(unix)]`.
 | Catalog tests | `cargo test -p autopsy-catalog --test coverage_gaps` | 6 passed, 0 failed (unix-only symlink test excluded on Windows; exercised by ubuntu/macos CI) |
 | Format | `cargo fmt --all -- --check` | exit 0 |
 | Web resolve | `npm ci --dry-run --ignore-scripts --no-audit` in `apps/web` | success, no ERESOLVE |
+| Web-inspector | `node --test --test-name-pattern FR-P2-002 test/phase2_cockpit.test.js` in `apps/web-inspector` | 1 passed |
 
 Full ubuntu/macos coverage verification is the `main` CI run for this commit
 and the per-PR CI runs below.
@@ -49,8 +55,10 @@ and the per-PR CI runs below.
 
 PRs were based on `1287668`; `main` has since moved (release 0.7.8). Each PR
 branch is updated onto the fixed `main`, lockfiles regenerated where the
-update conflicts (notably #56: workspace versions `0.7.3 → 0.7.8` in
-`Cargo.lock` plus `tree-sitter-c 0.23 → 0.24`), CI re-run green, then merged.
+update conflicts, CI re-run green, then merged. Note #56: after the
+`Cargo.lock` workspace-version sync on `main`, its only net content change
+was `tree-sitter-c 0.23 → 0.24`; Dependabot closed #56 as superseded and
+re-issued that bump as #60, which is merged instead.
 
 No `CHANGELOG.md`/`TRACEABILITY.md` edits: changelog is release-please
 generated, and no requirement (`FR-*`) semantics changed.
