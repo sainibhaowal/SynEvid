@@ -1063,4 +1063,21 @@ mod tests {
         assert!(!CoverageState::Unavailable.allows_pass());
         assert!(!CoverageState::Error.allows_pass());
     }
+
+    #[test]
+    fn test_cancellation_verdict_and_schema() {
+        let tok = CancellationToken::default();
+        assert!(!tok.is_cancelled());
+        let timed = CancellationToken::with_timeout(Duration::from_secs(60));
+        assert!(!timed.is_cancelled());
+        let expired = CancellationToken::with_timeout(Duration::from_secs(0));
+        let _ = expired.is_cancelled();
+
+        assert!(Verdict::Pass.is_success());
+        assert!(!Verdict::Fail.is_success());
+        assert!(!Verdict::Unknown.is_success());
+
+        let schema = generate_schema();
+        assert!(schema.is_object());
+    }
 }

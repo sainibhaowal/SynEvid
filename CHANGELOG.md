@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Round 9 coverage: `autopsy-protocol` 100%, `autopsy-schema-registry` 100%, `autopsy-test-impact` 99.77% (2026-12-18)
+
+- Closed targeted `lcov` gaps across 6 crates: `autopsy-protocol` (**100.00%**, `734/734`), `experimental/autopsy-schema-registry` (**100.00%**, `52/52`), `autopsy-test-impact` (**99.77%**, `853/855`), plus `autopsy-symbols`, `autopsy-evidence`, and `autopsy-plugin-api`. Evidence: `docs/evidence/110-phase9-real-testing-coverage.md` (Round 9).
+
 ### Workspace `85.09%` `lcov` (`autopsy-adapter-python` `95.53%`, `autopsy-cli` `70.50%`, `autopsy-contracts-distributed` `89.86%`, 2026-12-18)
 
 - **`crates/autopsy-adapter-python`:** Added `test_star_imports_relative_sibling_super_and_imported_class_calls` (`78.52%` → **95.53%**, `2,288/2,395`).

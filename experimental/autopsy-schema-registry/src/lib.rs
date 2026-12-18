@@ -74,3 +74,36 @@ pub fn compare(old: &Schema, new: &Schema, mode: CompatibilityMode) -> Compatibi
         digest,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compare_covers_all_compatibility_modes() {
+        let old = Schema {
+            subject: "s1".into(),
+            fields: vec![SchemaField {
+                name: "a".into(),
+                required: true,
+            }],
+        };
+        let new = Schema {
+            subject: "s1".into(),
+            fields: vec![
+                SchemaField {
+                    name: "a".into(),
+                    required: true,
+                },
+                SchemaField {
+                    name: "b".into(),
+                    required: false,
+                },
+            ],
+        };
+        assert!(!compare(&old, &new, CompatibilityMode::Strict).compatible);
+        assert!(compare(&old, &new, CompatibilityMode::Backward).compatible);
+        assert!(!compare(&old, &new, CompatibilityMode::Forward).compatible);
+        assert!(compare(&old, &old, CompatibilityMode::Full).compatible);
+    }
+}

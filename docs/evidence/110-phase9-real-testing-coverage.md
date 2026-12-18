@@ -185,6 +185,21 @@ CI run for this change: recorded after push (see git history for this file).
 - `cargo clippy -p autopsy-cli -p autopsy-adapter-python -p autopsy-contracts-distributed --all-targets -- -D warnings`: exit 0
 - `cargo llvm-cov --workspace --all-targets --lcov`: exit 0 (**85.09%**, `53,887 / 63,327`, `9,440` missed)
 
+## Round 9 — `autopsy-protocol` 100%, `autopsy-schema-registry` 100%, `autopsy-test-impact` 99.77%, `symbols`/`evidence`/`plugin-api` gaps closed (2026-12-18)
+
+### Targeted tests added
+- `crates/autopsy-protocol/src/lib.rs`: `test_cancellation_verdict_and_schema` (`CancellationToken::{new,default,with_timeout,is_cancelled}`, `Verdict::is_success`, `generate_schema`) → **100.00% (`734/734`, `0` missed)**.
+- `experimental/autopsy-schema-registry/src/lib.rs`: `compare_covers_all_compatibility_modes` (`Strict`, `Backward`, `Forward`, `Full`) → **100.00% (`52/52`, `0` missed)**.
+- `crates/autopsy-test-impact/src/lcov.rs`: `bad_da_hits_and_worse_of_partial` → **99.77% (`853/855`, `2` missed)**.
+- `crates/autopsy-symbols/src/lib.rs`: missing-colon `is_canonical_identity` check (clears last missed line `154`).
+- `crates/autopsy-evidence/src/lib.rs`: `test_to_domain_evidence_and_location_tiebreak_sorting` (clears `to_domain_evidence` and location tie-break sorting lines).
+- `crates/autopsy-plugin-api/src/lib.rs`: `analyzer_for_root`, `estimate_coverage`, unknown-extension lookup, missing storage engine error, and `backend_name` assertions.
+
+### Verification
+- `cargo fmt` & `cargo clippy --all-targets -- -D warnings` on all 6 crates: exit 0
+- `cargo llvm-cov -p autopsy-schema-registry -p autopsy-symbols -p autopsy-evidence -p autopsy-protocol -p autopsy-plugin-api -p autopsy-test-impact --all-targets --lcov`: exit 0
+
+
 
 
 

@@ -268,3 +268,18 @@ fn worse_of(a: CoverageState, b: CoverageState) -> CoverageState {
         _ => Verified,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bad_da_hits_and_worse_of_partial() {
+        let err = parse_lcov("s1", "SF:a.ts\nDA:1,notanumber\nend_of_record\n").unwrap_err();
+        assert!(matches!(err, LcovError::BadDaRecord { line: 2 }));
+        assert_eq!(
+            worse_of(CoverageState::Verified, CoverageState::Partial),
+            CoverageState::Partial
+        );
+    }
+}

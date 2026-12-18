@@ -224,6 +224,7 @@ mod tests {
             "src/a.ts#fn:get:overload:2"
         )));
         assert!(!is_canonical_identity(&SymbolId::new("no-hash-here")));
+        assert!(!is_canonical_identity(&SymbolId::new("f.ts#no-colon")));
         assert!(!is_canonical_identity(&SymbolId::new("f.ts#bogus:x")));
         assert!(!is_canonical_identity(&SymbolId::new("f.ts#fn:")));
     }

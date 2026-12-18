@@ -430,6 +430,23 @@ mod tests {
             .find_language_for_extension(".kt")
             .expect("Should find registered mock plugin");
         assert_eq!(found.language_name(), "Kotlin");
+        assert!(found.analyzer_for_root(Path::new(".")).is_none());
+        assert_eq!(found.estimate_coverage(b""), CoverageState::Verified);
+        assert!(registry.find_language_for_extension(".unknown").is_none());
+        assert!(
+            registry
+                .open_storage_engine(
+                    "missing",
+                    &StorageEngineConfig {
+                        database_path: PathBuf::from("missing.db"),
+                        cache_dir: None,
+                        use_wal: false,
+                        recover_corruption: false,
+                    }
+                )
+                .is_err()
+        );
+        assert_eq!(MockStoragePlugin.backend_name(), "mock");
 
         let caps = registry.list_capabilities();
         assert_eq!(caps.len(), 1);

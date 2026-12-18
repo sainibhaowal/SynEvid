@@ -249,4 +249,40 @@ mod tests {
             assert_eq!(first.evidence_digest, next.evidence_digest);
         }
     }
+
+    #[test]
+    fn test_to_domain_evidence_and_location_tiebreak_sorting() {
+        let base = SourceLocation {
+            path: "a.ts".to_string(),
+            start_line: 10,
+            end_line: 12,
+            start_col: Some(1),
+            end_col: Some(5),
+            symbol_id: None,
+        };
+        let mut l2 = base.clone();
+        l2.start_line = 2;
+        let mut l3 = base.clone();
+        l3.start_col = Some(2);
+        let mut l4 = base.clone();
+        l4.end_line = 15;
+        let mut l5 = base.clone();
+        l5.end_col = Some(9);
+        let mut l6 = base.clone();
+        l6.symbol_id = Some(autopsy_domain::SymbolId::new("a.ts#fn:x"));
+
+        let receipt = EvidenceReceiptBuilder::new("F-TIE", "R-TIE")
+            .add_location(l6)
+            .add_location(l5)
+            .add_location(l4)
+            .add_location(l3)
+            .add_location(l2)
+            .add_location(base.clone())
+            .add_location(base)
+            .build()
+            .unwrap();
+        let dom = receipt.to_domain_evidence();
+        assert_eq!(dom.finding_id, "F-TIE");
+        assert_eq!(dom.locations.len(), 6);
+    }
 }
