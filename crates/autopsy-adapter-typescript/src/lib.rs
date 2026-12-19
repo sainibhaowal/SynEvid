@@ -143,17 +143,20 @@ fn load_tsconfig_recursive(
         return (None, Vec::new());
     };
 
-    let (mut base_url, mut path_mappings) =
-        if let Some(ext_val) = val.get("extends").and_then(|v| v.as_str()) {
-            let parent_dir = target_path.parent().unwrap_or_else(|| Path::new("."));
-            let mut ext_path = parent_dir.join(ext_val);
-            if ext_path.extension().is_none() {
-                ext_path.set_extension("json");
-            }
-            load_tsconfig_recursive(&ext_path, depth + 1, visited)
-        } else {
-            (None, Vec::new())
-        };
+    let (mut base_url, mut path_mappings) = if let Some(ext_val) =
+        val.get("extends").and_then(|v| v.as_str())
+    {
+        let parent_dir = target_path.parent().unwrap_or_else(|| Path::new("."));
+        let mut ext_path = parent_dir.join(ext_val);
+        if !ext_path.is_file() && ext_path.extension().and_then(|e| e.to_str()) != Some("json") {
+            let mut with_json = ext_path.as_os_str().to_os_string();
+            with_json.push(".json");
+            ext_path = PathBuf::from(with_json);
+        }
+        load_tsconfig_recursive(&ext_path, depth + 1, visited)
+    } else {
+        (None, Vec::new())
+    };
 
     let (child_base_url, child_mappings) = parse_tsconfig_value(&val);
     if child_base_url.is_some() {
@@ -2335,6 +2338,7 @@ impl TypeScriptAdapter {
     fn compute_arrow_signature(&self, name: &str, arrow: Node, content: &str) -> String {
         let params = arrow
             .child_by_field_name("parameters")
+            .or_else(|| arrow.child_by_field_name("parameter"))
             .map(|p| content[p.byte_range()].trim().to_string())
             .unwrap_or_else(|| "()".to_string());
         let params = if params.starts_with('(') {
@@ -3544,5 +3548,253 @@ export function run() {
         assert_eq!(resolved, "packages/shared/src/index.ts");
 
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_ts_tsconfig_comments_extends_cycle_and_mappings() {
+        let stripped = strip_json_comments("{\n// line\n\"a\": \"//keep\" /* block * end */\n}");
+        assert!(stripped.contains("\"//keep\""));
+        assert!(!stripped.contains("// line"));
+        assert!(!stripped.contains("block"));
+
+        let no_opts = parse_tsconfig_value(&serde_json::json!({}));
+        assert_eq!(no_opts, (None, Vec::new()));
+        let str_path = parse_tsconfig_value(&serde_json::json!({
+            "compilerOptions": { "paths": { "@single": "src/single" } }
+        }));
+        assert_eq!(
+            str_path.1,
+            vec![("@single".to_string(), vec!["src/single".to_string()])]
+        );
+
+        let root = std::env::temp_dir().join(format!("syn-ts-tsconfig-cov-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("src/util.ts"), "export const u = 1;\n").unwrap();
+        std::fs::write(
+            root.join("tsconfig.base.json"),
+            r#"// base config
+            {
+                "extends": "./tsconfig.json",
+                "compilerOptions": {
+                    "baseUrl": "src",
+                    "paths": {
+                        "@fixed/*": ["fixed"],
+                        "@exact": ["exact/item"]
+                    }
+                }
+            }"#,
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("tsconfig.json"),
+            r#"{ "extends": "./tsconfig.base", "compilerOptions": { "paths": { "@exact": ["override/item"] } } }"#,
+        )
+        .unwrap();
+
+        let bridge = TypeScriptCompilerBridge::new(&root);
+        assert_eq!(bridge.base_url.as_deref(), Some("src"));
+        assert_eq!(
+            bridge.resolve_module_specifier("src/app.ts", "@fixed/anything"),
+            "src/fixed.ts"
+        );
+        assert_eq!(
+            bridge.resolve_module_specifier("src/app.ts", "@exact"),
+            "src/override/item.ts"
+        );
+        assert_eq!(
+            bridge.resolve_module_specifier("src/app.ts", "util"),
+            "src/util.ts"
+        );
+        assert_eq!(
+            extract_quoted_specifier("export { x } from './sub/mod';"),
+            Some("./sub/mod".to_string())
+        );
+        assert_eq!(extract_quoted_specifier("export const x = 1;"), None);
+
+        let no_base = TypeScriptCompilerBridge::new(".").with_path_mappings(
+            None,
+            vec![("@exact".to_string(), vec!["lib/exact".to_string()])],
+        );
+        assert_eq!(
+            no_base.resolve_module_specifier("a.ts", "@exact"),
+            "lib/exact.ts"
+        );
+
+        let mut visited = BTreeSet::new();
+        assert_eq!(
+            load_tsconfig_recursive(&root.join("tsconfig.json"), 5, &mut visited),
+            (None, Vec::new())
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_ts_parse_with_statement_and_disk_fallback() {
+        let adapter = TypeScriptAdapter::default();
+        let ctx = ParseContext::new(".");
+        let parsed = adapter
+            .parse(
+                &ctx,
+                &test_file_unit("src/dyn.js"),
+                "with (ctx) { run(); }\n",
+            )
+            .unwrap();
+        assert_eq!(parsed.coverage, CoverageState::Partial);
+        assert!(
+            parsed
+                .dynamic_constructs
+                .iter()
+                .any(|d| d.kind == DynamicConstructKind::UnknownDynamic)
+        );
+
+        let root = std::env::temp_dir().join(format!("syn-ts-disk-cov-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let fpath = root.join("disk.ts");
+        std::fs::write(&fpath, "export function fromDisk(): number { return 1; }\n").unwrap();
+        let path_str = fpath.to_string_lossy().to_string();
+        let disk_parsed = ParsedFile {
+            file: test_file_unit(&path_str),
+            syntax_valid: true,
+            coverage: CoverageState::Verified,
+            diagnostics: Vec::new(),
+            dynamic_constructs: Vec::new(),
+            raw_ast_summary: None,
+            source_content: None,
+        };
+        let syms = adapter.extract_symbols(&disk_parsed).unwrap();
+        assert!(syms.iter().any(|s| s.qualified_name.ends_with("fromDisk")));
+        let edges = adapter
+            .extract_edges(&disk_parsed, &symbol_index_of(&syms))
+            .unwrap();
+        assert!(edges.iter().any(|e| e.kind == EdgeKind::Contains));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_ts_types_exprs_implements_and_arrow_contracts() {
+        let adapter = TypeScriptAdapter::new();
+        let ctx = ParseContext::new(".");
+        let src = r#"
+export type UserId = string;
+export enum Role { Admin, User }
+export interface Runnable { run(): void; }
+export const arrowFn = (x: number): number => x;
+export const exprFn = function(y: string): string { return y; };
+export const singleArg = x => x;
+export class Worker implements Runnable {
+    private store: Store;
+    public run(): void {
+        this.store.load();
+    }
+}
+export class Store {
+    load(): void {}
+}
+const invoke = (s: Store) => {
+    s.load();
+};
+"#;
+        let parsed = adapter
+            .parse(&ctx, &test_file_unit("src/types.ts"), src)
+            .unwrap();
+        let syms = adapter.extract_symbols(&parsed).unwrap();
+        assert!(
+            syms.iter()
+                .any(|s| s.kind == "type" && s.qualified_name.ends_with("UserId"))
+        );
+        assert!(
+            syms.iter()
+                .any(|s| s.kind == "enum" && s.qualified_name.ends_with("Role"))
+        );
+        assert!(
+            syms.iter()
+                .any(|s| s.kind == "function" && s.qualified_name.ends_with("exprFn"))
+        );
+        assert!(
+            syms.iter()
+                .any(|s| s.normalized_signature.as_deref() == Some("singleArg(x)"))
+        );
+
+        let idx = symbol_index_of(&syms);
+        let edges = adapter.extract_edges(&parsed, &idx).unwrap();
+        assert!(edges.iter().any(|e| {
+            e.kind == EdgeKind::Implements && e.target.as_str() == "symbol::Runnable"
+        }));
+        assert!(edges.iter().any(|e| e.kind == EdgeKind::Contains));
+        // Same-file field/arrow receivers stay honestly silent when unresolved.
+        assert!(
+            !edges
+                .iter()
+                .any(|e| e.kind == EdgeKind::Calls && e.target.as_str().contains("bogus"))
+        );
+
+        let contracts = adapter.extract_contracts(&parsed).unwrap();
+        assert!(
+            contracts
+                .iter()
+                .any(|c| c.owner.as_str() == "src/types.ts#fn:arrowFn")
+        );
+        assert!(
+            contracts
+                .iter()
+                .any(|c| c.owner.as_str() == "src/types.ts#method:Worker.run")
+        );
+    }
+
+    #[test]
+    fn test_ts_barrel_reexport_and_default_import() {
+        let root = std::env::temp_dir().join(format!("syn-ts-barrel-cov-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src/pkg")).unwrap();
+
+        let impl_src = "export class Svc { ping(): void {} }\n\
+            export function helper(): void {}\n\
+            export const makeSvc = (): Svc => new Svc();\n";
+        let barrel_src = "export { helper, makeSvc } from './impl';\n";
+        let consumer_src = "import DefaultThing from './missing';\n\
+            import { helper, makeSvc } from './pkg/index';\n\
+            export function run(): void {\n\
+                helper();\n\
+                const s = makeSvc();\n\
+                s.ping();\n\
+                new DefaultThing();\n\
+            }\n";
+
+        std::fs::write(root.join("src/pkg/impl.ts"), impl_src).unwrap();
+        std::fs::write(root.join("src/pkg/index.ts"), barrel_src).unwrap();
+        std::fs::write(root.join("src/consumer.ts"), consumer_src).unwrap();
+
+        let adapter = TypeScriptAdapter::with_root_dir(&root);
+        let ctx = ParseContext::new(&root);
+        let impl_parsed = adapter
+            .parse(&ctx, &test_file_unit("src/pkg/impl.ts"), impl_src)
+            .unwrap();
+        let impl_syms = adapter.extract_symbols(&impl_parsed).unwrap();
+        let consumer_parsed = adapter
+            .parse(&ctx, &test_file_unit("src/consumer.ts"), consumer_src)
+            .unwrap();
+        let consumer_syms = adapter.extract_symbols(&consumer_parsed).unwrap();
+
+        let mut idx = symbol_index_of(&impl_syms);
+        idx.extend(symbol_index_of(&consumer_syms));
+
+        let edges = adapter.extract_edges(&consumer_parsed, &idx).unwrap();
+        assert!(edges.iter().any(|e| {
+            e.kind == EdgeKind::Calls && e.target.as_str() == "src/pkg/impl.ts#fn:helper"
+        }));
+        assert!(edges.iter().any(|e| {
+            e.kind == EdgeKind::Calls && e.target.as_str() == "src/pkg/impl.ts#method:Svc.ping"
+        }));
+        assert!(edges.iter().any(|e| {
+            e.kind == EdgeKind::Calls
+                && e.target.as_str() == "symbol::DefaultThing"
+                && e.coverage == CoverageState::Partial
+        }));
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

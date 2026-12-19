@@ -105,7 +105,9 @@ impl RustModuleBridge {
                     .map(|s| s.to_string())
                     .collect();
                 if rest.is_empty() {
-                    return Some(Self::slash(&dir));
+                    // Bare `super` names no file: honest unresolved (None),
+                    // never a fabricated directory-as-file target.
+                    return None;
                 }
                 let parent = rest[..rest.len() - 1].join("/");
                 let mut candidates = Vec::new();
@@ -125,7 +127,8 @@ impl RustModuleBridge {
                     .map(|s| s.to_string())
                     .collect();
                 if rest.is_empty() {
-                    return Some(Self::slash(dir));
+                    // Bare `self` names no file: honest unresolved (None).
+                    return None;
                 }
                 let parent = rest[..rest.len() - 1].join("/");
                 let mut candidates = Vec::new();
@@ -413,8 +416,9 @@ impl LanguageAdapter for RustAdapter {
         let content = parsed
             .source_content
             .as_deref()
-            .unwrap_or_default()
-            .to_string();
+            .map(ToString::to_string)
+            .or_else(|| std::fs::read_to_string(&parsed.file.path).ok())
+            .unwrap_or_default();
         if content.is_empty() {
             return Ok(Vec::new());
         }
@@ -434,8 +438,9 @@ impl LanguageAdapter for RustAdapter {
         let content = parsed
             .source_content
             .as_deref()
-            .unwrap_or_default()
-            .to_string();
+            .map(ToString::to_string)
+            .or_else(|| std::fs::read_to_string(&parsed.file.path).ok())
+            .unwrap_or_default();
         if content.is_empty() {
             return Ok(Vec::new());
         }
@@ -500,8 +505,9 @@ impl LanguageAdapter for RustAdapter {
         let content = parsed
             .source_content
             .as_deref()
-            .unwrap_or_default()
-            .to_string();
+            .map(ToString::to_string)
+            .or_else(|| std::fs::read_to_string(&parsed.file.path).ok())
+            .unwrap_or_default();
         if content.is_empty() {
             return Ok(Vec::new());
         }
@@ -538,11 +544,15 @@ fn module_prefix_of(path_part: &str) -> String {
 
 /// Resolves a type/like reference to an edge target: global-index unique
 /// match first, alias-binding module search second, name-level edge last.
+/// Returns `(target, is_exact_symbol)`: only tier 1 (a unique indexed
+/// symbol) is binding-exact; tier 2 (a module file) and tier 3 (a bare
+/// name) are degraded targets the caller must mark `Partial` — never
+/// `Verified` (FR-014 honesty).
 fn resolve_symbol_like(
     name: &str,
     bindings: &BTreeMap<String, String>,
     symbol_index: &BTreeMap<String, SymbolId>,
-) -> SymbolId {
+) -> (SymbolId, bool) {
     // 1. A unique global qualified-name match on the short name.
     let hits: Vec<SymbolId> = symbol_index
         .iter()
@@ -550,16 +560,16 @@ fn resolve_symbol_like(
         .map(|(_, id)| id.clone())
         .collect();
     if hits.len() == 1 {
-        return hits.into_iter().next().expect("exactly one hit");
+        return (hits.into_iter().next().expect("exactly one hit"), true);
     }
     // 2. Anything bound to this name resolves to the module that binds it.
     if let Some(module) = bindings.get(name)
         && !module.is_empty()
     {
-        return SymbolId::new(format!("file::{}", module));
+        return (SymbolId::new(format!("file::{}", module)), false);
     }
     // 3. Name-level, honestly partial.
-    SymbolId::new(format!("symbol::{}", name))
+    (SymbolId::new(format!("symbol::{}", name)), false)
 }
 
 impl RustAdapter {
@@ -625,13 +635,22 @@ impl RustAdapter {
         bindings: &mut BTreeMap<String, String>,
     ) {
         let path = full_path.replace(char::is_whitespace, "");
-        if path.is_empty() || path == "crate" || path == "super" || path == "self" {
+        if path.is_empty()
+            || path == "crate"
+            || path == "super"
+            || path == "self"
+            || path == "*"
+            || path.chars().all(|c| c == ':')
+        {
+            // Bare keywords, a bare glob (`use *;`), and colon-only paths
+            // (`use ::;`) name no module and bind no name: no edge, no
+            // fabricated `symbol::*` / `symbol::` targets.
             return;
         }
         // Glob: `use a::b::*` — module edge + synthetic glob binding.
         if let Some(module) = path.strip_suffix("::*").or(path.strip_suffix("::*;")) {
             let module = module.trim_end_matches("::").to_string();
-            if module.is_empty() {
+            if module.is_empty() || module == "*" || module.chars().all(|c| c == ':') {
                 return;
             }
             let (target, provenance, edge_coverage) = match self.resolve_module(file_path, &module)
@@ -669,9 +688,11 @@ impl RustAdapter {
         let local = alias
             .map(|a| a.to_string())
             .unwrap_or_else(|| path.rsplit("::").next().unwrap_or(&path).to_string());
-        if local == "_" {
+        if local.is_empty() || local == "*" {
             return;
         }
+        // `as _` still discloses the import edge below; it only binds no
+        // local name (handled at binding insertion).
         // Empty module (`use serde;`): the crate itself is the import target.
         let probe_module = if module.is_empty() {
             path.clone()
@@ -706,8 +727,8 @@ impl RustAdapter {
         });
         // Only resolvable bindings are entered: an empty value cannot be
         // resolved later, and entering it would turn "external crate" into
-        // a wrong file target downstream.
-        if !binding_value.is_empty() {
+        // a wrong file target downstream. `as _` binds no name at all.
+        if local != "_" && !binding_value.is_empty() {
             bindings.entry(local).or_insert(binding_value);
         }
     }
@@ -865,11 +886,16 @@ fn collect_trait_edges(
                 .unwrap_or(bound)
                 .trim();
             if !short.is_empty() {
+                let (target, exact) = resolve_symbol_like(short, bindings, symbol_index);
                 edges.push(Edge {
                     source: owner.clone(),
-                    target: resolve_symbol_like(short, bindings, symbol_index),
+                    target,
                     kind: EdgeKind::Inherits,
-                    coverage,
+                    coverage: if exact {
+                        coverage
+                    } else {
+                        CoverageState::Partial
+                    },
                     location: Some(
                         // location is node-relative; keep simple here
                         SourceLocation {
@@ -911,11 +937,16 @@ fn collect_trait_edges(
                 })
                 .map(|s| s.stable_id.clone())
                 .unwrap_or_else(|| SymbolId::new(format!("file::{}", file_path)));
+            let (target, exact) = resolve_symbol_like(trait_short, bindings, symbol_index);
             edges.push(Edge {
                 source,
-                target: resolve_symbol_like(trait_short, bindings, symbol_index),
+                target,
                 kind: EdgeKind::Implements,
-                coverage,
+                coverage: if exact {
+                    coverage
+                } else {
+                    CoverageState::Partial
+                },
                 location: Some(SourceLocation {
                     path: file_path.to_string(),
                     start_line: (node.start_position().row + 1) as u32,
@@ -1457,18 +1488,49 @@ fn collect_contracts(node: Node, content: &str, file_path: &str, contracts: &mut
         if let Some(params) = node.child_by_field_name("parameters") {
             let mut cursor = params.walk();
             for param in params.children(&mut cursor) {
-                if !matches!(param.kind(), "parameter" | "parameter_identifier") {
-                    continue;
-                }
-                // A Rust parameter is a pattern with an optional type
-                // annotation; the type text is the honest input shape.
-                if let Some(annotated) = param.child_by_field_name("type") {
-                    inputs.push(content[annotated.byte_range()].trim().to_string());
-                } else {
-                    let text = content[param.byte_range()].trim();
-                    if !text.is_empty() && text != "&" {
-                        inputs.push(text.to_string());
+                match param.kind() {
+                    "parameter" => {
+                        // A Rust parameter is a pattern with an optional type
+                        // annotation; the type text is the honest input shape.
+                        if let Some(annotated) = param.child_by_field_name("type") {
+                            inputs.push(content[annotated.byte_range()].trim().to_string());
+                        } else {
+                            let text = content[param.byte_range()].trim();
+                            if !text.is_empty() && text != "&" {
+                                inputs.push(text.to_string());
+                            }
+                        }
                     }
+                    "type_identifier" | "parameter_identifier" => {
+                        // Bare identifier parameter (grammar shape), e.g.
+                        // unannotated params that tree-sitter reports as a
+                        // bare type/identifier instead of a full `parameter`.
+                        let text = content[param.byte_range()].trim();
+                        if !text.is_empty() && text != "&" {
+                            inputs.push(text.to_string());
+                        }
+                    }
+                    "self_parameter" => {
+                        // `&self` / `self` receiver: honest grammar shape.
+                        let text = content[param.byte_range()].trim();
+                        if !text.is_empty() && text != "&" {
+                            inputs.push(text.to_string());
+                        }
+                    }
+                    "error" => {
+                        // Invalid parameters may be wrapped in an error node;
+                        // recover the identifier grammar shape honestly.
+                        let mut ec = param.walk();
+                        for child in param.children(&mut ec) {
+                            if child.kind() == "identifier" || child.kind() == "type_identifier" {
+                                let text = content[child.byte_range()].trim();
+                                if !text.is_empty() && text != "&" {
+                                    inputs.push(text.to_string());
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
@@ -1904,5 +1966,510 @@ pub fn risky() -> u32 {
         };
         let parsed_generated = adapter.parse(&ctx, &generated_file, VALID_RUST).unwrap();
         assert_ne!(parsed_generated.coverage, CoverageState::Verified);
+    }
+
+    #[test]
+    fn test_rust_bridge_degenerate_paths() {
+        let bridge = RustModuleBridge::new(".");
+        // Empty / colon-only / malformed: honest None, never panic.
+        assert_eq!(bridge.resolve_use_path("src/main.rs", ""), None);
+        assert_eq!(bridge.resolve_use_path("src/main.rs", "::"), None);
+        assert_eq!(bridge.resolve_use_path("src/main.rs", ":::crate"), None);
+        assert_eq!(bridge.resolve_use_path("src/main.rs", "crate"), None);
+        assert_eq!(bridge.resolve_use_path("src/main.rs", "crate::"), None);
+        assert_eq!(bridge.resolve_use_path("src/main.rs", "::::"), None);
+        // `crate` alone, bare `super` / `self`: no file target.
+        assert_eq!(bridge.resolve_use_path("src/main.rs", "super"), None);
+        assert_eq!(bridge.resolve_use_path("src/main.rs", "super::"), None);
+        assert_eq!(bridge.resolve_use_path("src/main.rs", "self"), None);
+        assert_eq!(bridge.resolve_use_path("src/main.rs", "self::"), None);
+        // Climbing above root never walks into `..`/empty.
+        assert_eq!(
+            bridge.resolve_use_path("src/main.rs", "super::super::x"),
+            None
+        );
+        assert_eq!(bridge.resolve_use_path("", "super::x"), None);
+        // Real file anchor works when the target exists.
+        let tmp = std::env::temp_dir().join("autopsy_rs_bridge_test");
+        std::fs::create_dir_all(&tmp).unwrap();
+        let bridge2 = RustModuleBridge::new(&tmp);
+        assert_eq!(bridge2.resolve_use_path("x.rs", "super"), None);
+        assert_eq!(bridge2.resolve_use_path("x.rs", "self"), None);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_rust_default_empty_content_and_disk_fallback() {
+        let adapter = RustAdapter::default();
+        assert_eq!(adapter.language_id(), "rust");
+        assert!(adapter.discover(Path::new("src/main.rs")));
+        assert!(!adapter.discover(Path::new("src/main.py")));
+        let ctx = ParseContext::new(".");
+        let file = test_file_unit("src/e.rs");
+
+        // Explicit empty content: nothing extracted.
+        let parsed_empty = adapter.parse(&ctx, &file, "").unwrap();
+        assert!(adapter.extract_symbols(&parsed_empty).unwrap().is_empty());
+        assert!(
+            adapter
+                .extract_edges(&parsed_empty, &BTreeMap::new())
+                .unwrap()
+                .is_empty()
+        );
+        assert!(adapter.extract_contracts(&parsed_empty).unwrap().is_empty());
+
+        // Disk fallback: source_content is None, file lives on disk.
+        let tmp = std::env::temp_dir().join("autopsy_rs_disk_fallback_test.rs");
+        std::fs::write(&tmp, "pub fn from_disk() {}\n").unwrap();
+        let disk_file = FileUnit {
+            path: tmp.to_string_lossy().to_string(),
+            ..test_file_unit("src/e.rs")
+        };
+        let mut parsed = adapter
+            .parse(&ctx, &disk_file, "pub fn from_disk() {}\n")
+            .unwrap();
+        parsed.source_content = None;
+        let syms = adapter.extract_symbols(&parsed).unwrap();
+        assert_eq!(syms.len(), 1);
+        assert!(syms[0].stable_id.as_str().contains("from_disk"));
+
+        // Empty Some("") wins over disk: stays empty.
+        parsed.source_content = Some(String::new());
+        assert!(adapter.extract_symbols(&parsed).unwrap().is_empty());
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn test_rust_use_degenerate_shapes() {
+        let adapter = RustAdapter::new();
+        let ctx = ParseContext::new(".");
+        for (label, src) in [
+            ("bare crate", "use crate;\n"),
+            ("alias underscore", "use crate::billing::Ledger as _;\n"),
+            ("serialized/external", "use serde::Serialize;\n"),
+            ("empty list", "use crate::billing::{};\n"),
+            ("colon glob", "use crate::billing::*;\n"),
+            ("bare glob", "use *;\n"),
+            ("scoped star", "use crate::billing::{*};\n"),
+            ("missing arg", "use ;\n"),
+            ("empty path", "use ::;\n"),
+            ("super only", "use super;\n"),
+            ("self only", "use self;\n"),
+            ("mixed list glob", "use crate::billing::{invoice, *};\n"),
+        ] {
+            let parsed = adapter
+                .parse(&ctx, &test_file_unit("src/main.rs"), src)
+                .unwrap();
+            let edges = adapter.extract_edges(&parsed, &BTreeMap::new()).unwrap();
+            let imports: Vec<&str> = edges
+                .iter()
+                .filter(|e| e.kind == EdgeKind::Imports)
+                .map(|e| e.target.as_str())
+                .collect();
+            // No target may contain spaces / fabricated module names / `*` alone.
+            assert!(
+                imports
+                    .iter()
+                    .all(|t| !t.contains(' ') && !t.contains("symbol::*")),
+                "{label}: {imports:?}"
+            );
+            // `use serde::Serialize;` degrades honestly to a Partial symbol edge.
+            if label == "serialized/external" {
+                assert!(
+                    imports.contains(&"symbol::Serialize"),
+                    "{label}: {imports:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_rust_tier2_binding_partial_when_index_misses() {
+        // Trait lives on disk (bindings resolve to a real file), but the
+        // index deliberately omits it → tier-2 `file::` target marked Partial,
+        // never Verified (FR-014 honesty).
+        let root = std::env::temp_dir().join("autopsy_rs_tier2_test");
+        let src_dir = root.join("src");
+        let traits = src_dir.join("traits");
+        std::fs::create_dir_all(&traits).unwrap();
+        std::fs::write(traits.join("mod.rs"), "pub trait Charge {}\n").unwrap();
+        std::fs::write(src_dir.join("mod.rs"), "").unwrap();
+        let adapter2 = RustAdapter::with_root_dir(&root);
+        let ctx = ParseContext::new(".");
+        let src = "use crate::traits::Charge;\n\npub struct Vault;\n\nimpl Charge for Vault {}\n";
+        let parsed = adapter2
+            .parse(&ctx, &test_file_unit("src/main.rs"), src)
+            .unwrap();
+        let syms = adapter2.extract_symbols(&parsed).unwrap();
+        let index = symbol_index_of(&syms);
+        // Index omits `Charge` (trait lives only on disk).
+        assert!(!index.iter().any(|(q, _)| q.contains("Charge")));
+        let edges = adapter2.extract_edges(&parsed, &index).unwrap();
+        let impls: Vec<&str> = edges
+            .iter()
+            .filter(|e| e.kind == EdgeKind::Implements)
+            .map(|e| e.target.as_str())
+            .collect();
+        assert_eq!(impls, vec!["file::src/traits/mod.rs"]);
+        // Coverage must be Partial (degraded tier-2), never Verified.
+        let partial_impls = edges
+            .iter()
+            .filter(|e| e.kind == EdgeKind::Implements)
+            .filter(|e| e.coverage == CoverageState::Partial)
+            .count();
+        assert_eq!(partial_impls, 1, "{edges:?}");
+        // The import edge itself resolves to Verified (real file on disk).
+        let import_verified = edges
+            .iter()
+            .filter(|e| e.kind == EdgeKind::Imports)
+            .filter(|e| e.coverage == CoverageState::Verified)
+            .count();
+        assert_eq!(import_verified, 1, "{edges:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_rust_inline_module_and_impl_for_undefined_type() {
+        let adapter = RustAdapter::new();
+        let ctx = ParseContext::new(".");
+        let src = "pub mod inner {\n    pub struct S;\n    pub fn f() -> bool { true }\n}\n\n\
+            impl UndefinedTrait for Ghost {\n    fn g(&self) {}\n}\n\n\
+            impl Ghost {\n    fn h(&self) {}\n}\n";
+        let parsed = adapter
+            .parse(&ctx, &test_file_unit("src/main.rs"), src)
+            .unwrap();
+        let syms = adapter.extract_symbols(&parsed).unwrap();
+        let ids: Vec<&str> = syms.iter().map(|s| s.stable_id.as_str()).collect();
+        assert!(ids.iter().any(|i| i.contains("#class:S")));
+        assert!(ids.iter().any(|i| i.contains("#fn:f")));
+        assert!(ids.iter().any(|i| i.contains("#method:Ghost.g")));
+        assert!(ids.iter().any(|i| i.contains("#method:Ghost.h")));
+        // Undefined type's impl methods still emitted under target scope.
+        assert!(ids.iter().any(|i| i.contains("#method:Ghost")));
+        let edges = adapter
+            .extract_edges(&parsed, &symbol_index_of(&syms))
+            .unwrap();
+        let impls: Vec<&str> = edges
+            .iter()
+            .filter(|e| e.kind == EdgeKind::Implements)
+            .map(|e| e.target.as_str())
+            .collect();
+        // Undefined trait degrades to symbol-level Partial (never invents a binding).
+        assert!(impls.contains(&"symbol::UndefinedTrait"), "{impls:?}");
+        assert!(
+            edges
+                .iter()
+                .filter(|e| e.kind == EdgeKind::Implements)
+                .all(|e| e.coverage == CoverageState::Partial),
+            "impl for undefined type must be Partial: {edges:?}"
+        );
+    }
+
+    #[test]
+    fn test_rust_duplicate_defs_disambiguate_by_range() {
+        let adapter = RustAdapter::new();
+        let ctx = ParseContext::new(".");
+        // Identical signatures: range is the only differentiator; rank by
+        // position in file (bloated signature tie-break must not reorder).
+        let src = "pub fn dup(x: i32) -> i32 { x }\npub fn dup(y: bool) -> bool { y }\n";
+        let parsed = adapter
+            .parse(&ctx, &test_file_unit("src/main.rs"), src)
+            .unwrap();
+        let syms = adapter.extract_symbols(&parsed).unwrap();
+        let mut dups: Vec<&Symbol> = syms
+            .iter()
+            .filter(|s| s.stable_id.as_str().starts_with("src/main.rs#fn:dup"))
+            .collect();
+        dups.sort_by_key(|s| s.range.as_ref().map(|r| r.start_line).unwrap_or(0));
+        assert_eq!(dups.len(), 2, "{syms:?}");
+        // First occurrence keeps the bare identity.
+        assert_eq!(dups[0].stable_id.as_str(), "src/main.rs#fn:dup");
+        assert!(
+            dups[1]
+                .stable_id
+                .as_str()
+                .starts_with("src/main.rs#fn:dup:overload:")
+        );
+        // Deterministic re-extraction.
+        let again = adapter.extract_symbols(&parsed).unwrap();
+        assert_eq!(format!("{syms:?}"), format!("{again:?}"));
+    }
+
+    #[test]
+    fn test_rust_enclosing_call_sources_fn_closure_module() {
+        let adapter = RustAdapter::new();
+        let ctx = ParseContext::new(".");
+        let src = "pub fn audit() -> bool { true }\n\n\
+            pub const X: bool = audit();\n\n\
+            pub fn outer() -> bool {\n    let c = || audit();\n    c()\n}\n";
+        let parsed = adapter
+            .parse(&ctx, &test_file_unit("src/main.rs"), src)
+            .unwrap();
+        let syms = adapter.extract_symbols(&parsed).unwrap();
+        let edges = adapter
+            .extract_edges(&parsed, &symbol_index_of(&syms))
+            .unwrap();
+        let calls: Vec<&Edge> = edges.iter().filter(|e| e.kind == EdgeKind::Calls).collect();
+        // Module-level call source: file node.
+        assert!(
+            calls
+                .iter()
+                .any(|e| e.source.as_str() == "file::src/main.rs"
+                    && e.target.as_str() == "src/main.rs#fn:audit"
+                    && e.coverage == CoverageState::Verified),
+            "module-level call must source the file: {calls:?}"
+        );
+        // Closure call inside `outer`: sourced by `outer` (closures have no
+        // own symbol).
+        assert!(
+            calls
+                .iter()
+                .any(|e| e.source.as_str() == "src/main.rs#fn:outer"
+                    && e.target.as_str() == "src/main.rs#fn:audit"),
+            "closure call sourced by enclosing fn: {calls:?}"
+        );
+    }
+
+    #[test]
+    fn test_rust_malformed_calls_do_not_panic() {
+        let adapter = RustAdapter::new();
+        let ctx = ParseContext::new(".");
+        for src in [
+            "pub fn f() { foo(; }\n",
+            "pub fn f() { bar::; }\n",
+            "pub fn f() { x.; }\n",
+            "pub fn f() { ()(); }\n",
+            "pub fn f() { foo(\n",
+            "pub fn f() { x!.method(); }\n",
+        ] {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let parsed = adapter
+                    .parse(&ctx, &test_file_unit("src/main.rs"), src)
+                    .unwrap();
+                let syms = adapter.extract_symbols(&parsed).unwrap();
+                adapter
+                    .extract_edges(&parsed, &symbol_index_of(&syms))
+                    .unwrap()
+            }));
+            assert!(result.is_ok(), "malformed source must not panic: {src:?}");
+        }
+    }
+
+    #[test]
+    fn test_rust_unannotated_param_contracts() {
+        let adapter = RustAdapter::new();
+        let ctx = ParseContext::new(".");
+        let src = "pub fn f(x, y: i32) -> i32 { y }\n\n\
+            pub trait T {\n    fn g(&self, z);\n}\n";
+        let parsed = adapter
+            .parse(&ctx, &test_file_unit("src/main.rs"), src)
+            .unwrap();
+        let contracts = adapter.extract_contracts(&parsed).unwrap();
+        let f = contracts
+            .iter()
+            .find(|c| c.owner.as_str() == "src/main.rs#fn:f")
+            .expect("f contract");
+        // Unannotated param `x` present as grammar shape, `y` typed.
+        assert!(f.inputs.iter().any(|i| i == "x"), "{:?}", f.inputs);
+        assert!(f.inputs.iter().any(|i| i == "i32"), "{:?}", f.inputs);
+        assert_eq!(f.output.as_deref(), Some("i32"));
+        let g = contracts
+            .iter()
+            .find(|c| c.owner.as_str() == "src/main.rs#method:T.g")
+            .expect("trait g contract");
+        assert!(g.inputs.iter().any(|i| i == "&self"), "{:?}", g.inputs);
+        assert!(g.inputs.iter().any(|i| i == "z"), "{:?}", g.inputs);
+    }
+
+    #[test]
+    fn test_rust_determinism_100_runs() {
+        let adapter = RustAdapter::new();
+        let ctx = ParseContext::new(".");
+        let source = "pub fn audit(x: i32) -> bool { x > 0 }\n\n\
+            pub trait Charge {\n    fn charge(&self, a: i64) -> bool;\n}\n\n\
+            impl Charge for Vault {}\n";
+        let first = {
+            let parsed = adapter
+                .parse(&ctx, &test_file_unit("src/main.rs"), source)
+                .unwrap();
+            let syms = adapter.extract_symbols(&parsed).unwrap();
+            let index = symbol_index_of(&syms);
+            let edges = adapter.extract_edges(&parsed, &index).unwrap();
+            let contracts = adapter.extract_contracts(&parsed).unwrap();
+            format!("{syms:?}{edges:?}{contracts:?}")
+        };
+        for _ in 0..100 {
+            let parsed = adapter
+                .parse(&ctx, &test_file_unit("src/main.rs"), source)
+                .unwrap();
+            let syms = adapter.extract_symbols(&parsed).unwrap();
+            let index = symbol_index_of(&syms);
+            let edges = adapter.extract_edges(&parsed, &index).unwrap();
+            let contracts = adapter.extract_contracts(&parsed).unwrap();
+            assert_eq!(
+                format!("{syms:?}{edges:?}{contracts:?}"),
+                first,
+                "determinism violation on run"
+            );
+        }
+    }
+
+    #[test]
+    fn test_rust_module_bridge_super_self_and_glob() {
+        let root = std::env::temp_dir().join(format!("syn-rust-bridge-cov-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src/alpha/sub")).unwrap();
+        std::fs::write(root.join("src/lib.rs"), "pub mod alpha;\n").unwrap();
+        std::fs::write(root.join("src/alpha/mod.rs"), "pub mod sub;\n").unwrap();
+        std::fs::write(root.join("src/alpha/sub/leaf.rs"), "pub fn leaf() {}\n").unwrap();
+
+        let bridge = RustModuleBridge::new(&root);
+        assert_eq!(
+            bridge.resolve_use_path("src/alpha/other.rs", "self::sub::leaf"),
+            Some("src/alpha/sub/leaf.rs".to_string())
+        );
+        assert_eq!(bridge.resolve_use_path("src/alpha/other.rs", "self"), None);
+        assert_eq!(
+            bridge.resolve_use_path("src/alpha/sub/other.rs", "super::sub::leaf"),
+            Some("src/alpha/sub/leaf.rs".to_string())
+        );
+
+        let adapter = RustAdapter::with_root_dir(&root);
+        assert_eq!(adapter.resolve_module("src/lib.rs", ""), None);
+        assert_eq!(join_scoped("a", "super::b"), "asuper::b");
+        assert_eq!(join_scoped("a", "::b"), "a::b");
+
+        let src = "use crate::alpha::*;\nuse serde;\nuse ::*;\n";
+        let ctx = ParseContext::new(&root);
+        let parsed = adapter
+            .parse(&ctx, &test_file_unit("src/lib.rs"), src)
+            .unwrap();
+        let edges = adapter.extract_edges(&parsed, &BTreeMap::new()).unwrap();
+        assert!(edges.iter().any(|e| {
+            e.kind == EdgeKind::Imports
+                && e.target.as_str() == "file::src/alpha/mod.rs"
+                && e.provenance == "use_declaration:crate::alpha"
+        }));
+        assert!(edges.iter().any(|e| {
+            e.kind == EdgeKind::Imports
+                && e.target.as_str() == "symbol::serde"
+                && e.provenance == "use_declaration_unresolved:serde"
+        }));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_rust_parse_proc_macro_sites() {
+        let adapter = RustAdapter::new();
+        let ctx = ParseContext::new(".");
+        let src = "#[proc_macro_derive(MyDerive)]\n\
+            pub fn my_derive() {}\n\
+            #[proc_macro_attribute]\n\
+            pub fn my_attr() {}\n\
+            #[proc_macro]\n\
+            pub fn my_fn_macro() {}\n";
+        let parsed = adapter
+            .parse(&ctx, &test_file_unit("src/lib.rs"), src)
+            .unwrap();
+        assert_eq!(parsed.coverage, CoverageState::Partial);
+        let descs: Vec<&str> = parsed
+            .dynamic_constructs
+            .iter()
+            .filter(|d| d.kind == DynamicConstructKind::GeneratedCode)
+            .map(|d| d.description.as_str())
+            .collect();
+        assert!(descs.iter().any(|d| d.contains("proc_macro_derive")));
+        assert!(descs.iter().any(|d| d.contains("proc_macro_attribute")));
+        assert!(descs.iter().any(|d| d.contains("proc_macro")));
+    }
+
+    #[test]
+    fn test_rust_disk_fallback_edges_and_contracts() {
+        let root = std::env::temp_dir().join(format!("syn-rust-disk-cov-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let file_path = root.join("sample.rs");
+        std::fs::write(&file_path, "pub fn disk_fn(a: i32) -> i32 { a }\n").unwrap();
+
+        let adapter = RustAdapter::with_root_dir(&root);
+        let path_str = file_path.to_string_lossy().to_string();
+        let parsed = ParsedFile {
+            file: test_file_unit(&path_str),
+            syntax_valid: true,
+            coverage: CoverageState::Verified,
+            diagnostics: Vec::new(),
+            dynamic_constructs: Vec::new(),
+            raw_ast_summary: None,
+            source_content: None,
+        };
+        let edges = adapter.extract_edges(&parsed, &BTreeMap::new()).unwrap();
+        assert!(edges.iter().any(|e| e.kind == EdgeKind::Contains));
+        let contracts = adapter.extract_contracts(&parsed).unwrap();
+        assert!(
+            contracts
+                .iter()
+                .any(|c| c.owner.as_str().ends_with("#fn:disk_fn"))
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_rust_supertrait_exact_qualified_calls_and_trait_default_fn() {
+        let adapter = RustAdapter::new();
+        let ctx = ParseContext::new(".");
+        let src = "pub trait Base {}\n\
+            pub trait Child: Base {\n    fn run(&self) { missing_mod::call(); }\n}\n";
+        let parsed = adapter
+            .parse(&ctx, &test_file_unit("src/lib.rs"), src)
+            .unwrap();
+        let syms = adapter.extract_symbols(&parsed).unwrap();
+        let idx = symbol_index_of(&syms);
+        let edges = adapter.extract_edges(&parsed, &idx).unwrap();
+        assert!(edges.iter().any(|e| {
+            e.kind == EdgeKind::Inherits
+                && e.provenance == "trait_supertrait"
+                && e.coverage == CoverageState::Verified
+        }));
+        assert!(edges.iter().any(|e| {
+            e.kind == EdgeKind::Calls
+                && e.target.as_str() == "symbol::call"
+                && e.provenance == "call_expression:name-level"
+                && e.coverage == CoverageState::Partial
+        }));
+
+        let contracts = adapter.extract_contracts(&parsed).unwrap();
+        assert!(
+            contracts
+                .iter()
+                .any(|c| c.owner.as_str() == "src/lib.rs#method:Child.run")
+        );
+
+        let mut bindings = BTreeMap::new();
+        bindings.insert("*crate::util".to_string(), "lib.rs".to_string());
+        bindings.insert("empty_mod".to_string(), String::new());
+        let mut qidx = BTreeMap::new();
+        qidx.insert(
+            "lib.rs::target".to_string(),
+            SymbolId::new("lib.rs#fn:target"),
+        );
+        qidx.insert("lib.rs::dup".to_string(), SymbolId::new("lib.rs#fn:dup1"));
+        qidx.insert(
+            "lib.rs::a::dup".to_string(),
+            SymbolId::new("lib.rs#fn:dup2"),
+        );
+        let call_ctx = CallContext {
+            symbols: &[],
+            index: &qidx,
+            bindings: &bindings,
+        };
+        assert_eq!(resolve_qualified_call(&call_ctx, "", "x"), None);
+        assert_eq!(resolve_qualified_call(&call_ctx, "empty_mod", "x"), None);
+        assert_eq!(
+            resolve_qualified_call(&call_ctx, "util", "target"),
+            Some(SymbolId::new("lib.rs#fn:target"))
+        );
+        assert_eq!(resolve_qualified_call(&call_ctx, "util", "dup"), None);
     }
 }

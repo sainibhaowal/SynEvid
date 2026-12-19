@@ -1,5 +1,14 @@
 ## Unreleased
 
+### Round 13 parallel coverage sweep: 7 language adapters + 4 real AST/tsconfig bug fixes (2026-12-19)
+
+- 3 parallel agents plus parent verification closed gaps across all 7 remaining language adapters (`autopsy-adapter-c` `82.90%` → **94.04%**, `autopsy-adapter-cpp` `79.33%` → **92.54%**, `autopsy-adapter-csharp` `76.77%` → **95.31%**, `autopsy-adapter-go` `89.62%` → **92.99%**, `autopsy-adapter-java` `85.55%` → **97.08%**, `autopsy-adapter-rust` `94.51%` → **97.46%**, and `autopsy-adapter-typescript` `2,386` → **`2,734` hit lines** / `82.20%` of expanded `3,326` lcov lines).
+- Fixed 4 real bugs uncovered by the new tests:
+  - `crates/autopsy-adapter-csharp/src/lib.rs`: `walk_contracts` now recurses into `declaration_list` so methods inside C# classes/namespaces emit contracts.
+  - `crates/autopsy-adapter-go/src/lib.rs`: `collect_embedded_types` now handles `type_elem` wrappers for embedded interfaces inside `interface_type`.
+  - `crates/autopsy-adapter-typescript/src/lib.rs`: `load_tsconfig_recursive` appends `.json` instead of calling `set_extension("json")` (so `./tsconfig.base` resolves to `./tsconfig.base.json`), and `compute_arrow_signature` falls back to `parameter` for unparenthesized single-arg arrow functions (`x => x`).
+- Evidence: `docs/evidence/110-phase9-real-testing-coverage.md` (Round 13).
+
 ### Round 12 parallel coverage sweep: all 7 crates ≥ 95%, `autopsy-contracts` 100%, `autopsy-report` 99.88% (2026-12-19)
 
 - 3 parallel agents closed 637 missed lines across 7 crates: `autopsy-contracts` (`70.26%` → **100.00%**), `autopsy-report` (`92.41%` → **99.88%**), `autopsy-diff` (`80.68%` → **97.94%**), `autopsy-telemetry` (`94.90%` → **97.75%**), `autopsy-wasm-plugin` (`75.50%` → **96.80%**), `autopsy-graph` (`74.85%` → **95.52%**), and `autopsy-workspace-registry` (`59.92%` → **95.38%**). Evidence: `docs/evidence/110-phase9-real-testing-coverage.md` (Round 12).

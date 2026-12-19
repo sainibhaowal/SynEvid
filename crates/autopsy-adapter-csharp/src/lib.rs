@@ -807,6 +807,7 @@ impl LanguageAdapter for CSharpAdapter {
                 } else if child.kind() == "class_declaration"
                     || child.kind() == "interface_declaration"
                     || child.kind() == "namespace_declaration"
+                    || child.kind() == "declaration_list"
                 {
                     walk_contracts(child, content, file_path, contracts);
                 }
@@ -911,5 +912,192 @@ public class OrderController {
                 .unwrap()
                 .contains("[ApiController]")
         );
+    }
+
+    #[test]
+    fn test_csharp_bridge_default_and_resolve() {
+        let _default = CSharpAdapter::default();
+        let _with_root = CSharpAdapter::with_root_dir(".");
+
+        let tmp =
+            std::env::temp_dir().join(format!("synevid_cs_bridge_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("src/App")).unwrap();
+        std::fs::write(tmp.join("src/App/Order.cs"), "public class Order {}").unwrap();
+        std::fs::create_dir_all(tmp.join("pkg-a/Domain")).unwrap();
+        std::fs::write(tmp.join("pkg-a/Domain/Item.cs"), "public class Item {}").unwrap();
+
+        assert_eq!(
+            CSharpModuleBridge::slash(Path::new("src\\App\\Order.cs")),
+            "src/App/Order.cs"
+        );
+
+        let mut bridge = CSharpModuleBridge::new(&tmp);
+        assert_eq!(
+            bridge.resolve_type("App.Order").as_deref(),
+            Some("src/App/Order.cs")
+        );
+        assert_eq!(bridge.resolve_type("Missing.Type"), None);
+
+        let mut ws = autopsy_workspace_registry::MonorepoWorkspace::new(&tmp);
+        ws.packages.insert(
+            "pkg-a".to_string(),
+            autopsy_workspace_registry::MonorepoPackage {
+                name: "pkg-a".to_string(),
+                relative_path: "pkg-a".to_string(),
+                manifest_file: "pkg-a/app.csproj".to_string(),
+                internal_dependencies: std::collections::BTreeSet::new(),
+            },
+        );
+        bridge.monorepo = Some(ws);
+        assert_eq!(
+            bridge.resolve_type("Domain.Item").as_deref(),
+            Some("pkg-a/Domain/Item.cs")
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_csharp_block_namespaces_types_properties_and_empty() {
+        let adapter = CSharpAdapter::new();
+        let ctx = ParseContext::new(".");
+
+        let empty_parsed = ParsedFile {
+            file: FileUnit {
+                path: "Empty.cs".to_string(),
+                language: "csharp".to_string(),
+                content_hash: "empty".to_string(),
+                is_generated: false,
+            },
+            syntax_valid: true,
+            coverage: CoverageState::Verified,
+            diagnostics: Vec::new(),
+            dynamic_constructs: Vec::new(),
+            raw_ast_summary: None,
+            source_content: Some(String::new()),
+        };
+        assert!(adapter.extract_symbols(&empty_parsed).unwrap().is_empty());
+        assert!(
+            adapter
+                .extract_edges(&empty_parsed, &BTreeMap::new())
+                .unwrap()
+                .is_empty()
+        );
+        assert!(adapter.extract_contracts(&empty_parsed).unwrap().is_empty());
+
+        let comment_only = FileUnit {
+            path: "Comments.cs".to_string(),
+            language: "csharp".to_string(),
+            content_hash: "comments".to_string(),
+            is_generated: false,
+        };
+        let parsed_comments = adapter
+            .parse(&ctx, &comment_only, "// nothing here\n")
+            .unwrap();
+        let fallback_syms = adapter.extract_symbols(&parsed_comments).unwrap();
+        assert_eq!(fallback_syms.len(), 1);
+        assert!(fallback_syms[0].stable_id.as_str().ends_with("#root"));
+
+        let source = r#"
+namespace Outer {
+    namespace Inner {
+        public interface IService {
+            int Compute(string input);
+        }
+
+        internal enum Mode {
+            Fast,
+            Slow
+        }
+
+        public struct Point {
+            public int X { get; set; }
+        }
+
+        public record struct Tag(string Name);
+
+        public class BaseService {
+            protected int Helper(int x) { return x; }
+        }
+
+        public class DerivedService : BaseService, IService {
+            [Required]
+            public string Title { get; set; }
+
+            private int Secret { get; set; }
+
+            public class Nested {
+                public void Ping() {}
+            }
+
+            public int Compute(string input) {
+                var p = new Point();
+                return Helper(input.Length) + this.Local(1);
+            }
+
+            internal int Local(int v) { return v; }
+        }
+    }
+}
+"#;
+        let file = FileUnit {
+            path: "DerivedService.cs".to_string(),
+            language: "csharp".to_string(),
+            content_hash: "hashcs2".to_string(),
+            is_generated: false,
+        };
+        let parsed = adapter.parse(&ctx, &file, source).unwrap();
+        let symbols = adapter.extract_symbols(&parsed).unwrap();
+        assert!(symbols.iter().any(|s| s.kind == "interface"));
+        assert!(symbols.iter().any(|s| s.kind == "enum"));
+        assert!(
+            symbols
+                .iter()
+                .any(|s| s.qualified_name.contains("Outer.Inner"))
+        );
+        assert!(
+            symbols
+                .iter()
+                .any(|s| s.qualified_name.contains("DerivedService.Nested"))
+        );
+        assert!(
+            symbols
+                .iter()
+                .any(|s| s.visibility == Visibility::Protected)
+        );
+        assert!(symbols.iter().any(|s| s.visibility == Visibility::Private));
+        assert!(symbols.iter().any(|s| s.visibility == Visibility::Internal));
+        assert!(symbols.iter().any(|s| {
+            s.normalized_signature
+                .as_deref()
+                .is_some_and(|sig| sig.contains("[Required] prop Title: string"))
+        }));
+        assert!(symbols.iter().any(|s| {
+            s.normalized_signature
+                .as_deref()
+                .is_some_and(|sig| sig.contains("prop Secret: int"))
+        }));
+
+        let mut sym_index = BTreeMap::new();
+        sym_index.insert(
+            "DerivedService.cs::Local".to_string(),
+            SymbolId::new("DerivedService.cs#method:Local"),
+        );
+        let edges = adapter.extract_edges(&parsed, &sym_index).unwrap();
+        assert!(
+            edges
+                .iter()
+                .any(|e| e.kind == EdgeKind::Calls && e.target.as_str().contains("Local"))
+        );
+        assert!(
+            edges
+                .iter()
+                .any(|e| { e.kind == EdgeKind::Calls && e.provenance == "object_creation" })
+        );
+        assert!(edges.iter().any(|e| e.kind == EdgeKind::Calls));
+
+        let contracts = adapter.extract_contracts(&parsed).unwrap();
+        assert!(!contracts.is_empty());
     }
 }

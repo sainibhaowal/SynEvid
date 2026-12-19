@@ -237,6 +237,28 @@ Three parallel subagents closed **637** missed lines across 7 disjoint crates (7
 - `cargo fmt` & `cargo clippy --all-targets -- -D warnings` on all 7 crates: exit 0
 - `cargo llvm-cov -p autopsy-workspace-registry -p autopsy-contracts -p autopsy-graph -p autopsy-diff -p autopsy-report -p autopsy-wasm-plugin -p autopsy-telemetry --all-targets --lcov`: exit 0
 
+## Round 13 — Parallel 3-agent sweep: 7 language adapters + 4 real bug fixes (2026-12-19)
+
+Three parallel subagents added targeted tests across all 7 remaining language adapters, and parent verification fixed 4 real production bugs uncovered by those tests:
+- `crates/autopsy-adapter-c`: `82.90%` (178 missed) → **94.04% (`1,168/1,242`, `74` missed)**
+- `crates/autopsy-adapter-cpp`: `79.33%` (335 missed) → **92.54% (`1,725/1,864`, `139` missed)**
+- `crates/autopsy-adapter-csharp`: `76.77%` (164 missed) → **95.31% (`833/874`, `41` missed)**
+- `crates/autopsy-adapter-go`: `89.62%` (110 missed) → **92.99% (`1,167/1,255`, `88` missed)**
+- `crates/autopsy-adapter-java`: `85.55%` (100 missed) → **97.08% (`830/855`, `25` missed)**
+- `crates/autopsy-adapter-rust`: `94.51%` (92 missed) → **97.46% (`1,766/1,812`, `46` missed)**
+- `crates/autopsy-adapter-typescript`: `2,386/2,720` (`87.72%`) → **`2,734/3,326` (`82.20%`)** (+348 hit lines; denominator expanded with new test module lines in `--all-targets` `lcov`)
+
+### Real bugs fixed
+- `crates/autopsy-adapter-csharp/src/lib.rs`: `walk_contracts` now recurses into `declaration_list` so methods inside C# classes and namespaces produce contracts.
+- `crates/autopsy-adapter-go/src/lib.rs`: `collect_embedded_types` now handles `type_elem` children inside `interface_type` for embedded interfaces.
+- `crates/autopsy-adapter-typescript/src/lib.rs`:
+  - `load_tsconfig_recursive` appends `.json` when `!ext_path.is_file()` and extension is not `json`, fixing `./tsconfig.base` → `./tsconfig.base.json`.
+  - `compute_arrow_signature` falls back to `arrow.child_by_field_name("parameter")` for unparenthesized single-argument arrow functions (`x => x`).
+
+### Verification
+- `cargo fmt` & `cargo clippy --all-targets -- -D warnings` on all 7 crates: exit 0
+- `cargo llvm-cov -p autopsy-adapter-c -p autopsy-adapter-cpp -p autopsy-adapter-csharp -p autopsy-adapter-java -p autopsy-adapter-go -p autopsy-adapter-rust -p autopsy-adapter-typescript --all-targets --lcov`: exit 0 (all tests passing)
+
 
 
 

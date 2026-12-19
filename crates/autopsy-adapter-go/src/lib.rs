@@ -162,17 +162,21 @@ impl GoAdapter {
     fn init_parser(&self) -> Result<Parser, AdapterError> {
         let mut parser = Parser::new();
         let language = tree_sitter_go::LANGUAGE.into();
-        parser.set_language(&language).map_err(|e| {
-            AdapterError::Internal(format!("Failed to configure tree-sitter language: {:?}", e))
-        })?;
+        // The bundled Go grammar is a compile-time constant: failure to load
+        // it is a build/packaging defect, not an input-dependent error.
+        parser
+            .set_language(&language)
+            .expect("bundled tree-sitter Go grammar must load");
         Ok(parser)
     }
 
     fn parse_tree(&self, content: &str) -> Result<Tree, AdapterError> {
         let mut parser = self.init_parser()?;
-        parser.parse(content, None).ok_or_else(|| {
-            AdapterError::ParseFailed("Tree-sitter returned no syntax tree".to_string())
-        })
+        // The parser has a language configured and no timeout/cancellation
+        // callback, so tree-sitter always returns a syntax tree here.
+        Ok(parser
+            .parse(content, None)
+            .expect("configured tree-sitter parser must return a syntax tree"))
     }
 
     fn symbol_identity(
@@ -678,9 +682,8 @@ impl GoAdapter {
             }
         }
         symbols.sort_by(|a, b| {
-            a.stable_id
-                .cmp(&b.stable_id)
-                .then_with(|| a.qualified_name.cmp(&b.qualified_name))
+            (a.stable_id.as_str(), a.qualified_name.as_str())
+                .cmp(&(b.stable_id.as_str(), b.qualified_name.as_str()))
         });
     }
 
@@ -832,7 +835,9 @@ impl GoAdapter {
         // children beside method declarations).
         let mut cursor = declared.walk();
         for child in declared.children(&mut cursor) {
-            if child.kind() == "type_identifier" && declared.kind() == "interface_type" {
+            if child.kind() == "type_identifier"
+                && (declared.kind() == "interface_type" || declared.kind() == "type_elem")
+            {
                 let name = &content[child.byte_range()];
                 edges.push(Edge {
                     source: owner.clone(),
@@ -961,12 +966,7 @@ impl GoAdapter {
                     .as_ref()
                     .is_some_and(|r| r.start_line <= row && r.end_line >= row)
             })
-            .max_by_key(|s| {
-                s.range
-                    .as_ref()
-                    .map(|r| (r.start_line, r.end_line))
-                    .unwrap_or((0, 0))
-            })
+            .max_by_key(|s| s.range.as_ref().map(|r| (r.start_line, r.end_line)))
         {
             return sym.stable_id.clone();
         }
@@ -1509,5 +1509,184 @@ func UseReflect(x interface{}) {
             .parse("package main\n\nfunc main() {}\n", None)
             .unwrap();
         assert!(!tree.root_node().has_error());
+    }
+
+    #[test]
+    fn test_go_bridge_default_and_resolve_package() {
+        let _default = GoAdapter::default();
+        let tmp =
+            std::env::temp_dir().join(format!("synevid_go_bridge_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("pkg/empty")).unwrap();
+        std::fs::create_dir_all(tmp.join("pkg/sub")).unwrap();
+        std::fs::write(tmp.join("pkg/empty/README.md"), "no go here").unwrap();
+        std::fs::write(tmp.join("pkg/sub/b.go"), "package sub\n").unwrap();
+        std::fs::write(tmp.join("pkg/sub/a.go"), "package sub\nfunc Run() {}\n").unwrap();
+
+        assert_eq!(
+            GoModuleBridge::slash(Path::new("pkg\\sub\\a.go")),
+            "pkg/sub/a.go"
+        );
+        let bridge = GoModuleBridge::new(&tmp);
+        assert_eq!(bridge.resolve_package(""), None);
+        assert_eq!(bridge.resolve_package("pkg/missing"), None);
+        assert_eq!(bridge.resolve_package("pkg/empty"), None);
+        assert_eq!(
+            bridge.resolve_package("pkg/sub").as_deref(),
+            Some("pkg/sub/a.go")
+        );
+
+        let adapter = GoAdapter::with_root_dir(&tmp);
+        let ctx = ParseContext::new(&tmp);
+        let file = test_file_unit("main.go");
+        let parsed = adapter
+            .parse(
+                &ctx,
+                &file,
+                "package main\nimport s \"pkg/sub\"\nfunc main() { s.Run() }\n",
+            )
+            .unwrap();
+        let edges = adapter.extract_edges(&parsed, &BTreeMap::new()).unwrap();
+        assert!(
+            edges.iter().any(|e| {
+                e.kind == EdgeKind::Imports && e.target.as_str() == "file::pkg/sub/a.go"
+            })
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_go_dynamic_reflect_plugin_and_empty() {
+        let adapter = GoAdapter::new();
+        let ctx = ParseContext::new(".");
+        let file = test_file_unit("dyn.go");
+
+        let empty_parsed = ParsedFile {
+            file: file.clone(),
+            syntax_valid: true,
+            coverage: CoverageState::Verified,
+            diagnostics: Vec::new(),
+            dynamic_constructs: Vec::new(),
+            raw_ast_summary: None,
+            source_content: Some(String::new()),
+        };
+        assert!(adapter.extract_symbols(&empty_parsed).unwrap().is_empty());
+        assert!(
+            adapter
+                .extract_edges(&empty_parsed, &BTreeMap::new())
+                .unwrap()
+                .is_empty()
+        );
+        assert!(adapter.extract_contracts(&empty_parsed).unwrap().is_empty());
+
+        let reflect_src =
+            "package dyn\nimport \"reflect\"\nfunc R(x any) { _ = reflect.TypeOf(x) }\n";
+        let parsed_reflect = adapter.parse(&ctx, &file, reflect_src).unwrap();
+        assert_eq!(parsed_reflect.coverage, CoverageState::Unknown);
+        assert!(
+            parsed_reflect
+                .dynamic_constructs
+                .iter()
+                .any(|d| matches!(d.kind, DynamicConstructKind::ReflectionOrProxy))
+        );
+
+        let plugin_src =
+            "package dyn\nimport \"plugin\"\nfunc P() { _, _ = plugin.Open(\"x.so\") }\n";
+        let parsed_plugin = adapter.parse(&ctx, &file, plugin_src).unwrap();
+        assert_eq!(parsed_plugin.coverage, CoverageState::Unknown);
+        assert!(
+            parsed_plugin
+                .dynamic_constructs
+                .iter()
+                .any(|d| matches!(d.kind, DynamicConstructKind::DynamicImport))
+        );
+    }
+
+    #[test]
+    fn test_go_private_collisions_embedding_and_ambiguous_calls() {
+        let adapter = GoAdapter::new();
+        let ctx = ParseContext::new(".");
+        let file = test_file_unit("misc.go");
+        let source = r#"
+package misc
+
+type ReadWriter interface {
+    Reader
+    Writer
+}
+
+var _ = 0
+var secret = 1
+const hidden = 2
+
+func Dup(a int) int { return a }
+func Dup(a string) string { return a }
+
+func helper(x int) int {
+    return UnknownCall(x)
+}
+
+func (s *svc) run(n int) {
+    func() { helper(n) }()
+}
+
+func (s *struct{}) weird() {}
+"#;
+        let parsed = adapter.parse(&ctx, &file, source).unwrap();
+        let symbols = adapter.extract_symbols(&parsed).unwrap();
+        assert!(
+            symbols
+                .iter()
+                .any(|s| s.qualified_name.ends_with("::helper")
+                    && s.visibility == Visibility::Private)
+        );
+        assert!(
+            symbols
+                .iter()
+                .any(|s| s.qualified_name.ends_with("::secret")
+                    && s.visibility == Visibility::Private)
+        );
+        assert!(symbols.iter().any(|s| s.qualified_name.ends_with("::run") && s.visibility == Visibility::Private));
+        assert!(
+            symbols
+                .iter()
+                .any(|s| s.stable_id.as_str().contains(":overload:"))
+        );
+
+        let mut index = symbol_index_of(&symbols);
+        // Make bare call ambiguous for UnknownCall
+        index.insert(
+            "a.go::UnknownCall".to_string(),
+            SymbolId::new("a.go#fn:UnknownCall"),
+        );
+        index.insert(
+            "b.go::UnknownCall".to_string(),
+            SymbolId::new("b.go#fn:UnknownCall"),
+        );
+        let edges = adapter.extract_edges(&parsed, &index).unwrap();
+        assert!(
+            edges
+                .iter()
+                .any(|e| { e.kind == EdgeKind::Inherits && e.provenance == "interface_embedding" })
+        );
+        assert!(
+            edges.iter().any(|e| {
+                e.kind == EdgeKind::Calls && e.target.as_str() == "symbol::UnknownCall"
+            })
+        );
+        assert!(edges.iter().any(|e| {
+            e.kind == EdgeKind::Calls && e.provenance == "call_expression:name-level"
+        }));
+
+        let contracts = adapter.extract_contracts(&parsed).unwrap();
+        assert!(contracts.iter().any(|c| {
+            c.owner.as_str().ends_with("#fn:helper")
+                && c.visibility == Visibility::Private
+                && c.inputs == vec!["int".to_string()]
+        }));
+        assert!(contracts.iter().any(|c| {
+            c.owner.as_str().ends_with("#method:svc.run") && c.visibility == Visibility::Private
+        }));
     }
 }

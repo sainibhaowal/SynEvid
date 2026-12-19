@@ -881,4 +881,192 @@ public class UserController {
                 .contains("@RestController")
         );
     }
+
+    #[test]
+    fn test_java_bridge_default_and_resolve() {
+        let _default = JavaAdapter::default();
+        let _with_root = JavaAdapter::with_root_dir(".");
+
+        let tmp =
+            std::env::temp_dir().join(format!("synevid_java_bridge_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(tmp.join("src/main/java/com/example")).unwrap();
+        std::fs::write(
+            tmp.join("src/main/java/com/example/App.java"),
+            "class App {}",
+        )
+        .unwrap();
+        std::fs::create_dir_all(tmp.join("svc/src/main/java/com/svc")).unwrap();
+        std::fs::write(
+            tmp.join("svc/src/main/java/com/svc/Handler.java"),
+            "class Handler {}",
+        )
+        .unwrap();
+
+        assert_eq!(
+            JavaModuleBridge::slash(Path::new("src\\main\\java\\App.java")),
+            "src/main/java/App.java"
+        );
+
+        let mut bridge = JavaModuleBridge::new(&tmp);
+        assert_eq!(
+            bridge.resolve_class("com.example.App").as_deref(),
+            Some("src/main/java/com/example/App.java")
+        );
+        assert_eq!(bridge.resolve_class("com.missing.None"), None);
+
+        let mut ws = autopsy_workspace_registry::MonorepoWorkspace::new(&tmp);
+        ws.packages.insert(
+            "svc".to_string(),
+            autopsy_workspace_registry::MonorepoPackage {
+                name: "svc".to_string(),
+                relative_path: "svc".to_string(),
+                manifest_file: "svc/pom.xml".to_string(),
+                internal_dependencies: std::collections::BTreeSet::new(),
+            },
+        );
+        bridge.monorepo = Some(ws);
+        assert_eq!(
+            bridge.resolve_class("com.svc.Handler").as_deref(),
+            Some("svc/src/main/java/com/svc/Handler.java")
+        );
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_java_types_inheritance_calls_contracts_and_empty() {
+        let adapter = JavaAdapter::new();
+        let ctx = ParseContext::new(".");
+
+        let empty_parsed = ParsedFile {
+            file: FileUnit {
+                path: "Empty.java".to_string(),
+                language: "java".to_string(),
+                content_hash: "empty".to_string(),
+                is_generated: false,
+            },
+            syntax_valid: true,
+            coverage: CoverageState::Verified,
+            diagnostics: Vec::new(),
+            dynamic_constructs: Vec::new(),
+            raw_ast_summary: None,
+            source_content: Some(String::new()),
+        };
+        assert!(adapter.extract_symbols(&empty_parsed).unwrap().is_empty());
+        assert!(
+            adapter
+                .extract_edges(&empty_parsed, &BTreeMap::new())
+                .unwrap()
+                .is_empty()
+        );
+        assert!(adapter.extract_contracts(&empty_parsed).unwrap().is_empty());
+
+        let pkg_only = FileUnit {
+            path: "PkgOnly.java".to_string(),
+            language: "java".to_string(),
+            content_hash: "pkg".to_string(),
+            is_generated: false,
+        };
+        let parsed_pkg = adapter
+            .parse(&ctx, &pkg_only, "package com.only;\n")
+            .unwrap();
+        let pkg_syms = adapter.extract_symbols(&parsed_pkg).unwrap();
+        assert_eq!(pkg_syms.len(), 1);
+        assert!(pkg_syms[0].qualified_name.contains("com.only"));
+
+        let comment_only = FileUnit {
+            path: "CommentOnly.java".to_string(),
+            language: "java".to_string(),
+            content_hash: "comment".to_string(),
+            is_generated: false,
+        };
+        let parsed_comment = adapter.parse(&ctx, &comment_only, "// empty\n").unwrap();
+        let default_syms = adapter.extract_symbols(&parsed_comment).unwrap();
+        assert_eq!(default_syms.len(), 1);
+        assert!(default_syms[0].qualified_name.contains("default"));
+
+        let source = r#"
+package com.example.core;
+
+public interface Greeter {
+    String greet(String name);
+}
+
+enum Level {
+    LOW,
+    HIGH
+}
+
+public class Child extends Base implements Greeter, Runnable {
+    protected String helper(int n) {
+        return String.valueOf(n);
+    }
+
+    private void internal() {}
+
+    public String greet(String name) {
+        Helper h = new Helper();
+        return helper(name.length());
+    }
+
+    public static class Nested {
+        public void run() {}
+    }
+}
+"#;
+        let file = FileUnit {
+            path: "Child.java".to_string(),
+            language: "java".to_string(),
+            content_hash: "hashj2".to_string(),
+            is_generated: false,
+        };
+        let parsed = adapter.parse(&ctx, &file, source).unwrap();
+        let symbols = adapter.extract_symbols(&parsed).unwrap();
+        assert!(symbols.iter().any(|s| s.kind == "interface"));
+        assert!(symbols.iter().any(|s| s.kind == "enum"));
+        assert!(
+            symbols
+                .iter()
+                .any(|s| s.qualified_name.contains("Child.Nested"))
+        );
+        assert!(
+            symbols
+                .iter()
+                .any(|s| s.visibility == Visibility::Protected)
+        );
+        assert!(symbols.iter().any(|s| s.visibility == Visibility::Private));
+
+        let mut sym_index = BTreeMap::new();
+        sym_index.insert(
+            "Child.java::helper".to_string(),
+            SymbolId::new("Child.java#method:helper"),
+        );
+        let edges = adapter.extract_edges(&parsed, &sym_index).unwrap();
+        assert!(
+            edges
+                .iter()
+                .any(|e| { e.kind == EdgeKind::Inherits && e.provenance == "class_extends" })
+        );
+        assert!(
+            edges
+                .iter()
+                .any(|e| { e.kind == EdgeKind::Inherits && e.provenance == "class_implements" })
+        );
+        assert!(edges.iter().any(|e| {
+            e.kind == EdgeKind::Calls && e.target.as_str() == "Child.java#method:helper"
+        }));
+        assert!(
+            edges
+                .iter()
+                .any(|e| { e.kind == EdgeKind::Calls && e.provenance == "constructor_call" })
+        );
+
+        let contracts = adapter.extract_contracts(&parsed).unwrap();
+        assert!(contracts.iter().any(|c| {
+            c.owner.as_str().ends_with("#method:greet")
+                && c.inputs == vec!["String".to_string()]
+                && c.output.as_deref() == Some("String")
+        }));
+    }
 }
