@@ -15,7 +15,8 @@ This matrix is current as of 2026-12-13 (Phase 9 row updated per evidence 133) a
 | 6 | G6 agent-gated verification & forensic closure | COMPLETE | Evidence 120, 121, 122, 123, 124; G6 gate passed | Windows/Linux/macOS full serial workspace verified; 100-run determinism |
 | 7 | G7 cross-platform determinism & multi-arch | COMPLETE | Evidence 125, 126, 127; 500/500 runs byte-identical across 5 platform/arch | All 5 platform/arch combinations verified; 100-run determinism |
 | 8 | G8 native Electron CI & production readiness | COMPLETE | Evidence 128, 129, 130, 131; 12/12 installers; 180/180 smoke tests | Windows/macOS/Linux installers verified; SBOM, signatures, SLSA |
-| 9 | G9 real tests, coverage & falsification | PARTIAL | Evidence 110 (honest baseline), Evidence 133 (2026-12-13 closures); `docs/tests/BEHAVIORAL_COVERAGE_MATRIX.md` | Playwright per-PR scope green & gated (a11y 17/1skip, states 37/1skip); mutation measured **93.16%** subset with ≥80% CI gate; C/C++ adapters, git alternates/shallow, real benches landed. Remaining: line coverage 65.46% vs 95% target, weekly Playwright suites, Electron CI baseline, full-workspace mutation |
+| 9 | G9 real tests, coverage & falsification | PARTIAL (line coverage gate met) | Evidence 110 (Rounds 1–18: **`95.73%`** workspace `lcov`, `69,336/72,427`), Evidence 133 (`133-phase9-playwright-mutation-adapters.md`); `docs/tests/BEHAVIORAL_COVERAGE_MATRIX.md` | Line coverage clears 95.00% gate (36/41 crates ≥ 95%, 9 at 100%); Playwright per-PR scope green & gated; mutation **93.16%** subset with ≥80% CI gate. Remaining: weekly Playwright suites, Electron CI baseline, full-workspace mutation |
+| 10 | G10/G9 performance, resource budgets & honest measurement | VERIFIED (bounded scope) | Evidence 132, 134; CI `performance-gate` green (`49067671937`, `49141353727`, `50270244943`) | Packed p95 `12.47 ms`, loose `28.64 ms` (CI Linux), SSE `0.043 ms`, browse `0.280 ms`, SIM2000 `0.787 ms`; cold local Windows loose AV-scan limit & `gpu: not measured` recorded |
 
 ## Phase 3 strict timing evidence
 
@@ -37,7 +38,8 @@ native runners in run 80:
 | 6 | Evidence 120, 121, 122, 123, 124; `docs/evidence/120-evaluation.md` | G6 | COMPLETE |
 | 7 | Evidence 125, 126, 127; `docs/evidence/125-cross-platform-determinism.md` | G7 | COMPLETE |
 | 8 | Evidence 128, 129, 130, 131; `docs/evidence/130-evidence.md` | G8 | COMPLETE |
-| 9 | Evidence 110 + 133; `docs/evidence/133-phase9-playwright-mutation-adapters.md` | G9 | PARTIAL |
+| 9 | Evidence 110 + 133; `docs/evidence/133-phase9-playwright-mutation-adapters.md` | G9 | PARTIAL (95.73% line gate met) |
+| 10 | Evidence 132 + 134; `docs/evidence/134-phase10-closeout.md` | G10/G9 | VERIFIED |
 
 ## Phase 3 strict timing evidence
 

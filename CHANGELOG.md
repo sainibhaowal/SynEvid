@@ -1,5 +1,10 @@
 ## Unreleased
 
+### Phase 10 Gate G10/G9 paperwork close-out & legacy `dashboard.html` removal (2026-12-19)
+
+- Removed legacy `apps/synevid-ui/src/dashboard.html` fallback (`e061800`); `GET /dashboard` and `/index.html` now return `404` while `GET /` serves JSON discovery (`apps/web` is the real UI).
+- Completed Phase 10 §12 Gate G10/G9 checklist sign-off (`Resource/6.1 Fixing/11_PHASE_10_PERFORMANCE_RESOURCE_BUDGETS.md`), updated `P10-02` in `docs/requirements/TRACEABILITY.md`, and updated `docs/reports/02_PHASE_STATUS_MATRIX.md` (Phase 9 line-coverage gate `95.73%` + Phase 10 `VERIFIED`).
+
 ### Final workspace `lcov` verification: **`95.73%`** (`69,336/72,427`) + 5 CLI/TUI bug fixes (2026-12-19)
 
 - Fixed all 5 documented bugs from Round 16: `tui.rs` (`Tab`/`BackTab` cycle `% 6` + `Char('6')` for Analytics, un-shadowed Analytics sub-tab click handler on rows `6..=8` with findings on `9+`, fixed footer mojibake `â”‚` → `│`, fixed `render_analytics` `"semantic_git_risk"` → `"verified_findings"`), and `workspace.rs` (cloned `entries` before mutating so `handle_workspace_list` detects status changes).
