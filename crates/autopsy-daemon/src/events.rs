@@ -218,6 +218,11 @@ impl EventStore {
         self.next_seq.lock().unwrap().saturating_sub(1)
     }
 
+    /// Number of events currently held in the in-memory live buffer.
+    pub fn buffered_event_count(&self) -> usize {
+        self.memory_buffer.read().len()
+    }
+
     /// Get latest session ID from events
     pub async fn get_latest_session(&self) -> Result<Option<String>, Box<dyn std::error::Error>> {
         let sqlite = self.sqlite.clone();

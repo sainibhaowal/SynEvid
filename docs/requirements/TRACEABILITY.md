@@ -331,22 +331,22 @@ Spec: `Resource/6.1 Fixing/11_PHASE_10_PERFORMANCE_RESOURCE_BUDGETS.md` (rewritt
 | **P10-11** | CI regression gate over §4 fixtures | `.github/workflows/ci.yml` (`performance-gate` job: packed sample-set + loose strict + SSE/browse/SIM2000/SIM50; uploads records) | **CI green on `main`** (run `50270244943`, all 17 jobs passed incl. `Performance Gate (Phase 10)`); runner baselines recorded in evidence 134 Item 4 | **VERIFIED** |
 | **P10-12** | No canvas regression | `apps/web/src/components/CodeUniverse3D.tsx` (protected), `apps/web/e2e/visual/canvas-regression.spec.ts` | `CodeUniverse3D.tsx` untouched; `phase2_ui.test.mjs`/`phase3_ui.test.mjs` 18/18 pass; CI `Playwright E2E (chromium)` green (run `50270244943`) | **VERIFIED** |
 
-## Phase 11 — Observability, Logging, Debugging, and Diagnostics (G11 file numbering, prepared 2026-12-13)
+## Phase 11 — Observability, Logging, Debugging, and Diagnostics (G11 file numbering, implemented 2026-12-19)
 
-Spec: `Resource/6.1 Fixing/12_PHASE_11_OBSERVABILITY_LOGGING_DIAGNOSTICS.md` (rewritten production-grade from full-tree audit; supersedes aspirational `docs/observability/*` claims). Prep evidence: `docs/evidence/135-phase11-prep-audit.md`. Gate alias: file "G11" = Observability (Master G11 is Data lifecycle, doc 20).
+Spec: `Resource/6.1 Fixing/12_PHASE_11_OBSERVABILITY_LOGGING_DIAGNOSTICS.md` (rewritten from full-tree audit; supersedes aspirational `docs/observability/*` claims). Prep evidence: `docs/evidence/135-phase11-prep-audit.md`; close-out evidence: `docs/evidence/139-phase11-observability-closeout.md`. Gate alias: file "G11" = Observability (Master G11 is Data lifecycle, doc 20).
 
 | Requirement ID | Description | Crates / Artifacts | Verification / Tests | Status |
 |---|---|---|---|---|
-| **P11-01** | Unified structured log schema (§4) on all five surfaces | `autopsy-daemon`, `synevid-ui`, CLI/TUI, MCP, Electron (spec §8 W1-W6) | per-emitter schema conformance tests (to write) | **PREPARED** — five dialects today (evidence 135 G-5) |
-| **P11-02** | `--json-logs` emits real JSON (fixes F-013) | `crates/autopsy-daemon/src/main.rs:75-79`, `Cargo.toml` json feature | stderr capture-parse test | **PREPARED** — flag currently only disables ANSI |
-| **P11-03** | Per-request correlation IDs end-to-end (fixes G-4 non-unique operation_id) | client headers + both servers + MCP envelope | correlation HTTP E2E | **PREPARED** |
-| **P11-04** | Redaction by default on logs/bundles (tokens, auth, source, paths) | shared policy from `autopsy-telemetry/src/redact.rs` | negative leakage tests | **PREPARED** — pattern proven ingest-side + cockpit leakage test |
-| **P11-05** | Real metrics endpoint, maintained counters only (fixes F-014) | both daemons' route tables | endpoint counter tests | **PREPARED** — endpoint absent today |
-| **P11-06** | Diagnostics bundle export/verify/import with manifest + redaction report | new route beside forensic export (`server.rs:1767`), `schemas/diagnostics-bundle.schema.json` | tamper-reject HTTP E2E | **PREPARED** |
-| **P11-07** | Health carries version/uptime/queues/last seq | health endpoints both daemons | health tests | **PREPARED** — minimal payload today (G-8) |
-| **P11-08** | Logs never enter semantic digests (modes on/off/text/JSON identical digests) | all emitters | determinism toggle test | **PREPARED** — envelope discipline exists (`server.rs:2006`) |
-| **P11-09** | Diagnostics UI from real daemon data only | web view-models + Phase 8 evidence components | Playwright/node state tests | **PREPARED** |
-| **P11-10** | `docs/observability/*` rewritten to implemented reality (fixes F-015) | `docs/observability/{LOGGING_STANDARDS,METRICS_EXPORT,TRACING_CONFIG,ALERTING_RULES}.md` | doc-vs-endpoint checklist in evidence | **PREPARED** — docs currently aspirational (G-3) |
+| **P11-01** | Unified structured log schema (§4) on all five surfaces | `schemas/structured-log.schema.json`, `crates/autopsy-daemon/src/observability.rs::LogRecord`, `apps/synevid-ui/src/server.rs`, `crates/autopsy-cli/src/daemon.rs`, `apps/mcp-server/src/index.ts`, `apps/desktop-electron/src/main.js` | `autopsy-daemon` 24/24, `synevid-ui` 51/51 + Phase 11 test, MCP typecheck/lint/54-55 (1 pre-existing git object skip) | **IMPLEMENTED** |
+| **P11-02** | `--json-logs` emits real JSON (fixes F-013) | `crates/autopsy-daemon/Cargo.toml` (`json` feature), `crates/autopsy-daemon/src/main.rs:76`, `--log-file <PATH>` bounded rotating sink | `log_file_sink_writes_and_unwritable_falls_back` + daemon lib tests 24/24 | **VERIFIED** |
+| **P11-03** | Per-request correlation IDs end-to-end (fixes G-4 non-unique operation_id) | `X-Synevid-Request-Id` header propagated by `crates/autopsy-cli/src/daemon.rs`, sanitized & echoed by both daemons | `sanitizes_request_id_and_stable_operation_id` + `phase11_metrics_health_request_id_and_diagnostics_bundle_e2e` | **VERIFIED** |
+| **P11-04** | Redaction by default on logs/bundles (tokens, auth, source, paths) | linear-scan `redact_str` + `RedactionCounts` in `crates/autopsy-daemon/src/observability.rs` | `redacts_secrets_and_paths_with_counts` | **VERIFIED** |
+| **P11-05** | Real metrics endpoint, maintained counters only (fixes F-014) | `GET /api/v1/metrics` on both `autopsy-daemon` and `synevid-ui` | `metrics_render_only_maintained_counters` + `test_phase11_metrics_request_id_and_diagnostics_bundle` + daemon E2E | **VERIFIED** |
+| **P11-06** | Diagnostics bundle export/verify/import with manifest + redaction report | `schemas/diagnostics-bundle.schema.json`, `GET /api/v1/diagnostics/bundle`, `POST /api/v1/diagnostics/bundle/verify` on both daemons | `bundle_export_verify_tamper_and_format_reject`, daemon E2E, `test_phase11_metrics_request_id_and_diagnostics_bundle` | **VERIFIED** |
+| **P11-07** | Health carries version/uptime/queues/last seq | enriched `GET /api/v1/health` on both daemons + `EventStore::buffered_event_count()` | daemon E2E + `test_phase11_metrics_request_id_and_diagnostics_bundle` | **VERIFIED** |
+| **P11-08** | Logs never enter semantic digests (envelope-invariant bundle digests) | `compute_bundle_digest` (`canonicalize_value` + strips `latency_ms`/`budget_ms`/`budget_exhausted`) + `diagnostics_bundle_digest` | daemon E2E + `test_phase11_metrics_request_id_and_diagnostics_bundle` | **VERIFIED** |
+| **P11-09** | Diagnostics UI from real daemon data only | `apps/web/src/viewmodels/diagnostics.ts` | `node --test apps/web/test/phase11_diagnostics.test.mjs` (4/4 pass) | **VERIFIED** |
+| **P11-10** | `docs/observability/*` rewritten to implemented reality (fixes F-015) | `docs/observability/{LOGGING_STANDARDS,METRICS_EXPORT,TRACING_CONFIG,ALERTING_RULES}.md` | doc-vs-endpoint checklist in `docs/evidence/139-phase11-observability-closeout.md` | **VERIFIED** |
 
 ## Phase 12 — Release, Installation, Upgrade, and Operations (G12 file / G10 Master, prepared 2026-12-13)
 

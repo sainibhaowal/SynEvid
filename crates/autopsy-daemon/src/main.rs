@@ -54,6 +54,10 @@ struct Args {
     /// Enable structured JSON logging
     #[arg(long)]
     json_logs: bool,
+
+    /// Optional bounded rotating log file sink (stderr remains default)
+    #[arg(long)]
+    log_file: Option<PathBuf>,
 }
 
 #[tokio::main]
@@ -142,12 +146,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ..Default::default()
     };
 
+    let metrics = std::sync::Arc::new(autopsy_daemon::observability::MetricsRegistry::new());
+    if let Some(log_path) = args.log_file.clone() {
+        metrics.set_log_file(Some(log_path));
+    }
+
     let state = autopsy_daemon::AppState {
         config,
         event_store,
         runtime_manager,
         repository_manager,
         loopback_auth,
+        metrics,
     };
 
     // Build router

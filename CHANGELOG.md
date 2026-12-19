@@ -1,5 +1,12 @@
 ## Unreleased
 
+### Phase 11 Observability, Logging, Debugging, and Diagnostics (`G11(file)`, 2026-12-19)
+
+- Added `schemas/structured-log.schema.json` and `schemas/diagnostics-bundle.schema.json`, `crates/autopsy-daemon/src/observability.rs` (unified `LogRecord`, linear-scan `redact_str`, maintained-only Prometheus renderer, bounded `LogTail`, opt-in rotating `--log-file`, canonical `compute_bundle_digest`, read-only `verify_diagnostics_bundle`), and `EventStore::buffered_event_count()`.
+- Added `GET /api/v1/metrics`, `GET /api/v1/diagnostics/bundle`, `POST /api/v1/diagnostics/bundle/verify`, sanitized/echoed `X-Synevid-Request-Id`, and enriched `GET /api/v1/health` on both `autopsy-daemon` and `synevid-ui`. Propagated `X-Synevid-Request-Id` from `autopsy-cli`, switched `apps/mcp-server` logs to §4.1 JSON on stderr, aligned `apps/desktop-electron` stderr forwarding under `SYNEVID_SMOKE=1`, and added `apps/web/src/viewmodels/diagnostics.ts`.
+- Fixed bundle digest mismatch caused by `budget_middleware` injecting `latency_ms`/`budget_ms`/`budget_exhausted` after handler digesting by excluding additive operational envelope fields and canonicalizing JSON key order.
+- Rewrote `docs/observability/{LOGGING_STANDARDS,METRICS_EXPORT,TRACING_CONFIG,ALERTING_RULES}.md` to match implemented reality only. Evidence: `docs/evidence/139-phase11-observability-closeout.md`.
+
 ### Phase 10 Gate G10/G9 paperwork close-out & legacy `dashboard.html` removal (2026-12-19)
 
 - Removed legacy `apps/synevid-ui/src/dashboard.html` fallback (`e061800`); `GET /dashboard` and `/index.html` now return `404` while `GET /` serves JSON discovery (`apps/web` is the real UI).

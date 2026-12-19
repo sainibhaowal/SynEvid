@@ -108,9 +108,22 @@ fn daemon_request_as(
         .ok()
         .filter(|value| !value.trim().is_empty())
         .unwrap_or_default();
+    static CLI_REQUEST_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let request_id = std::env::var("SYNEVID_REQUEST_ID")
+        .ok()
+        .filter(|v| {
+            let t = v.trim();
+            !t.is_empty()
+                && t.len() <= 128
+                && !t.chars().any(|c| c.is_control() || c.is_whitespace())
+        })
+        .unwrap_or_else(|| {
+            let seq = CLI_REQUEST_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            format!("{client_id}#{seq}")
+        });
     let route = route_with_budget(route, resolve_budget_ms_from_env());
     let request = format!(
-        "{method} {route} HTTP/1.1\r\nHost: {DEFAULT_DAEMON_HOST}\r\nConnection: close\r\nContent-Type: application/json\r\nX-Synevid-Client-Id: {client_id}\r\nX-Synevid-Client-Type: {client_type}\r\n{lease_header}Content-Length: {}\r\n{authorization}\r\n{body}",
+        "{method} {route} HTTP/1.1\r\nHost: {DEFAULT_DAEMON_HOST}\r\nConnection: close\r\nContent-Type: application/json\r\nX-Synevid-Client-Id: {client_id}\r\nX-Synevid-Client-Type: {client_type}\r\nX-Synevid-Request-Id: {request_id}\r\n{lease_header}Content-Length: {}\r\n{authorization}\r\n{body}",
         body.len(),
         lease_header = if lease_id.is_empty() {
             String::new()

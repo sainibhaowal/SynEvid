@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synevid.dev/schemas/diagnostics-bundle.schema.json",
+  "title": "SynEvid Diagnostics Bundle (synevid-diagnostics/1)",
+  "description": "Bounded, redacted, digest-verifiable support diagnostics bundle. Import verification is read-only and executes nothing.",
+  "type": "object",
+  "required": [
+    "manifest",
+    "health",
+    "capabilities",
+    "doctor_checks",
+    "log_tail",
+    "recent_operations",
+    "evidence_digest"
+  ],
+  "properties": {
+    "manifest": {
+      "type": "object",
+      "required": ["format", "created_by", "redactions"],
+      "properties": {
+        "format": { "const": "synevid-diagnostics/1" },
+        "created_by": { "type": "string", "minLength": 1 },
+        "redactions": {
+          "type": "object",
+          "additionalProperties": { "type": "integer", "minimum": 0 }
+        }
+      },
+      "additionalProperties": true
+    },
+    "health": { "type": "object" },
+    "capabilities": { "type": "object" },
+    "doctor_checks": { "type": "array" },
+    "log_tail": { "type": "array", "maxItems": 200 },
+    "recent_operations": { "type": "array", "maxItems": 200 },
+    "evidence_digest": {
+      "type": "string",
+      "pattern": "^blake3:[0-9a-f]{64}$"
+    }
+  },
+  "additionalProperties": false
+}

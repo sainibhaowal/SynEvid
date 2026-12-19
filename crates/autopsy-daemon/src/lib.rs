@@ -11,6 +11,7 @@ pub mod config;
 pub mod error;
 pub mod events;
 pub mod handlers;
+pub mod observability;
 pub mod repository;
 pub mod runtime;
 pub mod server;
@@ -23,6 +24,7 @@ pub struct AppState {
     pub runtime_manager: std::sync::Arc<crate::runtime::RuntimeManager>,
     pub repository_manager: std::sync::Arc<crate::repository::RepositoryManager>,
     pub loopback_auth: std::sync::Arc<crate::auth::LoopbackAuth>,
+    pub metrics: crate::observability::SharedMetrics,
 }
 
 pub use crate::error::AppError;

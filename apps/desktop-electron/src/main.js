@@ -1106,9 +1106,10 @@ async function ensureWebCockpit() {
         });
       }
       if (webProcess.stderr) {
+        // Phase 11 W6: forward child stderr verbatim to preserve structured JSON correlation.
         webProcess.stderr.on('data', (chunk) => {
           if (process.env.SYNEVID_SMOKE === '1') {
-            console.error(`[SynEvid Desktop] Cockpit stderr: ${chunk.toString().trim()}`);
+            process.stderr.write(chunk);
           }
         });
       }

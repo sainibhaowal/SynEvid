@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://synevid.dev/schemas/structured-log.schema.json",
+  "title": "SynEvid Structured Log Record (v1)",
+  "description": "Unified operational log record emitted across autopsy-daemon, synevid-ui, autopsy-cli, mcp-server, and desktop-electron. Operational fields never enter semantic digests.",
+  "type": "object",
+  "required": [
+    "timestamp",
+    "severity",
+    "class",
+    "component",
+    "component_version",
+    "operation_id",
+    "request_id",
+    "status",
+    "budget_exhausted",
+    "truncated",
+    "message"
+  ],
+  "properties": {
+    "timestamp": { "type": "string", "minLength": 1 },
+    "severity": {
+      "type": "string",
+      "enum": ["trace", "debug", "info", "warn", "error"]
+    },
+    "class": {
+      "type": "string",
+      "enum": [
+        "audit",
+        "analysis",
+        "lifecycle",
+        "transport",
+        "performance",
+        "security",
+        "diagnostic"
+      ]
+    },
+    "component": {
+      "type": "string",
+      "enum": [
+        "autopsy-daemon",
+        "synevid-ui",
+        "autopsy-cli",
+        "mcp-server",
+        "desktop-electron"
+      ]
+    },
+    "component_version": { "type": "string", "minLength": 1 },
+    "operation_id": { "type": "string", "minLength": 1 },
+    "request_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+    "client_id": { "type": ["string", "null"] },
+    "client_type": { "type": ["string", "null"] },
+    "repository_id": { "type": ["string", "null"] },
+    "snapshot_id": { "type": ["string", "null"] },
+    "session_id": { "type": ["string", "null"] },
+    "workflow_id": { "type": ["string", "null"] },
+    "event_seq": { "type": ["integer", "null"] },
+    "status": { "type": "string", "minLength": 1 },
+    "error_code": { "type": ["string", "null"] },
+    "duration_ms": { "type": ["number", "null"] },
+    "budget_ms": { "type": ["number", "null"] },
+    "budget_exhausted": { "type": "boolean" },
+    "coverage_state": { "type": ["string", "null"] },
+    "truncated": { "type": "boolean" },
+    "result_digest": { "type": ["string", "null"] },
+    "message": { "type": "string" }
+  },
+  "additionalProperties": false
+}

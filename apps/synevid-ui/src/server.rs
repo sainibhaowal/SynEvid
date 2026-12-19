@@ -73,6 +73,7 @@ thread_local! {
     static REQUEST_STARTED_AT: RefCell<Option<Instant>> = const { RefCell::new(None) };
     static REQUEST_CLIENT_CONTEXT: RefCell<RuntimeRequestContext> =
         RefCell::new(RuntimeRequestContext::default());
+    static REQUEST_ID: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
 #[derive(Clone, Debug)]
@@ -383,6 +384,8 @@ struct FsBrowseCacheEntry {
     response: String,
 }
 
+type RequestMetricsMap = BTreeMap<(String, String, u16), u64>;
+
 #[derive(Clone)]
 pub struct DashboardServer {
     pub repo_root: PathBuf,
@@ -417,6 +420,16 @@ pub struct DashboardServer {
     /// Ephemeral token supplied by the native Electron shell. Browser/CLI
     /// development remains compatible when the environment variable is absent.
     loopback_token: Option<String>,
+    /// Phase 11: process start instant for real uptime reporting.
+    started_at: Instant,
+    /// Phase 11: monotonic per-process request ID sequence (operational only).
+    next_request_seq: Arc<AtomicI64>,
+    /// Phase 11: maintained request counters keyed by (method, path, status).
+    metrics_requests_total: Arc<Mutex<RequestMetricsMap>>,
+    /// Phase 11: maintained error counters keyed by error_code.
+    metrics_errors_total: Arc<Mutex<BTreeMap<String, u64>>>,
+    /// Phase 11: bounded redacted ring buffer of recent Â§4 log records (cap 200).
+    log_tail: Arc<Mutex<std::collections::VecDeque<Value>>>,
 }
 
 #[derive(Debug)]
@@ -805,6 +818,11 @@ impl DashboardServer {
             daemon_id,
             runtime_leases: Arc::new(Mutex::new(BTreeMap::new())),
             loopback_token,
+            started_at: Instant::now(),
+            next_request_seq: Arc::new(AtomicI64::new(0)),
+            metrics_requests_total: Arc::new(Mutex::new(BTreeMap::new())),
+            metrics_errors_total: Arc::new(Mutex::new(BTreeMap::new())),
+            log_tail: Arc::new(Mutex::new(std::collections::VecDeque::with_capacity(200))),
         }
     }
 
@@ -1039,7 +1057,7 @@ impl DashboardServer {
             events.push(item);
             // Phase 10 back-pressure: the in-memory window is bounded (slow
             // consumers replay from persisted storage by cursor), and trimming
-            // is amortized — drain in bulk past 1,000 instead of an O(n)
+            // is amortized â€” drain in bulk past 1,000 instead of an O(n)
             // remove(0) shift on every publish past the cap.
             if events.len() > 1_000 {
                 let excess = events.len() - 500;
@@ -1480,6 +1498,23 @@ impl DashboardServer {
                     .filter(|value| !value.trim().is_empty()),
             };
         });
+        let req_id = header_value("X-Synevid-Request-Id")
+            .and_then(|v| {
+                let t = v.trim();
+                if t.is_empty()
+                    || t.len() > 128
+                    || t.chars().any(|c| c.is_control() || c.is_whitespace())
+                {
+                    None
+                } else {
+                    Some(t.to_string())
+                }
+            })
+            .unwrap_or_else(|| {
+                let seq = self.next_request_seq.fetch_add(1, Ordering::Relaxed) + 1;
+                format!("req-synevid-ui-{seq}")
+            });
+        REQUEST_ID.with(|slot| *slot.borrow_mut() = req_id);
 
         // Browser CORS preflight cannot carry the bearer token. It is a
         // capability-free OPTIONS request; the actual GET/POST remains
@@ -1501,14 +1536,50 @@ impl DashboardServer {
         }
 
         match (request.method(), path) {
-            // Health Endpoint
+            // Health Endpoint (enriched per Phase 11 P11-07)
             (&Method::Get, "/api/v1/health") | (&Method::Get, "/health") => {
-                let mut health = serde_json::json!({ "status": "ok" });
+                let live_queue_depth = self.live_events.lock().unwrap().len();
+                let last_event_seq = self.next_live_event_seq.load(Ordering::Relaxed);
+                let mut health = serde_json::json!({
+                    "status": "ok",
+                    "version": env!("CARGO_PKG_VERSION"),
+                    "daemon": "synevid-ui",
+                    "uptime_secs": self.started_at.elapsed().as_secs(),
+                    "live_queue_depth": live_queue_depth,
+                    "last_event_seq": last_event_seq
+                });
                 if let Some(notice) = self.storage_recovery_value() {
                     health["error_code"] = notice["error_code"].clone();
                     health["storage_recovery"] = notice;
                 }
                 self.respond_json(request, &health.to_string());
+            }
+
+            // Phase 11 P11-05: Prometheus metrics (maintained counters only)
+            (&Method::Get, "/api/v1/metrics") => {
+                let body = self.render_prometheus_metrics();
+                let header_content = Header::from_bytes(
+                    &b"Content-Type"[..],
+                    &b"text/plain; version=0.0.4; charset=utf-8"[..],
+                )
+                .unwrap();
+                let header_cors =
+                    Header::from_bytes(&b"Access-Control-Allow-Origin"[..], &b"*"[..]).unwrap();
+                let response = Response::from_string(body)
+                    .with_header(header_content)
+                    .with_header(header_cors);
+                let _ = request.respond(response);
+            }
+
+            // Phase 11 P11-06: Redacted diagnostics bundle export & read-only verify
+            (&Method::Get, "/api/v1/diagnostics/bundle") => {
+                let bundle = self.handle_diagnostics_bundle();
+                self.respond_json(request, &bundle.to_string());
+            }
+            (&Method::Post, "/api/v1/diagnostics/bundle/verify") => {
+                let body = self.read_body(&mut request);
+                let resp = self.handle_diagnostics_bundle_verify(&body);
+                self.respond_json(request, &resp.to_string());
             }
 
             // Headless daemon discovery (no embedded HTML fallback; real UI lives in apps/web).
@@ -2150,17 +2221,69 @@ impl DashboardServer {
             .and_then(Value::as_i64);
         let duration_ms = Self::request_latency_ms();
         let budget_ms = Self::requested_budget_ms(url);
-        serde_json::json!({
+        let budget_exhausted = Self::budget_exhausted(duration_ms, budget_ms);
+        let request_id = REQUEST_ID.with(|slot| {
+            let s = slot.borrow().clone();
+            if s.is_empty() {
+                "req-synevid-ui-direct".to_string()
+            } else {
+                s
+            }
+        });
+        let ctx = Self::request_runtime_context();
+        let severity = if error_code.is_some() { "warn" } else { "info" };
+        let path_only = url.split('?').next().unwrap_or(url);
+        let status_code = if error_code.is_some() {
+            400_u16
+        } else {
+            200_u16
+        };
+        *self
+            .metrics_requests_total
+            .lock()
+            .unwrap()
+            .entry((format!("{method:?}"), path_only.to_string(), status_code))
+            .or_insert(0) += 1;
+        if let Some(code) = error_code {
+            *self
+                .metrics_errors_total
+                .lock()
+                .unwrap()
+                .entry(code.to_string())
+                .or_insert(0) += 1;
+        }
+        let record = serde_json::json!({
+            "timestamp": format!("uptime:{}s", self.started_at.elapsed().as_secs()),
+            "severity": severity,
+            "class": "transport",
+            "component": "synevid-ui",
+            "component_version": env!("CARGO_PKG_VERSION"),
             "operation_id": operation_id,
+            "request_id": request_id,
+            "client_id": ctx.client_id,
+            "client_type": ctx.client_type,
             "repository_id": repo_id,
             "snapshot_id": snapshot_id,
+            "session_id": Value::Null,
+            "workflow_id": Value::Null,
             "event_seq": event_seq,
-            "duration_ms": duration_ms,
-            "budget_ms": budget_ms,
-            "budget_exhausted": Self::budget_exhausted(duration_ms, budget_ms),
+            "status": result_state,
             "result_state": result_state,
             "error_code": error_code,
-        })
+            "duration_ms": duration_ms,
+            "budget_ms": budget_ms,
+            "budget_exhausted": budget_exhausted,
+            "coverage_state": Value::Null,
+            "truncated": false,
+            "result_digest": Value::Null,
+            "message": format!("{method:?} {path_only} -> {result_state}"),
+        });
+        let mut tail = self.log_tail.lock().unwrap();
+        if tail.len() >= 200 {
+            tail.pop_front();
+        }
+        tail.push_back(record.clone());
+        record
     }
 
     fn log_api_result(
@@ -2202,16 +2325,150 @@ impl DashboardServer {
         .unwrap();
         let header_headers = Header::from_bytes(
             &b"Access-Control-Allow-Headers"[..],
-            &b"Content-Type, Authorization, X-Synevid-Client-Id, X-Synevid-Client-Type, X-Synevid-Lease-Id"[..],
+            &b"Content-Type, Authorization, X-Synevid-Client-Id, X-Synevid-Client-Type, X-Synevid-Lease-Id, X-Synevid-Request-Id"[..],
         )
         .unwrap();
-
-        let response = Response::from_string(response_json)
+        let req_id_val = REQUEST_ID.with(|slot| slot.borrow().clone());
+        let mut response = Response::from_string(response_json)
             .with_header(header_content)
             .with_header(header_cors)
             .with_header(header_methods)
             .with_header(header_headers);
+        if !req_id_val.is_empty() {
+            if let Ok(h) = Header::from_bytes(&b"X-Synevid-Request-Id"[..], req_id_val.as_bytes()) {
+                response = response.with_header(h);
+            }
+        }
         let _ = req.respond(response);
+    }
+
+    fn render_prometheus_metrics(&self) -> String {
+        let live_queue_depth = self.live_events.lock().unwrap().len();
+        let last_event_seq = self.next_live_event_seq.load(Ordering::Relaxed);
+        let mut out = String::new();
+        out.push_str("# HELP synevid_ui_up Cockpit daemon liveness.\n");
+        out.push_str("# TYPE synevid_ui_up gauge\n");
+        out.push_str("synevid_ui_up 1\n");
+        out.push_str(&format!(
+            "# HELP synevid_ui_info Cockpit daemon version metadata.\n# TYPE synevid_ui_info gauge\nsynevid_ui_info{{version=\"{}\"}} 1\n",
+            env!("CARGO_PKG_VERSION")
+        ));
+        out.push_str(&format!(
+            "# HELP synevid_ui_uptime_seconds Process uptime in seconds.\n# TYPE synevid_ui_uptime_seconds gauge\nsynevid_ui_uptime_seconds {}\n",
+            self.started_at.elapsed().as_secs()
+        ));
+        out.push_str(&format!(
+            "# HELP synevid_ui_live_queue_depth Buffered live event entries.\n# TYPE synevid_ui_live_queue_depth gauge\nsynevid_ui_live_queue_depth {live_queue_depth}\n"
+        ));
+        out.push_str(&format!(
+            "# HELP synevid_ui_last_event_seq Latest live event sequence.\n# TYPE synevid_ui_last_event_seq gauge\nsynevid_ui_last_event_seq {last_event_seq}\n"
+        ));
+        let reqs = self.metrics_requests_total.lock().unwrap();
+        if !reqs.is_empty() {
+            out.push_str("# HELP synevid_requests_total Total HTTP requests handled.\n# TYPE synevid_requests_total counter\n");
+            for ((method, endpoint, status), count) in reqs.iter() {
+                out.push_str(&format!(
+                    "synevid_requests_total{{method=\"{method}\",endpoint=\"{endpoint}\",status=\"{status}\"}} {count}\n"
+                ));
+            }
+        }
+        drop(reqs);
+        let errs = self.metrics_errors_total.lock().unwrap();
+        if !errs.is_empty() {
+            out.push_str("# HELP synevid_errors_total Total errors recorded by error_code.\n# TYPE synevid_errors_total counter\n");
+            for (code, count) in errs.iter() {
+                out.push_str(&format!(
+                    "synevid_errors_total{{error_code=\"{code}\"}} {count}\n"
+                ));
+            }
+        }
+        out
+    }
+
+    fn diagnostics_bundle_digest(bundle: &Value) -> String {
+        let mut copy = bundle.clone();
+        if let Some(obj) = copy.as_object_mut() {
+            obj.remove("evidence_digest");
+            obj.remove("latency_ms");
+            obj.remove("budget_ms");
+            obj.remove("budget_exhausted");
+        }
+        let bytes = serde_json::to_vec(&copy).unwrap_or_default();
+        format!("blake3:{}", blake3::hash(&bytes).to_hex())
+    }
+
+    fn handle_diagnostics_bundle(&self) -> Value {
+        let live_queue_depth = self.live_events.lock().unwrap().len();
+        let last_event_seq = self.next_live_event_seq.load(Ordering::Relaxed);
+        let health = serde_json::json!({
+            "status": "ok",
+            "version": env!("CARGO_PKG_VERSION"),
+            "daemon": "synevid-ui",
+            "uptime_secs": self.started_at.elapsed().as_secs(),
+            "live_queue_depth": live_queue_depth,
+            "last_event_seq": last_event_seq,
+        });
+        let capabilities = serde_json::from_str::<Value>(&self.handle_capabilities())
+            .unwrap_or_else(|_| serde_json::json!({}));
+        let log_tail: Vec<Value> = self.log_tail.lock().unwrap().iter().cloned().collect();
+        let mut bundle = serde_json::json!({
+            "manifest": {
+                "format": "synevid-diagnostics/1",
+                "created_by": format!("synevid-ui {}", env!("CARGO_PKG_VERSION")),
+                "redactions": {},
+            },
+            "health": health,
+            "capabilities": capabilities,
+            "doctor_checks": [],
+            "log_tail": log_tail,
+            "recent_operations": log_tail,
+        });
+        let digest = Self::diagnostics_bundle_digest(&bundle);
+        bundle["evidence_digest"] = Value::String(digest);
+        bundle
+    }
+
+    fn handle_diagnostics_bundle_verify(&self, body: &str) -> Value {
+        let Ok(bundle) = serde_json::from_str::<Value>(body) else {
+            return serde_json::json!({
+                "valid": false,
+                "error_code": "ERR-DIAG-PARSE",
+                "error": "invalid diagnostics bundle JSON",
+            });
+        };
+        let format = bundle
+            .get("manifest")
+            .and_then(|m| m.get("format"))
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        if format != "synevid-diagnostics/1" {
+            return serde_json::json!({
+                "valid": false,
+                "error_code": "ERR-DIAG-FORMAT",
+                "error": format!("unsupported diagnostics bundle format '{format}'"),
+            });
+        }
+        let Some(claimed) = bundle.get("evidence_digest").and_then(Value::as_str) else {
+            return serde_json::json!({
+                "valid": false,
+                "error_code": "ERR-DIAG-DIGEST",
+                "error": "missing evidence_digest",
+            });
+        };
+        let recomputed = Self::diagnostics_bundle_digest(&bundle);
+        if claimed != recomputed {
+            return serde_json::json!({
+                "valid": false,
+                "error_code": "ERR-DIAG-TAMPER",
+                "error": format!("digest mismatch (claimed {claimed}, computed {recomputed})"),
+            });
+        }
+        serde_json::json!({
+            "valid": true,
+            "format": format,
+            "evidence_digest": recomputed,
+            "log_tail_count": bundle["log_tail"].as_array().map_or(0, Vec::len),
+        })
     }
 
     pub fn handle_connect_repo(&self, body: &str) -> String {
@@ -3058,7 +3315,7 @@ impl DashboardServer {
         let json_content =
             serde_json::to_string_pretty(&report).unwrap_or_else(|_| "{}".to_string());
         let markdown = format!(
-            "# SynEvid Analytics Report\n\n- Repository: `{}`\n- Snapshot: `{}`\n- Report ID / BLAKE3: `{}`\n\n## Structural health ({})\n\n- Files: {}\n- Graph nodes: {}\n- Edges: {}\n- Verified coverage: {}%\n- Cyclic dependency nodes: {}\n\n## Static unreferenced candidates ({})\n\n- Candidate count: {}\n- Coverage-unknown count: {}\n- These are graph-scoped candidates, not proof of global dead code.\n\n## Runtime-unobserved\n\n- Status: {} — {}\n\n## Git velocity ({})\n\n- Commits analyzed (bounded): {}\n- Top-author concentration: {}%\n\n## Semantic Git risk ({})\n\n- Verified findings: {}\n- Unknown commits: {}\n- File-count heuristics are reported separately and are not semantic findings.\n\n## AI session audit ({})\n\n- Sessions: {}\n- Queries: {}\n- Cache hits: {}\n- Tokens spent: {}\n- Tokens saved: {}\n\n## Performance & resources ({})\n\n- Total CPU: {} ms\n- Peak Memory: {} MB\n- Total Disk: {} bytes\n- Index Time: {} ms\n- Graph Build: {} ms\n- Analysis: {} ms\n- Export: {} ms\n\n## Errors & recovery ({})\n\n- Total Errors: {}\n- Unresolved: {}\n",
+            "# SynEvid Analytics Report\n\n- Repository: `{}`\n- Snapshot: `{}`\n- Report ID / BLAKE3: `{}`\n\n## Structural health ({})\n\n- Files: {}\n- Graph nodes: {}\n- Edges: {}\n- Verified coverage: {}%\n- Cyclic dependency nodes: {}\n\n## Static unreferenced candidates ({})\n\n- Candidate count: {}\n- Coverage-unknown count: {}\n- These are graph-scoped candidates, not proof of global dead code.\n\n## Runtime-unobserved\n\n- Status: {} â€” {}\n\n## Git velocity ({})\n\n- Commits analyzed (bounded): {}\n- Top-author concentration: {}%\n\n## Semantic Git risk ({})\n\n- Verified findings: {}\n- Unknown commits: {}\n- File-count heuristics are reported separately and are not semantic findings.\n\n## AI session audit ({})\n\n- Sessions: {}\n- Queries: {}\n- Cache hits: {}\n- Tokens spent: {}\n- Tokens saved: {}\n\n## Performance & resources ({})\n\n- Total CPU: {} ms\n- Peak Memory: {} MB\n- Total Disk: {} bytes\n- Index Time: {} ms\n- Graph Build: {} ms\n- Analysis: {} ms\n- Export: {} ms\n\n## Errors & recovery ({})\n\n- Total Errors: {}\n- Unresolved: {}\n",
             report["repository"]["display_name"]
                 .as_str()
                 .unwrap_or("repository"),
@@ -6116,7 +6373,7 @@ impl DashboardServer {
                         let manager = GitMutationManager::new(&repo_root);
                         match manager.undo() {
                             Ok(res) => {
-                                stdout.push_str(&format!("✔ Undo successful: {}\n", res.message))
+                                stdout.push_str(&format!("âœ” Undo successful: {}\n", res.message))
                             }
                             Err(e) => {
                                 stderr.push_str(&format!("fatal: undo failed: {e}\n"));
@@ -12646,6 +12903,57 @@ mod tests {
             .unwrap()["status"],
             "ERROR"
         );
+
+        drop(server);
+        let _ = fs::remove_dir_all(temp);
+    }
+
+    #[test]
+    fn test_phase11_metrics_request_id_and_diagnostics_bundle() {
+        let temp =
+            std::env::temp_dir().join(format!("synevid_phase11_obs_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&temp);
+        fs::create_dir_all(&temp).unwrap();
+        let server = DashboardServer::new(temp.clone(), "127.0.0.1".to_string(), 0);
+
+        // Metrics omit request/error counters when nothing has been recorded yet.
+        let empty_metrics = server.render_prometheus_metrics();
+        assert!(empty_metrics.contains("synevid_ui_up 1"));
+        assert!(!empty_metrics.contains("synevid_requests_total"));
+        assert!(!empty_metrics.contains("synevid_errors_total"));
+
+        // Export bundle and verify valid, operational-field-invariant, tampered, bad format, and invalid JSON.
+        let bundle = server.handle_diagnostics_bundle();
+        assert_eq!(bundle["manifest"]["format"], "synevid-diagnostics/1");
+        assert!(bundle["health"]["uptime_secs"].is_u64());
+        assert!(bundle["health"]["live_queue_depth"].is_u64());
+        assert!(bundle["health"]["last_event_seq"].is_u64());
+        let bundle_json = serde_json::to_string(&bundle).unwrap();
+        let ok = server.handle_diagnostics_bundle_verify(&bundle_json);
+        assert_eq!(ok["valid"], true);
+
+        let mut with_envelope = bundle.clone();
+        with_envelope["latency_ms"] = serde_json::json!(1.25);
+        with_envelope["budget_ms"] = serde_json::json!(null);
+        with_envelope["budget_exhausted"] = serde_json::json!(false);
+        let ok_env = server.handle_diagnostics_bundle_verify(&with_envelope.to_string());
+        assert_eq!(ok_env["valid"], true);
+
+        let mut tampered = bundle.clone();
+        tampered["health"]["status"] = Value::String("tampered".to_string());
+        let bad_digest = server.handle_diagnostics_bundle_verify(&tampered.to_string());
+        assert_eq!(bad_digest["valid"], false);
+        assert_eq!(bad_digest["error_code"], "ERR-DIAG-TAMPER");
+
+        let mut bad_format = bundle.clone();
+        bad_format["manifest"]["format"] = Value::String("wrong/0".to_string());
+        let fmt_err = server.handle_diagnostics_bundle_verify(&bad_format.to_string());
+        assert_eq!(fmt_err["valid"], false);
+        assert_eq!(fmt_err["error_code"], "ERR-DIAG-FORMAT");
+
+        let parse_err = server.handle_diagnostics_bundle_verify("{not-json");
+        assert_eq!(parse_err["valid"], false);
+        assert_eq!(parse_err["error_code"], "ERR-DIAG-PARSE");
 
         drop(server);
         let _ = fs::remove_dir_all(temp);

@@ -36,6 +36,13 @@ pub fn router(state: AppState) -> Result<axum::Router<AppState>, AppError> {
         .route("/api/v1/files/content", get(repo::file_content))
         // Capabilities
         .route("/api/v1/capabilities", get(capabilities))
+        // Phase 11: real-only Prometheus metrics & digest-verifiable diagnostics bundle
+        .route("/api/v1/metrics", get(metrics_handler))
+        .route("/api/v1/diagnostics/bundle", get(diagnostics_bundle))
+        .route(
+            "/api/v1/diagnostics/bundle/verify",
+            post(diagnostics_bundle_verify),
+        )
         .route_layer(middleware::from_fn_with_state(
             state.loopback_auth.clone(),
             require_loopback_auth,
@@ -49,8 +56,11 @@ pub fn router(state: AppState) -> Result<axum::Router<AppState>, AppError> {
         .route("/{*path}", axum::routing::options(cors_preflight))
         // Root
         .route("/", get(root))
-        // Request ID middleware for correlation across all routes
-        .layer(middleware::from_fn(request_id_middleware))
+        // Request ID + structured logging + metrics middleware for correlation across all routes
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            request_id_middleware,
+        ))
         // Phase 10: performance budget middleware — measures latency and applies
         // budget exhaustion (PASS -> PARTIAL) for all API responses
         .layer(middleware::from_fn(budget_middleware));
@@ -81,16 +91,90 @@ async fn require_loopback_auth(
         .into_response()
 }
 
-/// Health check endpoint
-async fn health_check() -> impl axum::response::IntoResponse {
+/// Health check endpoint (enriched per Phase 11 P11-07)
+async fn health_check(State(state): State<AppState>) -> impl axum::response::IntoResponse {
     use axum::Json;
 
+    let last_event_seq = state.event_store.latest_seq();
+    let live_queue_depth = state.event_store.buffered_event_count();
     Json(json!({
         "status": "ok",
         "version": env!("CARGO_PKG_VERSION"),
         "daemon": "autopsy-daemon",
-        "engine": "offline-deterministic"
+        "engine": "offline-deterministic",
+        "uptime_secs": state.metrics.uptime_secs(),
+        "live_queue_depth": live_queue_depth,
+        "last_event_seq": last_event_seq
     }))
+}
+
+/// Phase 11 P11-05: Prometheus metrics endpoint (maintained counters only).
+async fn metrics_handler(State(state): State<AppState>) -> Response {
+    let last_event_seq = state.event_store.latest_seq();
+    let live_queue_depth = state.event_store.buffered_event_count();
+    let body = state.metrics.render_prometheus(
+        env!("CARGO_PKG_VERSION"),
+        live_queue_depth,
+        last_event_seq,
+    );
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(
+            axum::http::header::CONTENT_TYPE,
+            "text/plain; version=0.0.4; charset=utf-8",
+        )
+        .body(Body::from(body))
+        .unwrap()
+}
+
+/// Phase 11 P11-06: Export bounded, redacted, digest-verifiable diagnostics bundle.
+async fn diagnostics_bundle(State(state): State<AppState>) -> impl axum::response::IntoResponse {
+    let last_event_seq = state.event_store.latest_seq();
+    let live_queue_depth = state.event_store.buffered_event_count();
+    let health = json!({
+        "status": "ok",
+        "version": env!("CARGO_PKG_VERSION"),
+        "daemon": "autopsy-daemon",
+        "uptime_secs": state.metrics.uptime_secs(),
+        "live_queue_depth": live_queue_depth,
+        "last_event_seq": last_event_seq
+    });
+    let caps = json!({
+        "languages": ["TypeScript", "JavaScript", "Python", "Go", "Rust", "Java", "C#"],
+        "diagnostics_bundle": true,
+        "metrics_endpoint": "/api/v1/metrics"
+    });
+    let bundle = state.metrics.build_diagnostics_bundle(
+        "autopsy-daemon",
+        env!("CARGO_PKG_VERSION"),
+        health,
+        caps,
+        vec![],
+    );
+    Json(bundle)
+}
+
+/// Phase 11 P11-06: Verify an imported diagnostics bundle (read-only; executes nothing).
+async fn diagnostics_bundle_verify(Json(bundle): Json<Value>) -> Response {
+    match crate::observability::verify_diagnostics_bundle(&bundle) {
+        Ok(summary) => (StatusCode::OK, Json(summary)).into_response(),
+        Err(msg) => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "valid": false,
+                "error_code": if msg.starts_with("ERR-DIAG-FORMAT") {
+                    "ERR-DIAG-FORMAT"
+                } else if msg.starts_with("ERR-DIAG-TAMPER") {
+                    "ERR-DIAG-TAMPER"
+                } else {
+                    "ERR-DIAG-DIGEST"
+                },
+                "error": msg,
+                "next_action": "Re-export a fresh bundle from GET /api/v1/diagnostics/bundle without modifying it."
+            })),
+        )
+            .into_response(),
+    }
 }
 
 /// Root endpoint
@@ -116,26 +200,81 @@ async fn cors_preflight() -> impl axum::response::IntoResponse {
 /// Request ID header name
 const REQUEST_ID_HEADER: &str = "x-synevid-request-id";
 
-/// Request ID middleware - generates and propagates request IDs for correlation
-async fn request_id_middleware(mut request: Request<Body>, next: Next) -> Response {
-    // Extract or generate request ID
+/// Request ID middleware - sanitizes/generates request IDs, records §4 log records & real metrics.
+async fn request_id_middleware(
+    State(state): State<AppState>,
+    mut request: Request<Body>,
+    next: Next,
+) -> Response {
+    let started = std::time::Instant::now();
+    let method_str = request.method().as_str().to_string();
+    let path_str = request.uri().path().to_string();
+    let operation_id = crate::observability::compute_operation_id(&method_str, &path_str);
+    let budget_ms = parse_budget_ms_from_uri(request.uri());
+
+    // Sanitize inbound request ID; reject empty/oversize/control-char values by regenerating.
     let request_id = request
         .headers()
         .get(REQUEST_ID_HEADER)
         .and_then(|h| h.to_str().ok())
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| format!("req-{}", uuid::Uuid::new_v4().simple()));
+        .and_then(crate::observability::sanitize_request_id)
+        .unwrap_or_else(|| state.metrics.next_request_id("autopsy-daemon"));
 
-    // Store request ID in extensions for handlers to access
     request.extensions_mut().insert(request_id.clone());
 
-    // Run the request
     let mut response = next.run(request).await;
+    let status = response.status().as_u16();
+    let duration_ms = started.elapsed().as_secs_f64() * 1000.0;
+    let budget_exhausted = budget_ms.is_some_and(|b| duration_ms > b);
 
-    // Add request ID to response headers for correlation
-    response
-        .headers_mut()
-        .insert(REQUEST_ID_HEADER, request_id.parse().unwrap());
+    state.metrics.record_request(&method_str, &path_str, status);
+    let error_code = if status == 401 {
+        Some("ERR-AUTH-401".to_string())
+    } else if status >= 400 {
+        Some(format!("ERR-HTTP-{status}"))
+    } else {
+        None
+    };
+    if let Some(code) = &error_code {
+        state.metrics.record_error(code);
+    }
+
+    state.metrics.record_log(crate::observability::LogRecord {
+        timestamp: chrono::Utc::now().to_rfc3339(),
+        severity: if status >= 500 {
+            "error"
+        } else if status >= 400 {
+            "warn"
+        } else {
+            "info"
+        }
+        .to_string(),
+        class: "transport".to_string(),
+        component: "autopsy-daemon".to_string(),
+        component_version: env!("CARGO_PKG_VERSION").to_string(),
+        operation_id,
+        request_id: request_id.clone(),
+        client_id: None,
+        client_type: None,
+        repository_id: None,
+        snapshot_id: None,
+        session_id: None,
+        workflow_id: None,
+        event_seq: Some(state.event_store.latest_seq()),
+        status: if status >= 400 { "ERROR" } else { "OK" }.to_string(),
+        error_code,
+        duration_ms: Some(duration_ms),
+        budget_ms,
+        budget_exhausted,
+        coverage_state: None,
+        truncated: false,
+        result_digest: None,
+        message: format!("{method_str} {path_str} -> {status}"),
+    });
+
+    if let Ok(header_val) = request_id.parse() {
+        response.headers_mut().insert(REQUEST_ID_HEADER, header_val);
+    }
 
     response
 }
@@ -264,6 +403,7 @@ mod tests {
                     .expect("repository manager"),
             ),
             loopback_auth: auth,
+            metrics: Arc::new(crate::observability::MetricsRegistry::new()),
         };
         let app = router(state.clone())
             .expect("daemon router")
@@ -924,6 +1064,7 @@ mod tests {
                     .expect("repos"),
             ),
             loopback_auth: Arc::new(LoopbackAuth::disabled()),
+            metrics: Arc::new(crate::observability::MetricsRegistry::new()),
         };
         let Json(legacy_list) = crate::handlers::repo::list_repos(State(state))
             .await
@@ -1000,5 +1141,161 @@ mod tests {
         let slow_json: Value = serde_json::from_slice(&slow_body).unwrap();
         assert_eq!(slow_json["budget_exhausted"], true);
         assert_eq!(slow_json["verdict"], "PARTIAL");
+    }
+
+    #[tokio::test]
+    async fn phase11_metrics_health_request_id_and_diagnostics_bundle_e2e() {
+        let (app, token, _data_dir) = test_app().await;
+        let auth = format!("Bearer {token}");
+
+        // Metrics requires loopback auth (401 without token).
+        let unauth = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/metrics")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(unauth.status(), StatusCode::UNAUTHORIZED);
+
+        // Two identical health calls get distinct request IDs and enriched fields.
+        let h1 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/health")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let h2 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/health")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let id1 = h1
+            .headers()
+            .get(REQUEST_ID_HEADER)
+            .and_then(|v| v.to_str().ok())
+            .unwrap()
+            .to_string();
+        let id2 = h2
+            .headers()
+            .get(REQUEST_ID_HEADER)
+            .and_then(|v| v.to_str().ok())
+            .unwrap()
+            .to_string();
+        assert_ne!(id1, id2);
+        let h1_json: Value =
+            serde_json::from_slice(&to_bytes(h1.into_body(), 4096).await.unwrap()).unwrap();
+        assert_eq!(h1_json["status"], "ok");
+        assert!(h1_json.get("uptime_secs").is_some());
+        assert!(h1_json.get("live_queue_depth").is_some());
+        assert!(h1_json.get("last_event_seq").is_some());
+
+        // Oversize inbound request ID is regenerated.
+        let oversized = "x".repeat(200);
+        let h3 = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/health")
+                    .header(REQUEST_ID_HEADER, &oversized)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let id3 = h3
+            .headers()
+            .get(REQUEST_ID_HEADER)
+            .and_then(|v| v.to_str().ok())
+            .unwrap();
+        assert_ne!(id3, oversized);
+        assert!(id3.starts_with("req-autopsy-daemon-"));
+
+        // Authenticated metrics reflects real recorded counters.
+        let m = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/metrics")
+                    .header(axum::http::header::AUTHORIZATION, &auth)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(m.status(), StatusCode::OK);
+        let m_text =
+            String::from_utf8(to_bytes(m.into_body(), 16384).await.unwrap().to_vec()).unwrap();
+        assert!(m_text.contains("autopsy_daemon_up 1"));
+        assert!(m_text.contains("autopsy_requests_total"));
+        assert!(m_text.contains("ERR-AUTH-401"));
+
+        // Export diagnostics bundle -> verify OK -> tamper reject -> bad format reject.
+        let b_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/diagnostics/bundle")
+                    .header(axum::http::header::AUTHORIZATION, &auth)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(b_resp.status(), StatusCode::OK);
+        let bundle: Value =
+            serde_json::from_slice(&to_bytes(b_resp.into_body(), 65536).await.unwrap()).unwrap();
+        assert_eq!(bundle["manifest"]["format"], "synevid-diagnostics/1");
+        assert!(bundle["log_tail"].as_array().unwrap().len() >= 4);
+
+        let v_ok = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/diagnostics/bundle/verify")
+                    .header(axum::http::header::AUTHORIZATION, &auth)
+                    .header(axum::http::header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(bundle.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let v_ok_status = v_ok.status();
+        let v_ok_body =
+            String::from_utf8_lossy(&to_bytes(v_ok.into_body(), 4096).await.unwrap()).to_string();
+        assert_eq!(v_ok_status, StatusCode::OK, "verify failed: {v_ok_body}");
+
+        let mut tampered = bundle.clone();
+        tampered["health"]["status"] = json!("forged");
+        let v_bad = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/diagnostics/bundle/verify")
+                    .header(axum::http::header::AUTHORIZATION, &auth)
+                    .header(axum::http::header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(tampered.to_string()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(v_bad.status(), StatusCode::BAD_REQUEST);
+        let v_bad_json: Value =
+            serde_json::from_slice(&to_bytes(v_bad.into_body(), 4096).await.unwrap()).unwrap();
+        assert_eq!(v_bad_json["error_code"], "ERR-DIAG-TAMPER");
     }
 }
