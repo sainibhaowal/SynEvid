@@ -204,4 +204,47 @@ mod tests {
         let parsed: Value = serde_json::from_str(body).unwrap();
         assert_eq!(parsed["result"]["ok"], json!(true));
     }
+
+    #[test]
+    fn rejects_truncated_header_non_utf8_and_invalid_json() {
+        // EOF inside header block
+        let mut truncated = Cursor::new(b"Content-Length: 10\r\n".to_vec());
+        assert_eq!(
+            read_message(&mut truncated).unwrap_err().kind(),
+            std::io::ErrorKind::UnexpectedEof
+        );
+
+        // Non-UTF-8 body
+        let mut bad_utf8 = Cursor::new(b"Content-Length: 2\r\n\r\n\xff\xfe".to_vec());
+        assert_eq!(
+            read_message(&mut bad_utf8).unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData
+        );
+
+        // Non-JSON body
+        let stream = frame("{not json");
+        let mut bad_json = Cursor::new(stream.into_bytes());
+        assert_eq!(
+            read_message(&mut bad_json).unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData
+        );
+    }
+
+    #[test]
+    fn handles_methodless_frame_and_builds_notification() {
+        let stream = frame(r#"{"jsonrpc":"2.0","params":{"x":1}}"#);
+        let mut cursor = Cursor::new(stream.into_bytes());
+        let msg = read_message(&mut cursor).unwrap().unwrap();
+        assert_eq!(
+            msg,
+            Incoming::Notification {
+                method: String::new(),
+                params: json!({ "x": 1 }),
+            }
+        );
+
+        let note = notification("window/logMessage", json!({ "type": 3, "message": "ok" }));
+        assert_eq!(note["method"], json!("window/logMessage"));
+        assert_eq!(note["params"]["message"], json!("ok"));
+    }
 }

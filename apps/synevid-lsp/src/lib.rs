@@ -738,4 +738,192 @@ mod tests {
             "a broken workspace says so instead of pretending: {markdown}"
         );
     }
+
+    #[test]
+    fn did_change_did_close_did_save_and_watched_files_manage_overlay_and_cache() {
+        let root = fixture_repo("lifecycle");
+        let app_path = root.join("src/app.ts");
+        let uri = format!("file://{}", app_path.display());
+
+        let open = json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didOpen",
+            "params": { "textDocument": { "uri": &uri, "languageId": "typescript", "version": 1, "text": "const a = helper();\n" } }
+        })
+        .to_string();
+        let change_full = json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didChange",
+            "params": {
+                "textDocument": { "uri": &uri, "version": 2 },
+                "contentChanges": [{ "text": "const b = helper();\n" }]
+            }
+        })
+        .to_string();
+        let hover_full = json!({
+            "jsonrpc": "2.0",
+            "id": 10,
+            "method": "textDocument/hover",
+            "params": { "textDocument": { "uri": &uri }, "position": { "line": 0, "character": 12 } }
+        })
+        .to_string();
+        // Incremental (range-bearing) change drops overlay so hover falls back to disk.
+        let change_inc = json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didChange",
+            "params": {
+                "textDocument": { "uri": &uri, "version": 3 },
+                "contentChanges": [{
+                    "range": { "start": { "line": 0, "character": 0 }, "end": { "line": 0, "character": 1 } },
+                    "text": "x"
+                }]
+            }
+        })
+        .to_string();
+        // Hover on disk file (app.ts line 0 has "import", no symbol -> null)
+        let hover_disk_miss = json!({
+            "jsonrpc": "2.0",
+            "id": 11,
+            "method": "textDocument/hover",
+            "params": { "textDocument": { "uri": &uri }, "position": { "line": 0, "character": 1 } }
+        })
+        .to_string();
+        let did_save = json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didSave",
+            "params": { "textDocument": { "uri": &uri } }
+        })
+        .to_string();
+        let watched = json!({
+            "jsonrpc": "2.0",
+            "method": "workspace/didChangeWatchedFiles",
+            "params": { "changes": [] }
+        })
+        .to_string();
+        let did_close = json!({
+            "jsonrpc": "2.0",
+            "method": "textDocument/didClose",
+            "params": { "textDocument": { "uri": &uri } }
+        })
+        .to_string();
+        let hover_missing_uri = json!({
+            "jsonrpc": "2.0",
+            "id": 12,
+            "method": "textDocument/hover",
+            "params": { "position": { "line": 0, "character": 0 } }
+        })
+        .to_string();
+        let hover_missing_file = json!({
+            "jsonrpc": "2.0",
+            "id": 13,
+            "method": "textDocument/hover",
+            "params": {
+                "textDocument": { "uri": format!("file://{}/src/does_not_exist.ts", root.display()) },
+                "position": { "line": 0, "character": 0 }
+            }
+        })
+        .to_string();
+        let hover_whitespace = json!({
+            "jsonrpc": "2.0",
+            "id": 14,
+            "method": "textDocument/hover",
+            "params": { "textDocument": { "uri": &uri }, "position": { "line": 1, "character": 0 } }
+        })
+        .to_string();
+
+        // Hover before initialize returns null, and EOF without exit yields exit_code 1.
+        let (frames, outcome) = run_session(
+            &root,
+            &[
+                r#"{"jsonrpc":"2.0","id":1,"method":"textDocument/hover","params":{"textDocument":{"uri":"file:///x.ts"},"position":{"line":0,"character":0}}}"#,
+                r#"{"jsonrpc":"2.0","id":2,"method":"initialize","params":{}}"#,
+                &open,
+                &change_full,
+                &hover_full,
+                &change_inc,
+                &hover_disk_miss,
+                &did_save,
+                &watched,
+                &did_close,
+                &hover_missing_uri,
+                &hover_missing_file,
+                &hover_whitespace,
+            ],
+        );
+        assert_eq!(outcome.exit_code, 1);
+        assert_eq!(response_for(&frames, 1)["result"], Value::Null);
+        assert!(
+            response_for(&frames, 10)["result"]["contents"]["value"]
+                .as_str()
+                .unwrap()
+                .contains("helper")
+        );
+        assert_eq!(response_for(&frames, 11)["result"], Value::Null);
+        assert_eq!(response_for(&frames, 12)["result"], Value::Null);
+        assert_eq!(response_for(&frames, 13)["result"], Value::Null);
+        assert_eq!(response_for(&frames, 14)["result"], Value::Null);
+    }
+
+    #[test]
+    fn resolve_covers_same_file_preference_ambiguous_and_left_of_path() {
+        let root = fixture_repo("resolve-edges");
+        std::fs::write(
+            root.join("src/a.ts"),
+            "export function dup(): number { return 1; }\nexport function outer(): number {\n  function inner(): number { return 2; }\n  return inner();\n}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("src/b.ts"),
+            "export function dup(): number { return 2; }\n",
+        )
+        .unwrap();
+        let mut bridge = EngineBridge::new(root.clone());
+        let artifacts = bridge.ensure().expect("artifacts");
+
+        // Same-file preference picks src/a.ts::dup (line 99 skips Priority 1 declaration match)
+        let dup_words = hover::cursor_words("dup()", 1).unwrap();
+        match hover::resolve(artifacts, Some("src/a.ts"), 99, &dup_words) {
+            Resolution::Exact(sym) => {
+                assert_eq!(sym.range.as_ref().unwrap().path, "src/a.ts");
+            }
+            other => panic!("expected exact same-file hit, got {other:?}"),
+        }
+
+        // Without doc_path, `dup` is ambiguous across src/a.ts and src/b.ts
+        match hover::resolve(artifacts, None, 1, &dup_words) {
+            Resolution::Ambiguous(hits) => assert_eq!(hits.len(), 2),
+            other => panic!("expected ambiguous, got {other:?}"),
+        }
+
+        // Unknown symbol returns Resolution::None
+        let miss = hover::cursor_words("definitelyMissing()", 2).unwrap();
+        assert!(matches!(
+            hover::resolve(artifacts, Some("src/a.ts"), 1, &miss),
+            Resolution::None
+        ));
+
+        // Left-of-path fallback pushes simple_text when absent from candidates
+        let left_words = hover::cursor_words("a.dup.extra", 3).unwrap();
+        assert_eq!(left_words.simple_text, "dup");
+        assert!(matches!(
+            hover::resolve(artifacts, Some("src/a.ts"), 1, &left_words),
+            Resolution::Exact(_)
+        ));
+    }
+
+    #[test]
+    fn helpers_cover_windows_uri_hex_cwd_fallback_and_log_message() {
+        assert_eq!(
+            uri_to_path("file:///c:/proj/src/a%2Fb%2f%zz.ts"),
+            Some(PathBuf::from("c:/proj/src/a/b/%zz.ts"))
+        );
+
+        let fallback = resolve_root(&ServeOptions::default(), &json!({}));
+        assert!(!fallback.as_os_str().is_empty());
+
+        let log = log_message(2, "cache invalidated");
+        assert_eq!(log["method"], json!("window/logMessage"));
+        assert_eq!(log["params"]["type"], json!(2));
+        assert_eq!(log["params"]["message"], json!("cache invalidated"));
+    }
 }

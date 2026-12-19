@@ -641,4 +641,66 @@ mod tests {
         sorted.sort();
         assert_eq!(keys, sorted);
     }
+
+    #[test]
+    fn test_lineage_event_kind_as_str_all_variants() {
+        assert_eq!(LineageEventKind::Renamed.as_str(), "renamed");
+        assert_eq!(LineageEventKind::Moved.as_str(), "moved");
+        assert_eq!(LineageEventKind::Modified.as_str(), "modified");
+        assert_eq!(LineageEventKind::Added.as_str(), "added");
+        assert_eq!(LineageEventKind::Removed.as_str(), "removed");
+    }
+
+    #[test]
+    fn test_pure_removal_skips_similarity_scoring() {
+        let before = vec![entry("src/gone.ts", "export const gone = 1;")];
+        let after = vec![];
+        let events = detect_lineage(&before, &after, &cfg());
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].kind, LineageEventKind::Removed);
+        assert_eq!(events[0].from.as_deref(), Some("src/gone.ts"));
+    }
+
+    #[test]
+    fn test_similarity_multiple_candidates_and_narrow_margin_reasons() {
+        let base = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi";
+        // Two targets both above the similarity threshold -> multi-candidate reason.
+        let before = vec![entry("src/orig.ts", base)];
+        let after = vec![
+            entry("src/cand_a.ts", &format!("{base} one")),
+            entry("src/cand_b.ts", &format!("{base} two")),
+        ];
+        let events = detect_lineage(&before, &after, &cfg());
+        let moved = events
+            .iter()
+            .find(|e| e.kind == LineageEventKind::Moved)
+            .expect("similarity move");
+        assert_eq!(moved.coverage, CoverageState::Partial);
+        let amb = moved.ambiguity.as_ref().expect("ambiguity");
+        assert_eq!(amb.candidates.len(), 1);
+        assert!(amb.reason.contains("candidate target(s)"), "{}", amb.reason);
+
+        // Unique candidate above threshold, runner-up just below threshold so
+        // margin < required margin -> narrow-margin reason.
+        let narrow_cfg = LineageConfig {
+            similarity_threshold: 0.85,
+            similarity_margin: 0.20,
+        };
+        let after_narrow = vec![
+            entry("src/best.ts", &format!("{base} one two")), // 14/16 = 0.875
+            entry("src/runner.ts", &format!("{base} one two three")), // 14/17 = 0.8235
+        ];
+        let events_narrow = detect_lineage(&before, &after_narrow, &narrow_cfg);
+        let moved_narrow = events_narrow
+            .iter()
+            .find(|e| e.kind == LineageEventKind::Moved)
+            .expect("narrow margin move");
+        let amb_narrow = moved_narrow.ambiguity.as_ref().expect("ambiguity");
+        assert!(amb_narrow.candidates.is_empty());
+        assert!(
+            amb_narrow.reason.contains("margin"),
+            "{}",
+            amb_narrow.reason
+        );
+    }
 }

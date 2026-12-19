@@ -1958,4 +1958,493 @@ mod tests {
 
         let _ = fs::remove_dir_all(&root);
     }
+
+    fn zlib_compress(data: &[u8]) -> Vec<u8> {
+        let mut enc = ZlibEncoder::new(Vec::new(), Compression::default());
+        enc.write_all(data).unwrap();
+        enc.finish().unwrap()
+    }
+
+    fn pack_obj_header(type_bits: u8, mut size: u64) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut first = (type_bits << 4) | (size as u8 & 0x0f);
+        size >>= 4;
+        if size != 0 {
+            first |= 0x80;
+        }
+        out.push(first);
+        while size != 0 {
+            let mut b = (size & 0x7f) as u8;
+            size >>= 7;
+            if size != 0 {
+                b |= 0x80;
+            }
+            out.push(b);
+        }
+        out
+    }
+
+    fn encode_ofs_delta_rel(mut rel: u64) -> Vec<u8> {
+        let mut buf = vec![(rel & 0x7f) as u8];
+        rel >>= 7;
+        while rel != 0 {
+            rel -= 1;
+            buf.push(0x80 | (rel & 0x7f) as u8);
+            rel >>= 7;
+        }
+        buf.reverse();
+        buf
+    }
+
+    fn encode_delta_varint(mut n: u64, out: &mut Vec<u8>) {
+        loop {
+            let mut b = (n & 0x7f) as u8;
+            n >>= 7;
+            if n != 0 {
+                b |= 0x80;
+            }
+            out.push(b);
+            if n == 0 {
+                break;
+            }
+        }
+    }
+
+    fn write_idx_v2(pack_dir: &Path, stem: &str, entries: &[(ObjectId, u64)]) {
+        let mut sorted = entries.to_vec();
+        sorted.sort_by_key(|(oid, _)| oid.0);
+        let mut idx = idx_header(2);
+        let mut count = 0u32;
+        let mut cursor = 0usize;
+        for byte in 0u8..=255u8 {
+            while cursor < sorted.len() && sorted[cursor].0.0[0] == byte {
+                count += 1;
+                cursor += 1;
+            }
+            idx.extend_from_slice(&count.to_be_bytes());
+        }
+        for (oid, _) in &sorted {
+            idx.extend_from_slice(&oid.0);
+        }
+        for _ in &sorted {
+            idx.extend_from_slice(&0u32.to_be_bytes());
+        }
+        for (_, off) in &sorted {
+            idx.extend_from_slice(&(*off as u32).to_be_bytes());
+        }
+        idx.extend_from_slice(&[0u8; 40]); // checksums
+        fs::write(pack_dir.join(format!("{stem}.idx")), idx).unwrap();
+    }
+
+    fn write_pack_pair(pack_dir: &Path, stem: &str, pack: &[u8], entries: &[(ObjectId, u64)]) {
+        fs::create_dir_all(pack_dir).unwrap();
+        fs::write(pack_dir.join(format!("{stem}.pack")), pack).unwrap();
+        write_idx_v2(pack_dir, stem, entries);
+    }
+
+    #[test]
+    fn helpers_cover_low_level_errors_and_variants() {
+        assert!(read_u32(&[0; 2], 0).is_err());
+        assert!(read_u64(&[0; 4], 0).is_err());
+        assert_eq!(PackEntryKind::from_bits(4).unwrap(), PackEntryKind::Tag);
+        assert_eq!(PackEntryKind::Commit.type_name(), Some("commit"));
+        assert_eq!(PackEntryKind::Tree.type_name(), Some("tree"));
+        assert_eq!(PackEntryKind::Tag.type_name(), Some("tag"));
+
+        // Non-monotonic fanout returns None in offset_of.
+        let mut fanout = [0u32; 256];
+        fanout[0] = 2;
+        fanout[1] = 1;
+        let idx = PackIndex {
+            oids: vec![ObjectId([1; 20])],
+            offsets: vec![12],
+            fanout,
+        };
+        assert_eq!(idx.offset_of(ObjectId([1; 20])), None);
+
+        // decode_object errors.
+        let zero = ObjectId([0; 20]);
+        assert!(decode_object("tag", b"type commit\n\nbody", zero).is_err());
+        assert!(decode_object("bogus", b"", zero).is_err());
+
+        // parse_commit errors and header-only commit.
+        assert!(parse_commit(&[0xff, 0xfe], zero).is_err());
+        let no_msg = format!("tree {}", zero.to_hex());
+        let c = parse_commit(no_msg.as_bytes(), zero).unwrap();
+        assert_eq!(c.message, "");
+
+        // parse_tree error paths.
+        assert!(parse_tree(b"100644", zero).is_err());
+        assert!(parse_tree(b"\xff file\0", zero).is_err());
+        assert!(parse_tree(b"9999 file\0", zero).is_err());
+        assert!(parse_tree(b"100644 file", zero).is_err());
+        assert!(parse_tree(b"100644 file\0short", zero).is_err());
+
+        // split_loose_header error paths.
+        assert!(split_loose_header(b"blob 3").is_err());
+        assert!(split_loose_header(b"\xff\xfe\0abc").is_err());
+        assert!(split_loose_header(b"blob3\0abc").is_err());
+        assert!(split_loose_header(b"blob xyz\0abc").is_err());
+
+        // inflate_from past end.
+        assert!(inflate_from(&[1, 2], 10, "ctx").is_err());
+    }
+
+    #[test]
+    fn apply_delta_covers_copy_insert_implicit_64k_and_errors() {
+        // Empty delta -> truncated varint.
+        assert!(apply_delta(b"", &[]).is_err());
+        // Varint overflow (10 continuation bytes).
+        assert!(apply_delta(b"", &[0x80; 11]).is_err());
+
+        // Valid copy + insert.
+        let base = b"hello world";
+        let mut d = Vec::new();
+        encode_delta_varint(base.len() as u64, &mut d);
+        encode_delta_varint(12, &mut d);
+        d.push(0x80 | 0x10);
+        d.push(11);
+        d.push(1);
+        d.push(b'!');
+        assert_eq!(apply_delta(base, &d).unwrap(), b"hello world!");
+
+        // Implicit 64 KiB copy size (copy_size == 0).
+        let big = vec![b'a'; 0x10000];
+        let mut d64 = Vec::new();
+        encode_delta_varint(0x10000, &mut d64);
+        encode_delta_varint(0x10000, &mut d64);
+        d64.push(0x80);
+        assert_eq!(apply_delta(&big, &d64).unwrap().len(), 0x10000);
+
+        // Truncated copy offset, truncated copy size.
+        let mut trunc_off = Vec::new();
+        encode_delta_varint(1, &mut trunc_off);
+        encode_delta_varint(1, &mut trunc_off);
+        trunc_off.push(0x80 | 0x01);
+        assert!(apply_delta(b"a", &trunc_off).is_err());
+
+        let mut trunc_sz = Vec::new();
+        encode_delta_varint(1, &mut trunc_sz);
+        encode_delta_varint(1, &mut trunc_sz);
+        trunc_sz.push(0x80 | 0x10);
+        assert!(apply_delta(b"a", &trunc_sz).is_err());
+
+        // Copy out of range.
+        let mut oor = Vec::new();
+        encode_delta_varint(1, &mut oor);
+        encode_delta_varint(5, &mut oor);
+        oor.push(0x80 | 0x10);
+        oor.push(5);
+        assert!(apply_delta(b"a", &oor).is_err());
+
+        // Truncated literal insert.
+        let mut trunc_ins = Vec::new();
+        encode_delta_varint(0, &mut trunc_ins);
+        encode_delta_varint(5, &mut trunc_ins);
+        trunc_ins.push(5);
+        trunc_ins.extend_from_slice(b"ab");
+        assert!(apply_delta(b"", &trunc_ins).is_err());
+
+        // Reserved opcode 0.
+        let mut op0 = Vec::new();
+        encode_delta_varint(0, &mut op0);
+        encode_delta_varint(0, &mut op0);
+        op0.push(0);
+        assert!(apply_delta(b"", &op0).is_err());
+
+        // Output size mismatch.
+        let mut mismatch = Vec::new();
+        encode_delta_varint(0, &mut mismatch);
+        encode_delta_varint(5, &mut mismatch);
+        mismatch.push(1);
+        mismatch.push(b'x');
+        assert!(apply_delta(b"", &mismatch).is_err());
+    }
+
+    #[test]
+    fn repo_discovery_alternates_shallow_packed_refs_and_ref_cycle() {
+        let missing = std::env::temp_dir().join("synevid_definitely_missing_git_dir_xyz");
+        assert!(GitObjectStore::discover(&missing).is_err());
+        assert!(GitObjectStore::open(&missing).is_err());
+
+        // Relative gitdir pointer.
+        let wt = scratch_git_dir("rel_gitdir");
+        let real = wt.join("real_git");
+        fs::create_dir_all(real.join("objects")).unwrap();
+        fs::remove_dir_all(wt.join(".git")).unwrap();
+        fs::write(wt.join(".git"), "gitdir: ./real_git\n").unwrap();
+        assert!(
+            GitObjectStore::discover(&wt)
+                .unwrap()
+                .git_dir()
+                .ends_with("real_git")
+        );
+
+        // Shallow blank line, malformed packed-refs, alternate comments + depth cap.
+        let root = scratch_git_dir("alt_shallow_refs");
+        let git_dir = root.join(".git");
+        fs::write(git_dir.join("shallow"), "\n").unwrap();
+        fs::write(git_dir.join("packed-refs"), "malformed_line\n").unwrap();
+        assert!(GitObjectStore::open(&git_dir).is_err());
+        fs::remove_file(git_dir.join("packed-refs")).unwrap();
+
+        // Build alternate chain exceeding MAX_ALTERNATE_DEPTH (8).
+        let mut prev_obj = git_dir.join("objects");
+        for i in 0..10 {
+            let next_obj = root.join(format!("alt_{i}")).join("objects");
+            fs::create_dir_all(next_obj.join("info")).unwrap();
+            fs::create_dir_all(prev_obj.join("info")).unwrap();
+            let content = format!("# comment\n\n{}\n", next_obj.display());
+            fs::write(prev_obj.join("info/alternates"), content).unwrap();
+            prev_obj = next_obj;
+        }
+        let store = GitObjectStore::open(&git_dir).unwrap();
+        assert_eq!(store.object_dirs.len(), 9); // depth 0..=8
+
+        // Symbolic ref cycle -> depth > 8 error.
+        fs::write(git_dir.join("HEAD"), "ref: refs/heads/loop_a\n").unwrap();
+        fs::create_dir_all(git_dir.join("refs/heads")).unwrap();
+        fs::write(
+            git_dir.join("refs/heads/loop_a"),
+            "ref: refs/heads/loop_b\n",
+        )
+        .unwrap();
+        fs::write(
+            git_dir.join("refs/heads/loop_b"),
+            "ref: refs/heads/loop_a\n",
+        )
+        .unwrap();
+        let mut store = GitObjectStore::open(&git_dir).unwrap();
+        assert!(store.resolve_ref("HEAD").is_err());
+
+        // Tag pointing to a blob -> NotACommit.
+        let blob_oid = compute_object_id("blob", b"not a commit");
+        write_loose_object(&git_dir, blob_oid, "blob", b"not a commit");
+        let tag_body = format!(
+            "object {}\ntype blob\ntag btag\ntagger A <a@b> 1700000000 +0000\n\nmsg\n",
+            blob_oid.to_hex()
+        );
+        let tag_oid = compute_object_id("tag", tag_body.as_bytes());
+        write_loose_object(&git_dir, tag_oid, "tag", tag_body.as_bytes());
+        let store = GitObjectStore::open(&git_dir).unwrap();
+        assert!(matches!(
+            store.commit(tag_oid),
+            Err(GitError::NotACommit(_))
+        ));
+        assert!(store.raw_object(blob_oid, MAX_DELTA_DEPTH + 1).is_err());
+
+        // flatten_into depth cap.
+        let mut flat = BTreeMap::new();
+        assert!(flatten_into(&store, blob_oid, "", &mut flat, 129).is_err());
+
+        // preload_loose_objects ignores non-dir, non-2-hex dir, subdir, and bad filenames.
+        let objs = git_dir.join("objects");
+        fs::write(objs.join("stray"), b"x").unwrap();
+        fs::create_dir_all(objs.join("zz")).unwrap();
+        fs::create_dir_all(objs.join("aa/nested_dir")).unwrap();
+        fs::write(objs.join("aa/short"), b"x").unwrap();
+        let b2 = compute_object_id("blob", b"second");
+        write_loose_object(&git_dir, b2, "blob", b"second");
+        let store = GitObjectStore::open(&git_dir).unwrap();
+        store.preload_loose_objects(100);
+        assert_eq!(store.blob(b2).unwrap(), b"second");
+
+        let _ = fs::remove_dir_all(&wt);
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn packfile_reads_deltas_preloads_and_reports_corruption() {
+        let root = scratch_git_dir("pack_valid");
+        let git_dir = root.join(".git");
+        let pack_dir = git_dir.join("objects/pack");
+
+        let base_bytes = b"hello world";
+        let base_oid = compute_object_id("blob", base_bytes);
+        let target1 = b"hello world!";
+        let target1_oid = compute_object_id("blob", target1);
+        let target2 = b"hello world!?";
+        let target2_oid = compute_object_id("blob", target2);
+
+        let mut d1 = Vec::new();
+        encode_delta_varint(base_bytes.len() as u64, &mut d1);
+        encode_delta_varint(target1.len() as u64, &mut d1);
+        d1.push(0x80 | 0x10);
+        d1.push(base_bytes.len() as u8);
+        d1.push(1);
+        d1.push(b'!');
+
+        let mut d2 = Vec::new();
+        encode_delta_varint(target1.len() as u64, &mut d2);
+        encode_delta_varint(target2.len() as u64, &mut d2);
+        d2.push(0x80 | 0x10);
+        d2.push(target1.len() as u8);
+        d2.push(1);
+        d2.push(b'?');
+
+        // Build pack: base blob (type 3), ofs-delta -> target1 (type 6),
+        // ref-delta -> target2 (type 7, referencing target1), ofs-delta chain -> target2 via d2.
+        let mut pack = b"PACK".to_vec();
+        pack.extend_from_slice(&2u32.to_be_bytes());
+        pack.extend_from_slice(&3u32.to_be_bytes());
+
+        let base_off = pack.len() as u64;
+        pack.extend_from_slice(&pack_obj_header(3, base_bytes.len() as u64));
+        pack.extend_from_slice(&zlib_compress(base_bytes));
+
+        let ofs_off = pack.len() as u64;
+        pack.extend_from_slice(&pack_obj_header(6, d1.len() as u64));
+        pack.extend_from_slice(&encode_ofs_delta_rel(ofs_off - base_off));
+        pack.extend_from_slice(&zlib_compress(&d1));
+
+        let ref_off = pack.len() as u64;
+        pack.extend_from_slice(&pack_obj_header(7, d2.len() as u64));
+        pack.extend_from_slice(&target1_oid.0);
+        pack.extend_from_slice(&zlib_compress(&d2));
+
+        pack.extend_from_slice(&[0u8; 20]); // trailer
+        write_pack_pair(
+            &pack_dir,
+            "pack-test",
+            &pack,
+            &[
+                (base_oid, base_off),
+                (target1_oid, ofs_off),
+                (target2_oid, ref_off),
+            ],
+        );
+
+        let store = GitObjectStore::open(&git_dir).unwrap();
+        assert_eq!(store.packed_object_count(), 3);
+        assert_eq!(store.blob(base_oid).unwrap(), base_bytes);
+        assert_eq!(store.blob(target1_oid).unwrap(), target1);
+        assert_eq!(store.blob(target2_oid).unwrap(), target2);
+
+        // Preload early-return when max_objects < pack size, then full preload.
+        store.preload_packed_objects(1);
+        let store_fresh = GitObjectStore::open(&git_dir).unwrap();
+        store_fresh.preload_packed_objects(100);
+        assert_eq!(store_fresh.blob(target2_oid).unwrap(), target2);
+
+        // read_packed_at depth limit & offset past end.
+        assert!(
+            store_fresh
+                .read_packed_at(0, &pack, 12, MAX_DELTA_DEPTH + 1)
+                .is_err()
+        );
+        assert!(
+            store_fresh
+                .read_packed_at(0, &pack, pack.len() as u64 + 5, 0)
+                .is_err()
+        );
+
+        // Malformed pack cases via read_packed directly.
+        let bad_magic = PackedObjects {
+            index: PackIndex {
+                oids: vec![],
+                offsets: vec![],
+                fanout: [0; 256],
+            },
+            pack_path: PathBuf::from("bad.pack"),
+            pack_data: b"NOPE12345678".to_vec(),
+        };
+        assert!(
+            store_fresh
+                .read_packed(99, &bad_magic, 12, base_oid, 0)
+                .is_err()
+        );
+
+        let mut bad_ver = b"PACK".to_vec();
+        bad_ver.extend_from_slice(&1u32.to_be_bytes());
+        bad_ver.extend_from_slice(&0u32.to_be_bytes());
+        let bad_ver_pack = PackedObjects {
+            index: PackIndex {
+                oids: vec![],
+                offsets: vec![],
+                fanout: [0; 256],
+            },
+            pack_path: PathBuf::from("v1.pack"),
+            pack_data: bad_ver,
+        };
+        assert!(
+            store_fresh
+                .read_packed(99, &bad_ver_pack, 12, base_oid, 0)
+                .is_err()
+        );
+
+        let make_v2 = |extra: &[u8]| PackedObjects {
+            index: PackIndex {
+                oids: vec![],
+                offsets: vec![],
+                fanout: [0; 256],
+            },
+            pack_path: PathBuf::from("e.pack"),
+            pack_data: {
+                let mut v = b"PACK".to_vec();
+                v.extend_from_slice(&2u32.to_be_bytes());
+                v.extend_from_slice(&1u32.to_be_bytes());
+                v.extend_from_slice(extra);
+                v
+            },
+        };
+        // Offset past end, truncated header, varint overflow, truncated ofs-delta,
+        // ofs-delta underflow, truncated ref-delta id.
+        assert!(
+            store_fresh
+                .read_packed(99, &make_v2(&[]), 12, base_oid, 0)
+                .is_err()
+        );
+        assert!(
+            store_fresh
+                .read_packed(99, &make_v2(&[0xb0]), 12, base_oid, 0)
+                .is_err()
+        );
+        assert!(
+            store_fresh
+                .read_packed(99, &make_v2(&[0xb0; 12]), 12, base_oid, 0)
+                .is_err()
+        );
+        assert!(
+            store_fresh
+                .read_packed(99, &make_v2(&[0x60]), 12, base_oid, 0)
+                .is_err()
+        );
+        assert!(
+            store_fresh
+                .read_packed(99, &make_v2(&[0x60, 0x80]), 12, base_oid, 0)
+                .is_err()
+        );
+        assert!(
+            store_fresh
+                .read_packed(99, &make_v2(&[0x60, 0x7f]), 12, base_oid, 0)
+                .is_err()
+        );
+        assert!(
+            store_fresh
+                .read_packed(99, &make_v2(&[0x70, 1, 2]), 12, base_oid, 0)
+                .is_err()
+        );
+
+        // Same error branches inside read_packed_at.
+        let mut p_trunc = b"PACK\0\0\0\x02\0\0\0\x01".to_vec();
+        p_trunc.push(0xb0);
+        assert!(store_fresh.read_packed_at(99, &p_trunc, 12, 0).is_err());
+        let mut p_ovf = b"PACK\0\0\0\x02\0\0\0\x01".to_vec();
+        p_ovf.extend_from_slice(&[0xb0; 12]);
+        assert!(store_fresh.read_packed_at(99, &p_ovf, 12, 0).is_err());
+        let mut p_ofs0 = b"PACK\0\0\0\x02\0\0\0\x01".to_vec();
+        p_ofs0.push(0x60);
+        assert!(store_fresh.read_packed_at(99, &p_ofs0, 12, 0).is_err());
+        let mut p_ofs1 = b"PACK\0\0\0\x02\0\0\0\x01".to_vec();
+        p_ofs1.extend_from_slice(&[0x60, 0x80]);
+        assert!(store_fresh.read_packed_at(99, &p_ofs1, 12, 0).is_err());
+        let mut p_ofsu = b"PACK\0\0\0\x02\0\0\0\x01".to_vec();
+        p_ofsu.extend_from_slice(&[0x60, 0x7f]);
+        assert!(store_fresh.read_packed_at(99, &p_ofsu, 12, 0).is_err());
+        let mut p_ref = b"PACK\0\0\0\x02\0\0\0\x01".to_vec();
+        p_ref.extend_from_slice(&[0x70, 1, 2]);
+        assert!(store_fresh.read_packed_at(99, &p_ref, 12, 0).is_err());
+
+        let _ = fs::remove_dir_all(&root);
+    }
 }

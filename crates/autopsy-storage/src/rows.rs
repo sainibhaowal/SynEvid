@@ -2165,4 +2165,382 @@ mod graph_universe_tests {
         assert_eq!(persisted_nodes, nodes);
         assert_eq!(persisted_edges, edges);
     }
+
+    #[test]
+    fn validation_helpers_and_static_findings_reject_invalid_inputs() {
+        assert!(validate_coverage("verified").is_ok());
+        assert!(validate_coverage("partial").is_ok());
+        assert!(validate_coverage("unsupported").is_ok());
+        assert!(validate_coverage("unknown").is_ok());
+        assert!(validate_coverage("bogus").is_err());
+        assert!(require_non_empty("field", "   ").is_err());
+        assert!(validate_i64("count", -1).is_err());
+
+        let storage = StorageEngine::in_memory().unwrap();
+        let make_finding = |finding_id: &str,
+                            snapshot_id: &str,
+                            stable_id: &str,
+                            evidence_version: i64,
+                            finding_state: &str| StaticFindingRecord {
+            finding_id: finding_id.to_string(),
+            snapshot_id: snapshot_id.to_string(),
+            stable_id: stable_id.to_string(),
+            evidence_version,
+            finding_state: finding_state.to_string(),
+            evidence_basis: "static".to_string(),
+            coverage_state: "verified".to_string(),
+            reason: "unreferenced".to_string(),
+            evidence_digest: "blake3:abc".to_string(),
+        };
+
+        assert!(storage.replace_static_findings("snap-1", 0, &[]).is_err());
+        assert!(
+            storage
+                .replace_static_findings(
+                    "snap-1",
+                    1,
+                    &[make_finding("f1", "snap-other", "s1", 1, "candidate")]
+                )
+                .is_err()
+        );
+        assert!(
+            storage
+                .replace_static_findings(
+                    "snap-1",
+                    1,
+                    &[make_finding("f1", "snap-1", "s1", 1, "bad")]
+                )
+                .is_err()
+        );
+        assert!(
+            storage
+                .replace_static_findings(
+                    "snap-1",
+                    1,
+                    &[
+                        make_finding("f1", "snap-1", "s1", 1, "candidate"),
+                        make_finding("f2", "snap-1", "s1", 1, "excluded"),
+                    ],
+                )
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn pillar_rows_roundtrip_idempotently_and_reject_bad_rows() {
+        let storage = StorageEngine::in_memory().unwrap();
+
+        // Temporal facts: duplicate rejected, valid roundtrip + sorted load
+        let tf_a = TemporalFactRow {
+            fact_id: "f-a".into(),
+            subject: "sym::a".into(),
+            predicate: "calls".into(),
+            object: "sym::b".into(),
+            valid_from: "rev1".into(),
+            valid_to: Some("rev2".into()),
+            evidence_digest: "blake3:1".into(),
+            coverage: "verified".into(),
+        };
+        let tf_b = TemporalFactRow {
+            fact_id: "f-b".into(),
+            ..tf_a.clone()
+        };
+        assert!(
+            storage
+                .save_temporal_facts(&[tf_a.clone(), tf_a.clone()])
+                .is_err()
+        );
+        storage
+            .save_temporal_facts(&[tf_b.clone(), tf_a.clone()])
+            .unwrap();
+        assert_eq!(
+            storage.load_temporal_facts().unwrap(),
+            vec![tf_a.clone(), tf_b]
+        );
+
+        // Test mappings: empty rejected, valid sorted roundtrip
+        let tm_a = TestMappingRow {
+            test_suite_id: "suite-a".into(),
+            target_symbol_id: "sym::a".into(),
+            mapping_source: "static".into(),
+            evidence_digest: "blake3:tm".into(),
+        };
+        let tm_b = TestMappingRow {
+            test_suite_id: "suite-b".into(),
+            ..tm_a.clone()
+        };
+        assert!(
+            storage
+                .save_test_mappings(&[TestMappingRow {
+                    test_suite_id: "".into(),
+                    ..tm_a.clone()
+                }])
+                .is_err()
+        );
+        storage
+            .save_test_mappings(&[tm_b.clone(), tm_a.clone()])
+            .unwrap();
+        assert_eq!(storage.load_test_mappings().unwrap(), vec![tm_a, tm_b]);
+
+        // Co-change edges: unsorted and duplicate rejected, valid sorted roundtrip
+        let cc_ab = CoChangeEdgeRow {
+            entity_a: "a.ts".into(),
+            entity_b: "b.ts".into(),
+            window_id: "w1".into(),
+            commits_together: 3,
+            support_ppm: 500_000,
+            confidence_a_to_b_ppm: 750_000,
+            lift_ppm: 1_200_000,
+            claim: "correlated".into(),
+            coverage: "partial".into(),
+        };
+        let cc_ac = CoChangeEdgeRow {
+            entity_b: "c.ts".into(),
+            ..cc_ab.clone()
+        };
+        assert!(
+            storage
+                .save_co_change_edges(&[CoChangeEdgeRow {
+                    entity_a: "z.ts".into(),
+                    entity_b: "a.ts".into(),
+                    ..cc_ab.clone()
+                }])
+                .is_err()
+        );
+        assert!(
+            storage
+                .save_co_change_edges(&[cc_ab.clone(), cc_ab.clone()])
+                .is_err()
+        );
+        storage
+            .save_co_change_edges(&[cc_ac.clone(), cc_ab.clone()])
+            .unwrap();
+        assert_eq!(
+            storage.load_co_change_edges(Some("w1")).unwrap(),
+            vec![cc_ab, cc_ac]
+        );
+        assert!(
+            storage
+                .load_co_change_edges(Some("missing"))
+                .unwrap()
+                .is_empty()
+        );
+
+        // Contracts: invalid JSON rejected, valid sorted roundtrip
+        let c_a = ContractRow {
+            contract_id: "c-a".into(),
+            protocol: "http".into(),
+            service_id: "svc".into(),
+            endpoint_or_channel: "/v1/items".into(),
+            spec_digest: "blake3:spec".into(),
+            parsed_json: r#"{"method":"GET"}"#.into(),
+        };
+        let c_b = ContractRow {
+            contract_id: "c-b".into(),
+            ..c_a.clone()
+        };
+        assert!(
+            storage
+                .save_contract_rows(&[ContractRow {
+                    parsed_json: "{not-json".into(),
+                    ..c_a.clone()
+                }])
+                .is_err()
+        );
+        storage
+            .save_contract_rows(&[c_b.clone(), c_a.clone()])
+            .unwrap();
+        assert_eq!(storage.load_contract_rows().unwrap(), vec![c_a, c_b]);
+
+        // Deterministic projection
+        let p1 = storage.pillar_rows_projection().unwrap();
+        let p2 = storage.pillar_rows_projection().unwrap();
+        assert_eq!(p1, p2);
+        assert!(p1.contains("facts="));
+        assert!(p1.contains("mappings="));
+        assert!(p1.contains("edges="));
+        assert!(p1.contains("contracts="));
+    }
+
+    #[test]
+    fn runtime_reports_otlp_events_and_ai_cache_roundtrip_and_errors() {
+        let storage = StorageEngine::in_memory().unwrap();
+        storage
+            .save_snapshot(&RepoSnapshot {
+                snapshot_id: SnapshotId::new("snap-1"),
+                revision: "rev-1".into(),
+                config_hash: "cfg".into(),
+                file_set_digest: "files".into(),
+                files: BTreeMap::new(),
+                skipped_oversize_files: Vec::new(),
+                traversal_limit_reached: false,
+            })
+            .unwrap();
+
+        // Runtime observation window validation errors
+        let valid_report = serde_json::json!({
+            "observation": {
+                "windows_observed": 2,
+                "required_windows": 2,
+                "complete_observation": true
+            }
+        });
+        let report_bytes = serde_json::to_vec(&valid_report).unwrap();
+        let digest = format!("blake3:{}", blake3::hash(&report_bytes).to_hex());
+        let base_win = RuntimeObservationWindowRecord {
+            window_id: "win-1".into(),
+            repository_id: "repo-1".into(),
+            snapshot_id: "snap-1".into(),
+            required_windows: 2,
+            observed_windows: 2,
+            complete_observation: true,
+            coverage_state: "verified".into(),
+            evidence_digest: digest,
+            report_json: String::from_utf8(report_bytes).unwrap(),
+        };
+        assert!(
+            storage
+                .save_runtime_observation_window(&RuntimeObservationWindowRecord {
+                    required_windows: 0,
+                    ..base_win.clone()
+                })
+                .is_err()
+        );
+        assert!(
+            storage
+                .save_runtime_observation_window(&RuntimeObservationWindowRecord {
+                    observed_windows: 1,
+                    complete_observation: true,
+                    ..base_win.clone()
+                })
+                .is_err()
+        );
+        assert!(
+            storage
+                .save_runtime_observation_window(&RuntimeObservationWindowRecord {
+                    evidence_digest: "blake3:wrong".into(),
+                    ..base_win.clone()
+                })
+                .is_err()
+        );
+        storage.save_runtime_observation_window(&base_win).unwrap();
+        assert_eq!(
+            storage
+                .runtime_observation_windows("repo-1", "snap-1")
+                .unwrap(),
+            vec![base_win]
+        );
+
+        // Report history errors, limit=0, and queries
+        let report = ReportHistoryRecord {
+            report_id: "rep-1".into(),
+            repository_id: "repo-1".into(),
+            snapshot_id: "snap-1".into(),
+            format: "json".into(),
+            report_json: r#"{"ok":true}"#.into(),
+            evidence_digest: "blake3:rep".into(),
+            created_at: 100,
+            schema_version: "1".into(),
+        };
+        assert!(
+            storage
+                .save_report_history(&ReportHistoryRecord {
+                    created_at: 0,
+                    ..report.clone()
+                })
+                .is_err()
+        );
+        storage.save_report_history(&report).unwrap();
+        assert!(
+            storage
+                .report_history("repo-1", "snap-1", 0)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            storage.report_history("repo-1", "snap-1", 5).unwrap(),
+            vec![report.clone()]
+        );
+        assert!(
+            storage
+                .report_history_for_repository("repo-1", 0)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(storage.get_report_history("rep-1").unwrap(), Some(report));
+
+        // OTLP ingestion log errors, limit=0, and queries
+        let otlp = OtlpIngestionLogRecord {
+            ingestion_id: "ing-1".into(),
+            repository_id: "repo-1".into(),
+            snapshot_id: "snap-1".into(),
+            window_id: "win-1".into(),
+            received_at: 50,
+            otlp_digest: "blake3:otlp".into(),
+            spans_ingested: 12,
+            status: "ok".into(),
+        };
+        assert!(
+            storage
+                .log_otlp_ingestion(&OtlpIngestionLogRecord {
+                    received_at: 0,
+                    ..otlp.clone()
+                })
+                .is_err()
+        );
+        storage.log_otlp_ingestion(&otlp).unwrap();
+        assert!(
+            storage
+                .otlp_ingestion_logs("repo-1", "snap-1", 0)
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            storage.otlp_ingestion_logs("repo-1", "snap-1", 5).unwrap(),
+            vec![otlp]
+        );
+
+        // Daemon state & live event auto-seq
+        storage.set_daemon_state("k", "v").unwrap();
+        assert_eq!(storage.get_daemon_state("k").unwrap().as_deref(), Some("v"));
+        assert_eq!(storage.get_daemon_state("missing").unwrap(), None);
+        let seq = storage.record_live_event("ping", r#"{"ok":true}"#).unwrap();
+        assert!(seq >= 1);
+        assert_eq!(storage.live_events_since(0, 5).unwrap().len(), 1);
+
+        // AI working cache delete & list ledgers
+        let entry = AiWorkingCacheEntry {
+            cache_key: "ck-1".into(),
+            repo_id: "repo-1".into(),
+            snapshot_id: "snap-1".into(),
+            query_kind: "impact".into(),
+            target_id: "sym::a".into(),
+            compact_payload: "{}".into(),
+            token_estimate: 10,
+            hit_count: 1,
+            last_receipt_token: Some("tok-1".into()),
+        };
+        storage.set_ai_working_cache(&entry).unwrap();
+        assert!(storage.delete_ai_working_cache("ck-1").unwrap());
+        assert!(!storage.delete_ai_working_cache("ck-1").unwrap());
+
+        storage
+            .create_forensic_session(&ForensicSessionRecord {
+                session_id: "sess-1".into(),
+                repo_id: "repo-1".into(),
+                actor_kind: "AI_AGENT".into(),
+                actor_name: "Test".into(),
+                baseline_snap_id: "snap-1".into(),
+                current_snap_id: "snap-1".into(),
+                status: "ACTIVE".into(),
+            })
+            .unwrap();
+        storage.record_ai_query("sess-1", true, 100, 200).unwrap();
+        let ledgers = storage.list_ai_ledgers().unwrap();
+        assert_eq!(ledgers.len(), 1);
+        assert_eq!(ledgers[0].session_id, "sess-1");
+        assert_eq!(ledgers[0].cache_hits, 1);
+        let created = storage.get_or_create_ai_ledger("sess-1").unwrap();
+        assert_eq!(created.tokens_spent, 100);
+    }
 }

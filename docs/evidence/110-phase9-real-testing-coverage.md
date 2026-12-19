@@ -259,6 +259,22 @@ Three parallel subagents added targeted tests across all 7 remaining language ad
 - `cargo fmt` & `cargo clippy --all-targets -- -D warnings` on all 7 crates: exit 0
 - `cargo llvm-cov -p autopsy-adapter-c -p autopsy-adapter-cpp -p autopsy-adapter-csharp -p autopsy-adapter-java -p autopsy-adapter-go -p autopsy-adapter-rust -p autopsy-adapter-typescript --all-targets --lcov`: exit 0 (all tests passing)
 
+## Round 14 — Parallel 3-agent sweep: `storage`, `temporal`, `daemon`, `synevid-lsp` (2026-12-19)
+
+Three parallel subagents closed **375** missed lines across 4 disjoint crates (`861` → `486` missed):
+- `crates/autopsy-temporal`: `91.34%` (196 missed) → **97.10% (`2,646/2,725`, `79` missed)**
+- `apps/synevid-lsp`: `87.85%` (143 missed) → **95.32% (`1,366/1,433`, `67` missed)**
+- `crates/autopsy-daemon`: `92.33%` (170 missed) → **94.50% (`2,252/2,383`, `131` missed)**
+- `crates/autopsy-storage`: `89.28%` (352 missed) → **94.23% (`3,415/3,624`, `209` missed)**
+
+### Honest notes from Round 14
+- In `crates/autopsy-daemon/src/server.rs`, Axum `0.8` matches exact `GET /api/v1/health` before wildcard `OPTIONS /{*path}`, so `OPTIONS /api/v1/health` returns `405`; the new CORS preflight test targets `/api/v1/preflight-check` to exercise `cors_preflight()` without changing production routing.
+- In `crates/autopsy-daemon/src/config.rs`, `Env::prefixed("SYNEVID_").split("_")` splits underscores into nested keys, so flat env vars like `SYNEVID_MAX_BODY_SIZE` do not bind without a production config change (noted, untouched).
+
+### Verification
+- `cargo fmt` & `cargo clippy --all-targets -- -D warnings` on all 4 crates: exit 0
+- `cargo llvm-cov -p autopsy-storage -p autopsy-temporal -p autopsy-daemon -p synevid-lsp --all-targets --lcov`: exit 0 (all tests passing)
+
 
 
 

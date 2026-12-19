@@ -2144,4 +2144,90 @@ mod tests {
             .unwrap();
         assert_eq!(count, 0);
     }
+
+    #[test]
+    fn test_cache_object_and_file_artifact_store_roundtrip_and_validation() {
+        let root = std::env::temp_dir().join(format!("synevid-cache-store-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let db = root.join("storage.db");
+        let cache = root.join("cache");
+
+        let engine = StorageEngine::open(
+            &db,
+            StorageOptions {
+                cache_dir: Some(cache),
+                ..StorageOptions::default()
+            },
+        )
+        .unwrap();
+
+        // Object store: put, idempotent re-put, get hit, miss, short hash
+        let payload = b"deterministic-blob";
+        let hash = engine.put_cache_object(payload).unwrap();
+        assert_eq!(engine.put_cache_object(payload).unwrap(), hash);
+        assert_eq!(
+            engine.get_cache_object(&hash).unwrap().as_deref(),
+            Some(payload.as_slice())
+        );
+        assert_eq!(engine.get_cache_object("ab").unwrap(), None);
+        assert_eq!(
+            engine
+                .get_cache_object(
+                    "0000000000000000000000000000000000000000000000000000000000000000"
+                )
+                .unwrap(),
+            None
+        );
+
+        // File artifact store: invalid hash rejected, valid roundtrip + miss
+        assert!(engine.put_file_artifact("BAD", b"{}").is_err());
+        assert!(engine.get_file_artifact("../etc/passwd").is_err());
+        let valid_hash = "a".repeat(64);
+        assert_eq!(engine.get_file_artifact(&valid_hash).unwrap(), None);
+        engine
+            .put_file_artifact(&valid_hash, b"{\"ok\":true}")
+            .unwrap();
+        // Idempotent second write
+        engine
+            .put_file_artifact(&valid_hash, b"{\"ok\":true}")
+            .unwrap();
+        assert_eq!(
+            engine.get_file_artifact(&valid_hash).unwrap().as_deref(),
+            Some(b"{\"ok\":true}".as_slice())
+        );
+
+        // In-memory engine without cache_dir gracefully returns None
+        let mem = StorageEngine::in_memory().unwrap();
+        assert_eq!(mem.get_cache_object(&hash).unwrap(), None);
+        assert_eq!(mem.get_file_artifact(&valid_hash).unwrap(), None);
+        assert_eq!(mem.get_snapshot(&SnapshotId::new("missing")).unwrap(), None);
+        assert_eq!(mem.get_latest_snapshot().unwrap(), None);
+        assert_eq!(mem.get_run("missing").unwrap(), None);
+        assert_eq!(mem.get_evidence("missing").unwrap(), None);
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn test_corruption_recovery_uses_hashed_backup_when_bak_exists() {
+        let root = std::env::temp_dir().join(format!(
+            "synevid-corruption-hashed-bak-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let db = root.join("storage.db");
+        fs::write(&db, b"first-corrupt").unwrap();
+        let _ = StorageEngine::open_or_recover(&db, StorageOptions::default()).unwrap();
+        assert!(db.with_extension("db.bak").exists());
+
+        // Second corruption when .db.bak already exists must use digest-suffixed backup
+        fs::write(&db, b"second-corrupt").unwrap();
+        let recovered = StorageEngine::open_or_recover(&db, StorageOptions::default()).unwrap();
+        let notice = recovered.recovery_notice().unwrap();
+        assert!(notice.backup_path.contains(".db.bak."));
+        assert!(PathBuf::from(&notice.backup_path).exists());
+        let _ = fs::remove_dir_all(root);
+    }
 }

@@ -561,4 +561,118 @@ mod tests {
         assert_eq!(stats.total, 0);
         assert_eq!(stats.active, 0);
     }
+
+    #[test]
+    fn test_timeline_and_journal_end_to_end_with_diamond_and_coverage() {
+        use crate::git::compute_object_id;
+        use flate2::Compression;
+        use flate2::write::ZlibEncoder;
+        use std::fs;
+        use std::io::Write;
+        use std::path::Path;
+
+        fn write_obj(git_dir: &Path, kind: &str, payload: &[u8]) -> ObjectId {
+            let oid = compute_object_id(kind, payload);
+            let hex = oid.to_hex();
+            let path = git_dir.join("objects").join(&hex[..2]).join(&hex[2..]);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let header = format!("{kind} {}\0", payload.len());
+            let mut enc = ZlibEncoder::new(Vec::new(), Compression::default());
+            enc.write_all(header.as_bytes()).unwrap();
+            enc.write_all(payload).unwrap();
+            fs::write(path, enc.finish().unwrap()).unwrap();
+            oid
+        }
+
+        fn write_tree(git_dir: &Path, name: &str, blob: ObjectId) -> ObjectId {
+            let mut payload = format!("100644 {name}\0").into_bytes();
+            payload.extend_from_slice(&blob.0);
+            write_obj(git_dir, "tree", &payload)
+        }
+
+        fn write_commit(
+            git_dir: &Path,
+            tree: ObjectId,
+            parents: &[ObjectId],
+            msg: &str,
+        ) -> ObjectId {
+            let mut body = format!("tree {}\n", tree.to_hex());
+            for p in parents {
+                body.push_str(&format!("parent {}\n", p.to_hex()));
+            }
+            body.push_str(
+                "author A <a@b> 1700000000 +0000\ncommitter A <a@b> 1700000000 +0000\n\n",
+            );
+            body.push_str(msg);
+            write_obj(git_dir, "commit", body.as_bytes())
+        }
+
+        struct MixedExtractor;
+        impl SourceExtractor for MixedExtractor {
+            fn extract_file(
+                &self,
+                revision: &str,
+                path: &str,
+                content: &[u8],
+            ) -> Vec<TemporalFact> {
+                let cov = match path {
+                    "p.ts" => CoverageState::Partial,
+                    "u.ts" => CoverageState::Unknown,
+                    _ => CoverageState::Verified,
+                };
+                let d = blake3::hash(content).to_hex().to_string();
+                vec![TemporalFact::new(
+                    format!("urn:r#{path}"),
+                    FactPredicate::FilePresent,
+                    format!("blake3:{d}"),
+                    revision,
+                    d,
+                    cov,
+                    "test",
+                )]
+            }
+        }
+
+        let root =
+            std::env::temp_dir().join(format!("synevid_timeline_diamond_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let git_dir = root.join(".git");
+        fs::create_dir_all(git_dir.join("objects")).unwrap();
+
+        let b1 = write_obj(&git_dir, "blob", b"one");
+        let b2 = write_obj(&git_dir, "blob", b"two");
+        let t_root = write_tree(&git_dir, "p.ts", b1);
+        let t_left = write_tree(&git_dir, "u.ts", b1);
+        let t_right = write_tree(&git_dir, "p.ts", b2);
+
+        // Diamond DAG: root -> left, root -> right, (left, right) -> merge.
+        // Walking from merge visits `root` via both branches (hits seen-skip).
+        let c_root = write_commit(&git_dir, t_root, &[], "root");
+        let c_left = write_commit(&git_dir, t_left, &[c_root], "left");
+        let c_right = write_commit(&git_dir, t_right, &[c_root], "right");
+        let c_merge = write_commit(&git_dir, t_right, &[c_left, c_right], "merge");
+
+        let store = GitObjectStore::open(&git_dir).unwrap();
+        let tl = Timeline::build(&store, c_merge, DEFAULT_MAX_COMMITS).unwrap();
+        assert!(!tl.is_empty());
+        assert_eq!(tl.len(), 4);
+        assert_eq!(tl.at(0).unwrap().oid, c_root.to_hex());
+        assert!(tl.at(99).is_none());
+
+        let journal =
+            TemporalJournal::build(&store, c_merge, DEFAULT_MAX_COMMITS, &MixedExtractor).unwrap();
+        let stats = journal.stats();
+        assert!(stats.partial >= 1);
+        assert!(stats.unknown >= 1);
+        assert!(stats.retired >= 1);
+        let json = journal.to_canonical_json().unwrap();
+        assert!(json.ends_with('\n'));
+        assert!(journal.reconstruct(&c_merge.to_hex()).is_ok());
+        assert!(matches!(
+            journal.active_at("0000000000000000000000000000000000000000"),
+            Err(TemporalError::UnknownRevision(_))
+        ));
+
+        let _ = fs::remove_dir_all(&root);
+    }
 }

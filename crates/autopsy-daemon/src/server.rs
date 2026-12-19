@@ -817,4 +817,164 @@ mod tests {
             .unwrap();
         assert_eq!(files_404.status(), StatusCode::NOT_FOUND);
     }
+
+    #[tokio::test]
+    async fn cors_request_id_export_list_repos_and_middleware_edge_arms() {
+        let (app, token, data_dir) = test_app().await;
+        let auth = format!("Bearer {token}");
+
+        // CORS preflight OPTIONS + explicit x-synevid-request-id echo
+        let cors = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("OPTIONS")
+                    .uri("/api/v1/preflight-check")
+                    .header(REQUEST_ID_HEADER, "custom-req-42")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(cors.status(), StatusCode::OK);
+        assert_eq!(
+            cors.headers()
+                .get("access-control-allow-origin")
+                .and_then(|v| v.to_str().ok()),
+            Some("*")
+        );
+        assert_eq!(
+            cors.headers()
+                .get(REQUEST_ID_HEADER)
+                .and_then(|v| v.to_str().ok()),
+            Some("custom-req-42")
+        );
+
+        // Export without active repo -> 404
+        let export_no_repo = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/repos/export")
+                    .header(axum::http::header::AUTHORIZATION, &auth)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(export_no_repo.status(), StatusCode::NOT_FOUND);
+
+        // Export with explicit repo_id & snapshot_id -> 200 not_implemented stub
+        let export_stub = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/repos/export?repo_id=r1&snapshot_id=s1")
+                    .header(axum::http::header::AUTHORIZATION, &auth)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(export_stub.status(), StatusCode::OK);
+        let exp_body = to_bytes(export_stub.into_body(), 4096).await.unwrap();
+        let exp_json: Value = serde_json::from_slice(&exp_body).unwrap();
+        assert_eq!(exp_json["export"], "not_implemented");
+
+        // Runtime status when an active repository is registered
+        let repo_dir = tempfile::tempdir().expect("repo_dir");
+        let _ = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/api/v1/repos/connect")
+                    .header(axum::http::header::AUTHORIZATION, &auth)
+                    .header(axum::http::header::CONTENT_TYPE, "application/json")
+                    .body(Body::from(
+                        serde_json::json!({
+                            "root_path": repo_dir.path().to_string_lossy()
+                        })
+                        .to_string(),
+                    ))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let status_active = app
+            .oneshot(
+                Request::builder()
+                    .uri("/api/v1/runtime/status?foo=bar&budget_ms=1000")
+                    .header(axum::http::header::AUTHORIZATION, &auth)
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(status_active.status(), StatusCode::OK);
+
+        // Legacy handlers::repo::list_repos direct call
+        let state = AppState {
+            config: DaemonConfig::default(),
+            event_store: Arc::new(EventStore::new(data_dir.path()).expect("events")),
+            runtime_manager: Arc::new(RuntimeManager::new()),
+            repository_manager: Arc::new(
+                RepositoryManager::new(data_dir.path())
+                    .await
+                    .expect("repos"),
+            ),
+            loopback_auth: Arc::new(LoopbackAuth::disabled()),
+        };
+        let Json(legacy_list) = crate::handlers::repo::list_repos(State(state))
+            .await
+            .expect("list_repos");
+        assert!(legacy_list.is_array());
+
+        // budget_middleware with invalid JSON body and >1 MiB JSON body
+        let edge_router = Router::new()
+            .route(
+                "/bad-json",
+                get(|| async {
+                    Response::builder()
+                        .header("content-type", "application/json")
+                        .body(Body::from("{not json"))
+                        .unwrap()
+                }),
+            )
+            .route(
+                "/huge-json",
+                get(|| async {
+                    Response::builder()
+                        .header("content-type", "application/json")
+                        .body(Body::from(vec![b' '; 1024 * 1024 + 16]))
+                        .unwrap()
+                }),
+            )
+            .layer(middleware::from_fn(budget_middleware));
+
+        let bad_json = edge_router
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/bad-json")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let bad_body = to_bytes(bad_json.into_body(), 4096).await.unwrap();
+        assert_eq!(&bad_body[..], b"{not json");
+
+        let huge_json = edge_router
+            .oneshot(
+                Request::builder()
+                    .uri("/huge-json")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let huge_body = to_bytes(huge_json.into_body(), 4096).await.unwrap();
+        assert!(huge_body.is_empty());
+    }
 }

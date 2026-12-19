@@ -443,6 +443,10 @@ mod tests {
             mgr.get_active_repo_id().as_deref(),
             Some(r2.repo_id.as_str())
         );
+        assert_eq!(
+            mgr.get_active_repository().map(|r| r.repo_id),
+            Some(r2.repo_id.clone())
+        );
 
         // Switch & refresh
         let switched = mgr
@@ -512,5 +516,36 @@ mod tests {
         mgr.remove_repository(&r2.repo_id)
             .await
             .expect("remove without central storage");
+
+        // Dangling active_repo_id fails get_storage
+        *mgr.active_repo_id.write() = Some("ghost-repo".to_string());
+        let ghost_err = mgr
+            .get_storage("snap-1")
+            .err()
+            .expect("expected active repo not found error");
+        assert!(ghost_err.contains("Active repository not found"));
+
+        // refresh_repository fails when repo storage path is invalid (`.autopsy` is a file)
+        let bad_refresh_dir = tempfile::tempdir().expect("bad_refresh_dir");
+        std::fs::write(bad_refresh_dir.path().join(".autopsy"), b"not a dir")
+            .expect("write .autopsy");
+        let bad_rec = RepositoryRecord {
+            repo_id: "bad-refresh".to_string(),
+            root_path: bad_refresh_dir.path().to_string_lossy().to_string(),
+            display_name: "bad".to_string(),
+            active_branch: None,
+            head_commit_oid: None,
+            latest_snap_id: None,
+            languages_json: "[]".to_string(),
+            monorepo_json: "{}".to_string(),
+            last_indexed_seq: 0,
+            registered_at: 0,
+            last_accessed: 0,
+        };
+        mgr.repositories
+            .write()
+            .insert("bad-refresh".to_string(), bad_rec);
+        let refresh_err = mgr.refresh_repository("bad-refresh").await.unwrap_err();
+        assert!(refresh_err.contains("Failed to open repository storage"));
     }
 }

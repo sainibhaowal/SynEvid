@@ -212,6 +212,7 @@ mod tests {
         let b = TemporalFact::compute_id("s", FactPredicate::Calls, "o", "c1");
         assert_eq!(a, b);
         assert_eq!(a.as_str().len(), 64, "blake3 hex digest");
+        assert_eq!(a.to_string(), a.as_str());
     }
 
     #[test]

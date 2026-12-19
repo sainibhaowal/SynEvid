@@ -747,4 +747,75 @@ mod tests {
         assert!(text.contains("… and 2 more"));
         assert!(text.contains("autopsy find \"run\""));
     }
+
+    #[test]
+    fn handles_separator_edges_and_utf16_clamp() {
+        let chars: Vec<char> = "abc".chars().collect();
+        assert_eq!(utf16_to_char_index(&chars, 99), 3);
+
+        let leading = cursor_words(".foo", 2).unwrap();
+        assert_eq!(leading.path, "foo");
+
+        let leading_cc = cursor_words("::foo", 3).unwrap();
+        assert_eq!(leading_cc.path, "foo");
+
+        let right_cc = cursor_words("foo::bar", 1).unwrap();
+        assert_eq!(right_cc.simple_text, "foo");
+        assert_eq!(right_cc.path, "foo.bar");
+
+        let trailing_cc = cursor_words("foo::", 1).unwrap();
+        assert_eq!(trailing_cc.simple_text, "foo");
+        assert_eq!(trailing_cc.path, "foo");
+    }
+
+    #[test]
+    fn render_hover_and_ambiguous_cover_missing_location_signature_and_edge_coverage() {
+        let mut sym = symbol(
+            "src/a.ts#fn:compute",
+            "src/a.ts::mod::compute",
+            "function",
+            "src/a.ts",
+            5,
+        );
+        sym.range = None;
+        sym.normalized_signature = Some("compute(x: number): number".to_string());
+
+        let target_partial = symbol("src/b.ts#fn:p", "src/b.ts::p", "function", "src/b.ts", 1);
+        let target_unknown = symbol("src/c.ts#fn:u", "src/c.ts::u", "function", "src/c.ts", 2);
+        let edges = vec![
+            Edge {
+                source: sym.stable_id.clone(),
+                target: target_partial.stable_id.clone(),
+                kind: EdgeKind::Calls,
+                coverage: CoverageState::Unsupported,
+                location: None,
+                provenance: "test".to_string(),
+            },
+            Edge {
+                source: sym.stable_id.clone(),
+                target: target_unknown.stable_id.clone(),
+                kind: EdgeKind::References,
+                coverage: CoverageState::Unknown,
+                location: None,
+                provenance: "test".to_string(),
+            },
+        ];
+        let graph = DependencyGraph::from_symbols_and_edges(
+            vec![sym.clone(), target_partial, target_unknown],
+            edges,
+        );
+
+        let rendered = render_hover(&sym, &graph, &CoverageState::Unknown);
+        assert!(rendered.contains("compute(x: number): number"));
+        assert!(rendered.contains("`mod.compute`"));
+        assert!(rendered.contains("Declared location: unknown"));
+        assert!(rendered.contains("Engine coverage `unknown`"));
+        assert!(rendered.contains("1 partial, 1 unknown"));
+
+        let unsupported = render_hover(&sym, &graph, &CoverageState::Unsupported);
+        assert!(unsupported.contains("Engine coverage `unsupported`"));
+
+        let amb = render_ambiguous("compute", &[&sym]);
+        assert!(amb.contains("location unknown"));
+    }
 }

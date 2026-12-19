@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Round 14 parallel coverage sweep: `storage`, `temporal`, `daemon`, `synevid-lsp` (2026-12-19)
+
+- 3 parallel agents closed 375 missed `lcov` lines across 4 crates (`861` → `486` missed): `autopsy-temporal` (`91.34%` → **97.10%**, `2,646/2,725`), `apps/synevid-lsp` (`87.85%` → **95.32%**, `1,366/1,433`), `crates/autopsy-daemon` (`92.33%` → **94.50%**, `2,252/2,383`), and `crates/autopsy-storage` (`89.28%` → **94.23%**, `3,415/3,624`). Evidence: `docs/evidence/110-phase9-real-testing-coverage.md` (Round 14).
+
 ### Round 13 parallel coverage sweep: 7 language adapters + 4 real AST/tsconfig bug fixes (2026-12-19)
 
 - 3 parallel agents plus parent verification closed gaps across all 7 remaining language adapters (`autopsy-adapter-c` `82.90%` → **94.04%**, `autopsy-adapter-cpp` `79.33%` → **92.54%**, `autopsy-adapter-csharp` `76.77%` → **95.31%**, `autopsy-adapter-go` `89.62%` → **92.99%**, `autopsy-adapter-java` `85.55%` → **97.08%**, `autopsy-adapter-rust` `94.51%` → **97.46%**, and `autopsy-adapter-typescript` `2,386` → **`2,734` hit lines** / `82.20%` of expanded `3,326` lcov lines).

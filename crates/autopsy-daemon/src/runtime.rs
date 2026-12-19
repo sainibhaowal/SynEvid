@@ -378,7 +378,9 @@ mod tests {
         let mgr = RuntimeManager::new();
 
         // Connect multiple client types
-        for ct in ["web", "electron", "vscode", "mcp", "cli", "tui", "other"] {
+        for ct in [
+            "web", "ui", "electron", "vscode", "mcp", "cli", "tui", "other",
+        ] {
             let res = mgr
                 .connect(
                     format!("client-{ct}"),
@@ -392,6 +394,12 @@ mod tests {
                 .expect("connect");
             assert!(res["lease_id"].as_str().is_some());
         }
+
+        // Direct active repository/session accessors
+        mgr.set_active_repository(Some("repo-direct".to_string()));
+        assert_eq!(mgr.get_active_repository().as_deref(), Some("repo-direct"));
+        mgr.set_active_session(Some("sess-direct".to_string()));
+        assert_eq!(mgr.get_active_session().as_deref(), Some("sess-direct"));
 
         // Reconnect same client replaces old lease
         let r1 = mgr
@@ -408,9 +416,14 @@ mod tests {
         let lease_id = r1["lease_id"].as_str().unwrap().to_string();
 
         // Heartbeat valid + missing
-        mgr.heartbeat(&lease_id, Some(2), Some("s2".to_string()), None)
-            .await
-            .expect("heartbeat");
+        mgr.heartbeat(
+            &lease_id,
+            Some(2),
+            Some("s2".to_string()),
+            Some("w2".to_string()),
+        )
+        .await
+        .expect("heartbeat");
         assert!(mgr
             .heartbeat("missing-lease", None, None, None)
             .await
