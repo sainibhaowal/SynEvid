@@ -1,5 +1,10 @@
 ## Unreleased
 
+### Round 17 parallel final coverage sweep: 10 crates including `synevid-ui` `89.31%` (2026-12-19)
+
+- Measured fresh post-Round-16 workspace baseline: **`94.49%` (`66,819/70,713`, `3,894` missed; 9 crates at 100.00%, 32/41 ≥ 95.00%)**.
+- 4 parallel agents swept 10 remaining crates (`apps/synevid-ui` `85.06%` → **89.31%**, `9,413/10,540`, `-374` missed; `crates/autopsy-cli` `lib/tui/extensions/daemon/watch/git_cmd`, `autopsy-git-engine`, `autopsy-daemon`, `autopsy-invariants`, `autopsy-envelope`, `autopsy-adapter-{c,cpp,typescript}`, and `experimental/autopsy-hidden-coupling`). All tests, `cargo fmt`, and `cargo clippy --all-targets -- -D warnings` pass. Evidence: `docs/evidence/110-phase9-real-testing-coverage.md` (Round 17).
+
 ### Round 16 parallel coverage sweep: `autopsy-cli` `92.36%`, `synevid-ui` `85.04%` + `analytics-report` clap fix (2026-12-19)
 
 - 4 parallel agents closed **2,389** missed `lcov` lines across `crates/autopsy-cli` (`70.50%` → **92.36%**, `10,897/11,799`, `902` missed — `ui.rs` **100.00%**, `toolspec.rs` **99.84%**, `suggestions.rs` **99.62%**, `session.rs` **98.49%**, `init.rs` **98.40%**, `workspace.rs` **97.54%**, `daemon.rs` **94.57%**, `tui.rs` **93.83%**, `extensions.rs` **91.41%**, `git_cmd.rs` **89.56%**, `lib.rs` **89.23%**, `watch.rs` **77.69%**) and `apps/synevid-ui` (`81.43%` → **85.04%**, `8,526/10,026`, `1,500` missed — `indexer.rs` **96.76%**, `server.rs` **84.26%**).

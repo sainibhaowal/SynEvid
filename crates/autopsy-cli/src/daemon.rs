@@ -2080,6 +2080,162 @@ mod tests {
         let err = fetch_find(&cli, "force_err", None, false, 10, 0, None).unwrap_err();
         assert!(err.to_string().contains("HTTP 500"));
 
+        // Optional query/body parameter branches across fetch_* helpers (reusing mock server).
+        let dummy_path = Path::new("dummy.json");
+        assert!(fetch_analytics_report_for_client("cli", true, true).is_ok());
+        assert!(fetch_analytics_report(&cli, "json", true, true, Some("ok"), Some("low")).is_ok());
+        assert!(fetch_baseline(&cli, Some("HEAD"), true, Some("b1")).is_ok());
+        assert!(fetch_verify(&cli, true, Some(dummy_path), Some("b1")).is_ok());
+        assert!(fetch_symbols(&cli, 5, 0, Some("fn"), Some("s1")).is_ok());
+        assert!(fetch_find(&cli, "foo", Some("fn"), true, 5, 0, Some("s1")).is_ok());
+        assert!(
+            fetch_edges(
+                &cli,
+                "src",
+                CliImpactDirection::Forward,
+                Some("calls"),
+                5,
+                0,
+                Some("s1")
+            )
+            .is_ok()
+        );
+        assert!(fetch_map(&cli, 5, Some("src/"), Some("s1")).is_ok());
+        assert!(
+            fetch_session(
+                &cli,
+                "record",
+                Some("s1"),
+                Some(vec!["verify".into()]),
+                Some(0),
+                Some("snap1"),
+                Some("note")
+            )
+            .is_ok()
+        );
+        assert!(fetch_temporal(&cli, Some("HEAD"), 5, false, true, Some(3)).is_ok());
+        assert!(
+            fetch_lineage(
+                &cli,
+                Some("a"),
+                Some("b"),
+                Some(0.5),
+                Some(0.1),
+                10,
+                1024,
+                false,
+                true,
+                Some(3)
+            )
+            .is_ok()
+        );
+        assert!(fetch_cochange(&cli, 60, 10, 5, 2, false, true, Some(3)).is_ok());
+        assert!(
+            fetch_contract_dist(
+                &cli,
+                dummy_path,
+                dummy_path,
+                crate::extensions::ContractProtocol::Openapi,
+                false,
+                true,
+                Some(3)
+            )
+            .is_ok()
+        );
+        assert!(fetch_catalog(&cli, Some(dummy_path), Some(1024), false, true, Some(3)).is_ok());
+        assert!(
+            fetch_blast_radius(
+                &cli,
+                "svc",
+                Some(dummy_path),
+                Some(1024),
+                false,
+                true,
+                Some(3)
+            )
+            .is_ok()
+        );
+        assert!(
+            fetch_telemetry(
+                &cli,
+                dummy_path,
+                &"01".repeat(32),
+                Some(dummy_path),
+                1,
+                true,
+                true,
+                false,
+                true,
+                Some(3)
+            )
+            .is_ok()
+        );
+        for extra_args in [
+            vec![
+                "autopsy",
+                "--format",
+                "json",
+                "impact",
+                "-s",
+                "foo",
+                "--direction",
+                "forward",
+                "--snapshot-id",
+                "s1",
+                "--edge-kinds",
+                "calls",
+                "--top-k",
+                "3",
+            ],
+            vec![
+                "autopsy", "--format", "json", "git", "commit", "-m", "hi", "--tag", "v1",
+                "--author", "A", "--email", "a@b.c",
+            ],
+            vec![
+                "autopsy", "--format", "json", "git", "branch", "feat", "--action", "create",
+            ],
+            vec![
+                "autopsy", "--format", "json", "git", "tag", "v1", "--target", "abc", "--delete",
+            ],
+        ] {
+            let parsed = Cli::parse_from(extra_args);
+            assert!(handle_via_daemon(&parsed).is_ok());
+        }
+
+        // Custom client id & invalid port / malformed HTTP responses.
+        let prev_cid = std::env::var("SYNEVID_CLIENT_ID").ok();
+        unsafe { std::env::set_var("SYNEVID_CLIENT_ID", "custom-id") };
+        assert_eq!(daemon_client_id_for("cli"), "custom-id");
+        match prev_cid {
+            Some(v) => unsafe { std::env::set_var("SYNEVID_CLIENT_ID", v) },
+            None => unsafe { std::env::remove_var("SYNEVID_CLIENT_ID") },
+        }
+        unsafe { std::env::remove_var("SYNEVID_LEASE_ID") };
+        assert!(fetch_status().is_ok());
+
+        unsafe { std::env::set_var("SYNEVID_DAEMON_PORT", "notaport") };
+        assert!(daemon_address().is_err());
+
+        for bad_resp in [
+            b"\xff\xfe".as_slice(),
+            b"HTTP/1.1 200 OK".as_slice(),
+            b"HTTP/1.1 200 OK\r\n\r\n{bad".as_slice(),
+        ] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let bytes = bad_resp.to_vec();
+            let jh = std::thread::spawn(move || {
+                if let Ok((mut s, _)) = listener.accept() {
+                    let mut buf = [0u8; 512];
+                    let _ = s.read(&mut buf);
+                    let _ = s.write_all(&bytes);
+                }
+            });
+            unsafe { std::env::set_var("SYNEVID_DAEMON_PORT", port.to_string()) };
+            assert!(daemon_request("GET", "/bad", None, Duration::from_secs(1)).is_err());
+            let _ = jh.join();
+        }
+
         // Restore env
         match prev_host {
             Some(v) => unsafe { std::env::set_var("SYNEVID_DAEMON_HOST", v) },

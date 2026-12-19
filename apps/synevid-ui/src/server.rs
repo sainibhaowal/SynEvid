@@ -12009,4 +12009,653 @@ mod tests {
         drop(server);
         let _ = fs::remove_dir_all(temp);
     }
+
+    #[test]
+    fn round17_no_active_repo_and_error_paths() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock")
+            .as_nanos();
+        let temp = std::env::temp_dir().join(format!(
+            "synevid_r17_empty_{}_{}",
+            std::process::id(),
+            nonce
+        ));
+        let _ = fs::remove_dir_all(&temp);
+        fs::create_dir_all(temp.join("node_modules/pkg")).unwrap();
+        fs::create_dir_all(temp.join("target/debug")).unwrap();
+        fs::create_dir_all(temp.join("subgit/.git")).unwrap();
+        fs::write(temp.join("plain.txt"), "hello").unwrap();
+        fs::create_dir_all(temp.join(".autopsy/runs")).unwrap();
+        fs::write(
+            temp.join(".autopsy/runs/run1.json"),
+            r#"{"run_id":"r1","verdict":"PASS"}"#,
+        )
+        .unwrap();
+        fs::write(
+            temp.join(".autopsy/runs/latest.json"),
+            r#"{"ignored":true}"#,
+        )
+        .unwrap();
+
+        let server = DashboardServer::new_managed_runtime(temp.clone(), "127.0.0.1".to_string(), 0);
+
+        let v: Value =
+            serde_json::from_str(&server.handle_analytics_report("/api/v1/analytics/report"))
+                .unwrap();
+        assert_eq!(v["error_code"], "ERR-ANALYTICS-404");
+
+        let v: Value =
+            serde_json::from_str(&server.handle_report_history("/api/v1/analytics/history"))
+                .unwrap();
+        assert_eq!(v["error_code"], "ERR-ANALYTICS-404");
+
+        let v: Value = serde_json::from_str(&server.handle_get_report_history("missing")).unwrap();
+        assert_eq!(v["error_code"], "ERR-ANALYTICS-404");
+
+        let v: Value =
+            serde_json::from_str(&server.handle_repository_export("/api/v1/repos/export")).unwrap();
+        assert!(v.get("error").is_some());
+
+        let v: Value =
+            serde_json::from_str(&server.handle_runtime_observation_ingest("not-json")).unwrap();
+        assert_eq!(v["error_code"], "ERR-ANALYTICS-RUNTIME-400");
+
+        let v: Value =
+            serde_json::from_str(&server.handle_runtime_observation_ingest("{}")).unwrap();
+        assert_eq!(v["error_code"], "ERR-ANALYTICS-RUNTIME-404");
+
+        let v: Value = serde_json::from_str(&server.handle_otlp_ingest("not-json")).unwrap();
+        assert_eq!(v["error_code"], "ERR-ANALYTICS-OTLP-400");
+
+        let v: Value = serde_json::from_str(&server.handle_otlp_ingest("{}")).unwrap();
+        assert_eq!(v["error_code"], "ERR-ANALYTICS-OTLP-404");
+
+        let v: Value = serde_json::from_str(&server.handle_files()).unwrap();
+        assert_eq!(v["coverage_state"], "unknown");
+        assert_eq!(v["total_files"], 0);
+
+        let v: Value =
+            serde_json::from_str(&server.handle_file_content("/api/v1/files/content?path=a.ts"))
+                .unwrap();
+        assert_eq!(v["error_code"], "ERR-REPO-404");
+
+        let v: Value =
+            serde_json::from_str(&server.handle_impact("/api/v1/impact?symbol=foo")).unwrap();
+        assert_eq!(v["status"], "UNKNOWN");
+
+        let v: Value = serde_json::from_str(&server.handle_verify()).unwrap();
+        assert_eq!(v["status"], "unknown");
+
+        let v: Value =
+            serde_json::from_str(&server.handle_git_galaxy("/api/v1/git/galaxy?limit=5")).unwrap();
+        assert_eq!(v["error_code"], "ERR-GIT-NOT-REPOSITORY");
+
+        let v: Value =
+            serde_json::from_str(&server.handle_forensic_timeline("/api/v1/forensic/timeline"))
+                .unwrap();
+        assert_eq!(v["error_code"], "ERR-SESSION-404");
+
+        let v: Value = serde_json::from_str(
+            &server.handle_forensic_event_record(r#"{"event_type":"test","summary":"s"}"#),
+        )
+        .unwrap();
+        assert!(v.get("error").is_some() || v.get("error_code").is_some());
+
+        let v: Value = serde_json::from_str(&server.handle_forensic_sessions_start("{}")).unwrap();
+        assert_eq!(v["error_code"], "ERR-SNAPSHOT-404");
+
+        let v: Value = serde_json::from_str(&server.handle_runtime_connect("bad")).unwrap();
+        assert_eq!(v["error_code"], "ERR-RUNTIME-400");
+
+        let v: Value = serde_json::from_str(&server.handle_runtime_heartbeat("bad")).unwrap();
+        assert_eq!(v["error_code"], "ERR-RUNTIME-400");
+
+        let v: Value = serde_json::from_str(&server.handle_runtime_heartbeat("{}")).unwrap();
+        assert_eq!(v["error_code"], "ERR-RUNTIME-401");
+
+        let missing = temp.join("does_not_exist");
+        let v: Value = serde_json::from_str(&server.handle_connect_repo(
+            &serde_json::json!({ "root_path": missing.to_string_lossy() }).to_string(),
+        ))
+        .unwrap();
+        assert_eq!(v["error_code"], "ERR-REPO-001");
+
+        let v: Value = serde_json::from_str(&server.handle_connect_repo("not-json")).unwrap();
+        assert!(v.get("error").is_some());
+
+        let v: Value =
+            serde_json::from_str(&server.handle_switch_repo(r#"{"repo_id":"nonexistent"}"#))
+                .unwrap();
+        assert_eq!(v["error_code"], "ERR-REPO-404");
+
+        let v: Value =
+            serde_json::from_str(&server.handle_remove_repo(r#"{"repo_id":"nonexistent"}"#))
+                .unwrap();
+        assert_eq!(v["error_code"], "ERR-REPO-404");
+
+        let v: Value = serde_json::from_str(&server.handle_simulate_edit(
+            r#"{"file_path":"src/a.ts","unsaved_buffer":"export const x = 1;"}"#,
+        ))
+        .unwrap();
+        assert!(v.get("error").is_some() || v["verdict"].as_str() == Some("ERROR"));
+
+        let v: Value =
+            serde_json::from_str(&server.handle_terminal_exec(r#"{"command":"pwd"}"#)).unwrap();
+        assert!(v["stdout"].as_str().is_some());
+
+        let v: Value =
+            serde_json::from_str(&server.handle_terminal_exec(r#"{"command":"ls"}"#)).unwrap();
+        assert!(v["stdout"].as_str().is_some());
+
+        let v: Value =
+            serde_json::from_str(&server.handle_terminal_exec(r#"{"command":"whoami"}"#)).unwrap();
+        assert_eq!(v["exit_code"], 0);
+
+        let u: Value = serde_json::from_str(&empty_universe("r1", true, "unknown")).unwrap();
+        assert_eq!(u["dimensions"], "3D");
+        assert_eq!(u["repo_id"], "r1");
+
+        // handle_fs_browse on a regular file, then twice on a dir with skipped dirs (cache hit).
+        let file_url = format!(
+            "/api/v1/fs/browse?path={}",
+            temp.join("plain.txt").to_string_lossy()
+        );
+        let v: Value = serde_json::from_str(&server.handle_fs_browse(&file_url)).unwrap();
+        assert!(
+            v["error"]
+                .as_str()
+                .unwrap_or("")
+                .contains("not a directory")
+        );
+
+        let dir_url = format!("/api/v1/fs/browse?path={}", temp.to_string_lossy());
+        let first = server.handle_fs_browse(&dir_url);
+        let second = server.handle_fs_browse(&dir_url);
+        assert_eq!(first, second);
+        let dv: Value = serde_json::from_str(&first).unwrap();
+        assert!(
+            dv["directories"]
+                .as_array()
+                .unwrap_or(&Vec::new())
+                .iter()
+                .any(|e| e["name"] == "subgit" && e["is_git_repo"] == true)
+        );
+
+        let traj: Value = serde_json::from_str(&server.handle_trajectory()).unwrap();
+        assert_eq!(traj["runs"].as_array().unwrap().len(), 1);
+
+        // parse_terminal_impact_request error & direction branches.
+        assert!(parse_terminal_impact_request(&["autopsy", "impact"]).is_err());
+        assert!(
+            parse_terminal_impact_request(&["autopsy", "impact", "-s", "x", "--profile", "bad"])
+                .is_err()
+        );
+        assert!(
+            parse_terminal_impact_request(&["autopsy", "impact", "-s", "x", "--max-depth", "0"])
+                .is_err()
+        );
+        assert!(
+            parse_terminal_impact_request(&["autopsy", "impact", "-s", "x", "--budget", "abc"])
+                .is_err()
+        );
+        assert!(
+            parse_terminal_impact_request(&["autopsy", "impact", "-s", "x", "--direction", "side"])
+                .is_err()
+        );
+        let (_, dir_fwd, _) = parse_terminal_impact_request(&[
+            "autopsy",
+            "impact",
+            "-s",
+            "x",
+            "--direction",
+            "forward",
+        ])
+        .unwrap();
+        assert_eq!(dir_fwd, ImpactDirection::Forward);
+        let (_, dir_bwd, _) = parse_terminal_impact_request(&[
+            "autopsy",
+            "impact",
+            "-s",
+            "x",
+            "--direction",
+            "backward",
+        ])
+        .unwrap();
+        assert_eq!(dir_bwd, ImpactDirection::Backward);
+        let (_, dir_bi, _) = parse_terminal_impact_request(&[
+            "autopsy",
+            "impact",
+            "-s",
+            "x",
+            "--direction",
+            "bidirectional",
+        ])
+        .unwrap();
+        assert_eq!(dir_bi, ImpactDirection::Bidirectional);
+        let (_, dir_full, prof_full) =
+            parse_terminal_impact_request(&["autopsy", "impact", "-s", "x", "--profile", "full"])
+                .unwrap();
+        assert_eq!(dir_full, ImpactDirection::Forward);
+        assert_eq!(prof_full.name, "full");
+
+        drop(server);
+        let _ = fs::remove_dir_all(temp);
+    }
+
+    #[test]
+    fn round17_connected_git_repo_analytics_terminal_and_ai_paths() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock")
+            .as_nanos();
+        let temp =
+            std::env::temp_dir().join(format!("synevid_r17_git_{}_{}", std::process::id(), nonce));
+        let _ = fs::remove_dir_all(&temp);
+        fs::create_dir_all(temp.join("src")).unwrap();
+        fs::create_dir_all(temp.join(".git/refs/heads")).unwrap();
+        fs::create_dir_all(temp.join(".git/objects")).unwrap();
+        fs::write(temp.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+
+        let manager = GitMutationManager::new(&temp);
+        fs::write(
+            temp.join("src/lib.ts"),
+            "export function usedFn() { return 1; }\nexport function unusedFn() { return 2; }\n",
+        )
+        .unwrap();
+        let _ = manager.stage(&["src/lib.ts".to_string()]);
+        let c1 = manager
+            .commit_request(&CommitRequest {
+                message: "feat: add lib".to_string(),
+                author_name: Some("Alice".to_string()),
+                author_email: Some("alice@synevid.dev".to_string()),
+            })
+            .unwrap();
+        assert!(c1.success);
+
+        fs::write(
+            temp.join("src/app.ts"),
+            "import { usedFn } from './lib';\nexport function run() { return usedFn(); }\n",
+        )
+        .unwrap();
+        let _ = manager.stage(&["src/app.ts".to_string()]);
+        let c2 = manager
+            .commit_request(&CommitRequest {
+                message: "feat: add app".to_string(),
+                author_name: Some("Bob".to_string()),
+                author_email: Some("bob@synevid.dev".to_string()),
+            })
+            .unwrap();
+        assert!(c2.success);
+
+        // Write a non-UTF8 file for handle_file_content ERR-FS-415.
+        fs::write(temp.join("src/binary.bin"), [0xff_u8, 0xfe, 0x80]).unwrap();
+
+        let server = DashboardServer::new(temp.clone(), "127.0.0.1".to_string(), 0);
+        let status: Value = serde_json::from_str(&server.handle_status()).unwrap();
+        let snap_id = status["snapshot_id"].as_str().unwrap().to_string();
+
+        // Analytics report (json + sarif) hits static findings, semantic git diff, author counts.
+        let json_report: Value =
+            serde_json::from_str(&server.handle_analytics_report("/api/v1/analytics/report"))
+                .unwrap();
+        assert!(json_report.get("report").is_some(), "report={json_report}");
+
+        let sarif_report: Value = serde_json::from_str(
+            &server.handle_analytics_report("/api/v1/analytics/report?format=sarif"),
+        )
+        .unwrap();
+        assert!(sarif_report.get("report").is_some() || sarif_report.get("runs").is_some());
+
+        // Report history branches.
+        let h_missing: Value = serde_json::from_str(
+            &server.handle_report_history("/api/v1/analytics/history?snapshot_id=missing"),
+        )
+        .unwrap();
+        assert_eq!(h_missing["error_code"], "ERR-ANALYTICS-404");
+
+        let h_ok: Value = serde_json::from_str(
+            &server
+                .handle_report_history(&format!("/api/v1/analytics/history?snapshot_id={snap_id}")),
+        )
+        .unwrap();
+        assert!(h_ok.get("error_code").is_none(), "h_ok={h_ok}");
+
+        // Runtime observation ingest validation branches.
+        let r1: Value = serde_json::from_str(&server.handle_runtime_observation_ingest(
+            &serde_json::json!({"snapshot_id": snap_id}).to_string(),
+        ))
+        .unwrap();
+        assert_eq!(r1["error_code"], "ERR-ANALYTICS-RUNTIME-400");
+
+        let r2: Value = serde_json::from_str(&server.handle_runtime_observation_ingest(
+            &serde_json::json!({"snapshot_id": snap_id, "report": {}}).to_string(),
+        ))
+        .unwrap();
+        assert_eq!(r2["error_code"], "ERR-ANALYTICS-RUNTIME-422");
+
+        let r3: Value = serde_json::from_str(
+            &server.handle_runtime_observation_ingest(
+                &serde_json::json!({
+                    "snapshot_id": snap_id,
+                    "report": {
+                        "observation": {
+                            "required_windows": 1,
+                            "windows_observed": 1,
+                            "complete_observation": true
+                        }
+                    }
+                })
+                .to_string(),
+            ),
+        )
+        .unwrap();
+        assert_eq!(r3["error_code"], "ERR-ANALYTICS-RUNTIME-422");
+
+        let r4: Value = serde_json::from_str(
+            &server.handle_runtime_observation_ingest(
+                &serde_json::json!({
+                    "snapshot_id": snap_id,
+                    "report": {
+                        "observation": {
+                            "required_windows": 1,
+                            "windows_observed": 1,
+                            "complete_observation": true
+                        },
+                        "digest": "x",
+                        "dead_code": [],
+                        "insufficient_evidence": []
+                    }
+                })
+                .to_string(),
+            ),
+        )
+        .unwrap();
+        assert_eq!(r4["error_code"], "ERR-ANALYTICS-RUNTIME-422");
+
+        // File content error branches: traversal outside repo + invalid UTF-8.
+        let fc_escape: Value = serde_json::from_str(
+            &server.handle_file_content("/api/v1/files/content?path=../escape.ts"),
+        )
+        .unwrap();
+        assert_eq!(fc_escape["error_code"], "ERR-FS-400");
+
+        let fc_utf8: Value = serde_json::from_str(
+            &server.handle_file_content("/api/v1/files/content?path=src/binary.bin"),
+        )
+        .unwrap();
+        assert_eq!(fc_utf8["error_code"], "ERR-FS-415");
+
+        // Simulate edit error paths + broken import path.
+        let se_bad: Value = serde_json::from_str(&server.handle_simulate_edit(
+            r#"{"file_path":"../bad.ts","unsaved_buffer":"export const a = 1;"}"#,
+        ))
+        .unwrap();
+        assert!(
+            se_bad.get("error").is_some()
+                || se_bad.get("error_code").is_some()
+                || se_bad["verdict"].as_str() == Some("ERROR")
+                || se_bad["status"].as_str() == Some("error"),
+            "se_bad={se_bad}"
+        );
+
+        let se_missing: Value = serde_json::from_str(&server.handle_simulate_edit(
+            r#"{"file_path":"src/not_in_baseline.ts","unsaved_buffer":"export const a = 1;"}"#,
+        ))
+        .unwrap();
+        assert!(
+            se_missing.get("error").is_some()
+                || se_missing.get("error_code").is_some()
+                || se_missing["verdict"].as_str() == Some("ERROR")
+                || se_missing["status"].as_str() == Some("error"),
+            "se_missing={se_missing}"
+        );
+
+        let se_broken: Value = serde_json::from_str(&server.handle_simulate_edit(
+            r#"{"file_path":"src/lib.ts","unsaved_buffer":"export function unusedFn() { return 2; }\n"}"#,
+        ))
+        .unwrap();
+        assert!(se_broken.get("verdict").is_some(), "se_broken={se_broken}");
+
+        // AI cache query error + invalidate + query_kind branches.
+        let ai_bad_kind: Value = serde_json::from_str(&server.handle_ai_cache_query(
+            r#"{"session_id":"s1","symbol":"usedFn","query_kind":"invalid"}"#,
+        ))
+        .unwrap();
+        assert_eq!(ai_bad_kind["status"], "ERROR");
+
+        let ai_missing: Value = serde_json::from_str(&server.handle_ai_cache_query(
+            r#"{"session_id":"s1","symbol":"noSuchSymbol","query_kind":"callees"}"#,
+        ))
+        .unwrap();
+        assert_eq!(ai_missing["status"], "ERROR");
+
+        let ai_inv: Value = serde_json::from_str(
+            &server.handle_ai_cache_query(
+                r#"{"session_id":"s1","symbol":"usedFn","query_kind":"callees","cache_mode":"invalidate"}"#,
+            ),
+        )
+        .unwrap();
+        assert!(matches!(
+            ai_inv["status"].as_str(),
+            Some("NOT_CACHED" | "INVALIDATED" | "ERROR")
+        ));
+
+        // Forensic auto session_id, invalid event, revert errors.
+        let fs_auto: Value =
+            serde_json::from_str(&server.handle_forensic_sessions_start("{}")).unwrap();
+        assert!(
+            fs_auto["session_id"]
+                .as_str()
+                .unwrap_or("")
+                .starts_with("sess_")
+        );
+
+        let fe_bad: Value = serde_json::from_str(
+            &server.handle_forensic_event_record(r#"{"event_type":"","summary":""}"#),
+        )
+        .unwrap();
+        assert_eq!(fe_bad["status"], "ERROR");
+
+        let fr_bad: Value = serde_json::from_str(&server.handle_forensic_revert("bad")).unwrap();
+        assert!(fr_bad.get("error").is_some());
+
+        let fr_undo: Value = serde_json::from_str(
+            &server.handle_forensic_revert(r#"{"session_id":"s1","event_seq":1}"#),
+        )
+        .unwrap();
+        assert!(
+            fr_undo.get("error").is_some()
+                || fr_undo.get("error_code").is_some()
+                || fr_undo.get("success").is_some()
+        );
+
+        // AI config snippet + live poll + git time travel default HEAD cache hit.
+        let snippet: Value = serde_json::from_str(
+            &server.handle_ai_config_snippet("/api/v1/ai/config-snippet?client=cursor"),
+        )
+        .unwrap();
+        assert!(snippet.get("client").is_some() || snippet.get("config").is_some());
+
+        let poll: Value =
+            serde_json::from_str(&server.handle_live_poll("/api/v1/live/poll?since_seq=0"))
+                .unwrap();
+        assert!(poll.get("latest_seq").is_some());
+
+        let tt1 = server.handle_git_time_travel("/api/v1/git/time-travel");
+        let tt2 = server.handle_git_time_travel("/api/v1/git/time-travel");
+        assert_eq!(tt1, tt2);
+
+        let _ = server.handle_git_unstage("not-json");
+
+        // Terminal commands on a real git repo with staged, unstaged, and untracked files.
+        fs::write(temp.join("src/untracked.ts"), "export const u = 1;\n").unwrap();
+        fs::write(
+            temp.join("src/app.ts"),
+            "import { usedFn } from './lib';\nexport function run() { return usedFn() + 1; }\n",
+        )
+        .unwrap();
+        for cmd in [
+            "git status",
+            "git log",
+            "git branch",
+            "git tag",
+            "git undo",
+            "git commit",
+            "git commit -m \"chore: check\"",
+            "git bogus",
+            "autopsy impact",
+            "autopsy verify",
+            "autopsy bogus",
+        ] {
+            let body = serde_json::json!({ "command": cmd }).to_string();
+            let resp: Value = serde_json::from_str(&server.handle_terminal_exec(&body)).unwrap();
+            assert!(resp.get("exit_code").is_some(), "cmd={cmd} resp={resp}");
+        }
+
+        drop(server);
+        let _ = fs::remove_dir_all(temp);
+    }
+
+    #[test]
+    fn round17_non_git_and_blocked_storage_paths() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock")
+            .as_nanos();
+        let temp = std::env::temp_dir().join(format!(
+            "synevid_r17_nongit_{}_{}",
+            std::process::id(),
+            nonce
+        ));
+        let repo2 = temp.join("repo2");
+        let repo1 = temp.join("repo1");
+        let _ = fs::remove_dir_all(&temp);
+        fs::create_dir_all(repo1.join("src")).unwrap();
+        fs::create_dir_all(repo2.join("src")).unwrap();
+        fs::write(
+            repo1.join("src/a.ts"),
+            "export function alpha() { return 1; }\n",
+        )
+        .unwrap();
+        fs::write(
+            repo2.join("src/b.ts"),
+            "export function beta() { return 2; }\n",
+        )
+        .unwrap();
+
+        let server = DashboardServer::new(repo1.clone(), "127.0.0.1".to_string(), 0);
+
+        // Git handlers on a non-git directory.
+        let _ = server.handle_git_galaxy("/api/v1/git/galaxy");
+        let _ = server.handle_git_time_travel("/api/v1/git/time-travel/HEAD");
+        let _ = server.handle_git_status();
+        let _ = server.handle_git_diff_file("/api/v1/git/diff-file?path=src/a.ts");
+        let _ = server.handle_git_stage(r#"{"paths":["src/a.ts"]}"#);
+        let _ = server.handle_git_stage("bad");
+        let _ = server.handle_git_commit(r#"{"message":"m"}"#);
+        let _ = server.handle_git_commit("bad");
+        let _ = server.handle_git_branch(r#"{"name":"dev","action":"create"}"#);
+        let _ = server.handle_git_undo();
+        let _ = server.handle_git_unstage(r#"{"paths":["src/a.ts"]}"#);
+        let _ = server.handle_git_unstage("bad");
+        let _ = server.handle_git_tag(r#"{"name":"v0.1.0","message":"m"}"#);
+        let _ = server.handle_git_merge(r#"{"source_branch":"dev"}"#);
+        let _ = server.handle_git_checkout(r#"{"target":"main"}"#);
+        let _ = server.handle_git_checkout("bad");
+        let _ = server.handle_git_revert(r#"{"commit_oid":"deadbeef"}"#);
+        let _ = server.handle_git_bisect(r#"{"good_oid":"a","bad_oid":"b","symbol":"alpha"}"#);
+        let _ = server.handle_git_bisect("bad");
+
+        // Terminal git error branches on non-git repo.
+        for cmd in [
+            "git status",
+            "git log",
+            "git branch",
+            "git tag",
+            "git undo",
+            "git commit -m \"x\"",
+        ] {
+            let body = serde_json::json!({ "command": cmd }).to_string();
+            let resp: Value = serde_json::from_str(&server.handle_terminal_exec(&body)).unwrap();
+            assert_ne!(resp["exit_code"], 0, "cmd={cmd} resp={resp}");
+        }
+
+        // Impact on missing symbol returns UNKNOWN.
+        let imp: Value =
+            serde_json::from_str(&server.handle_impact("/api/v1/impact?symbol=missing_sym"))
+                .unwrap();
+        assert_eq!(imp["verdict"], "UNKNOWN");
+
+        // Connect second repo, then remove active repo to exercise re-selection/sorting.
+        let conn: Value = serde_json::from_str(&server.handle_connect_repo(
+            &serde_json::json!({ "root_path": repo2.to_string_lossy() }).to_string(),
+        ))
+        .unwrap();
+        assert!(conn.get("repo_id").is_some() || conn.get("active_repo").is_some());
+        let active_id = server.active_repo_id.lock().unwrap().clone();
+        let rem: Value = serde_json::from_str(
+            &server.handle_remove_repo(&serde_json::json!({ "repo_id": active_id }).to_string()),
+        )
+        .unwrap();
+        assert!(rem.get("error_code").is_none(), "rem={rem}");
+
+        // Blocked storage (.autopsy is a regular file).
+        let blocked = temp.join("blocked");
+        fs::create_dir_all(&blocked).unwrap();
+        fs::write(blocked.join(".autopsy"), "not-a-dir").unwrap();
+        let cur_id = server.active_repo_id.lock().unwrap().clone();
+        if let Ok(mut repos) = server.connected_repos.lock()
+            && let Some(rec) = repos.get_mut(&cur_id)
+        {
+            rec.root_path = blocked.to_string_lossy().to_string();
+        }
+        assert_eq!(
+            serde_json::from_str::<Value>(&server.handle_files()).unwrap()["index_state"],
+            "storage_unavailable"
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(
+                &server.handle_analytics_report("/api/v1/analytics/report")
+            )
+            .unwrap()["error_code"],
+            "ERR-ANALYTICS-404"
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(
+                &server.handle_report_history("/api/v1/analytics/history")
+            )
+            .unwrap()["error_code"],
+            "ERR-ANALYTICS-404"
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(&server.handle_get_report_history("missing")).unwrap()["error_code"],
+            "ERR-ANALYTICS-503"
+        );
+        assert!(
+            serde_json::from_str::<Value>(&server.handle_repository_export("/api/v1/repos/export"))
+                .unwrap()
+                .get("error")
+                .is_some()
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(&server.handle_verify()).unwrap()["status"],
+            "unknown"
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(&server.handle_impact("/api/v1/impact?symbol=alpha"))
+                .unwrap()["status"],
+            "UNKNOWN"
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(&server.handle_ai_cache_query(
+                r#"{"session_id":"s1","symbol":"alpha","query_kind":"callers"}"#,
+            ),)
+            .unwrap()["status"],
+            "ERROR"
+        );
+
+        drop(server);
+        let _ = fs::remove_dir_all(temp);
+    }
 }

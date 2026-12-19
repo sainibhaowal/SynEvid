@@ -5899,4 +5899,112 @@ mod coverage_gap_tests {
         assert_eq!(handle_doctor(&cli_missing).unwrap(), EXIT_ANALYSIS_ERROR);
         assert!(!repo.root.join("does-not-exist").exists());
     }
+
+    #[test]
+    fn r17_offline_extension_dispatch_and_helper_branches() {
+        let repo = TempRepo::new("r17_ext_dispatch");
+        repo.write("src/index.ts", "export const x = 1;\n");
+        let spec = r#"{"openapi":"3.0.0","info":{"title":"t","version":"1"},"paths":{}}"#;
+        repo.write("oa1.json", spec);
+        repo.write("oa2.json", spec);
+        repo.write("traces.json", r#"{"resourceSpans":[]}"#);
+        let oa1_s = repo.root.join("oa1.json").to_string_lossy().to_string();
+        let oa2_s = repo.root.join("oa2.json").to_string_lossy().to_string();
+        let traces_s = repo.root.join("traces.json").to_string_lossy().to_string();
+        let salt_s = "01".repeat(32);
+        let root_str = repo.root.to_string_lossy().to_string();
+
+        // Dispatch offline extension subcommands through execute() (errors on non-git repo are fine).
+        for argv in [
+            vec!["autopsy", "--offline", "-r", &root_str, "temporal"],
+            vec!["autopsy", "--offline", "-r", &root_str, "lineage"],
+            vec!["autopsy", "--offline", "-r", &root_str, "test-select"],
+            vec![
+                "autopsy",
+                "--offline",
+                "-r",
+                &root_str,
+                "contract-dist",
+                &oa1_s,
+                &oa2_s,
+            ],
+            vec![
+                "autopsy",
+                "--offline",
+                "-r",
+                &root_str,
+                "telemetry",
+                &traces_s,
+                "--salt",
+                &salt_s,
+            ],
+            vec!["autopsy", "--offline", "-r", &root_str, "cochange"],
+            vec!["autopsy", "--offline", "-r", &root_str, "catalog"],
+            vec![
+                "autopsy",
+                "--offline",
+                "-r",
+                &root_str,
+                "blast-radius",
+                "component:default/svc",
+            ],
+            vec![
+                "autopsy",
+                "--offline",
+                "-r",
+                &root_str,
+                "analytics-report",
+                "--output-format",
+                "xml",
+            ],
+        ] {
+            let cli = Cli::parse_from(argv);
+            let _ = execute(&cli);
+        }
+
+        // read_worktree_file_canonical error paths.
+        assert!(
+            read_worktree_file_canonical(&repo.root, "../escape.ts", "typescript", "dead", 1024)
+                .is_err()
+        );
+        assert!(
+            read_worktree_file_canonical(&repo.root, "src/nope.ts", "typescript", "dead", 1024)
+                .is_err()
+        );
+        assert!(
+            read_worktree_file_canonical(
+                &repo.root.join("no_such_dir"),
+                "src/index.ts",
+                "typescript",
+                "dead",
+                1024
+            )
+            .is_err()
+        );
+
+        // Oversized file triggers skipped_oversize_files warning in handle_baseline.
+        repo.write(
+            "autopsy.toml",
+            "config_version = \"1\"\n[repository]\nroots = [\".\"]\nexclude = []\n[analysis]\ndefault_profile = \"ci\"\nmax_traversal_nodes = 1000\nmax_file_bytes = 5\n[cache]\ndirectory = \".autopsy/cache\"\n",
+        );
+        let cli_base = Cli::parse_from([
+            "autopsy",
+            "--offline",
+            "--format",
+            "json",
+            "-r",
+            &root_str,
+            "baseline",
+        ]);
+        assert_eq!(
+            handle_baseline(&cli_base, None, false, None).unwrap(),
+            EXIT_PASS
+        );
+
+        // build_artifacts_from_snapshot public wrapper.
+        let storage = get_storage(&cli_base).unwrap();
+        let latest = storage.get_latest_snapshot().unwrap().unwrap();
+        let rebuilt = build_artifacts_from_snapshot(latest, &storage).unwrap();
+        assert_eq!(rebuilt.snapshot.files.len(), 0);
+    }
 }

@@ -467,4 +467,40 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn watch_covers_analysis_error_and_partial_coverage_branches() {
+        let dir = std::env::temp_dir().join(format!("autopsy_watch_cov_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let src = dir.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        // Dynamic eval + unresolved import triggers non-Verified coverage state.
+        let file = src.join("dyn.ts");
+        std::fs::write(
+            &file,
+            "import { x } from './missing';\nexport const v = eval('1 + 1') + x;\n",
+        )
+        .unwrap();
+        let cli = Cli::parse_from([
+            "autopsy",
+            "--offline",
+            "--repo-root",
+            &dir.to_string_lossy(),
+            "watch",
+        ]);
+        execute_verification(&cli, std::slice::from_ref(&file));
+
+        // Nonexistent repo_root passes load_or_default_config and hits build_snapshot_and_graph error branch.
+        let missing = dir.join("does_not_exist");
+        let missing_cli = Cli::parse_from([
+            "autopsy",
+            "--offline",
+            "--repo-root",
+            &missing.to_string_lossy(),
+            "watch",
+        ]);
+        execute_verification(&missing_cli, &[]);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

@@ -1680,4 +1680,92 @@ int invoke_all(struct Ops *ops, int (*cbs[])(int)) {
         };
         assert_eq!(resolve_unique_bare_call(&call_ctx, "x"), None);
     }
+
+    #[test]
+    fn test_c_remaining_edge_and_helper_branches() {
+        let adapter = CAdapter::new();
+        let ctx = ParseContext::new(".");
+        let file = test_file_unit("src/edges_cov.c");
+        let src = r#"
+/* DO NOT EDIT */
+int helper_top(void) { return 1; }
+int top_init = helper_top();
+implicit_ret(int x) { return x; }
+int (not_a_fp)(int x);
+struct OnlyDecl;
+enum OnlyEnum;
+int call_empty(void) {
+    return helper_top();
+}
+"#;
+        let parsed = adapter.parse(&ctx, &file, src).unwrap();
+        assert_eq!(parsed.coverage, CoverageState::Partial);
+        assert!(
+            parsed
+                .dynamic_constructs
+                .iter()
+                .any(|d| d.kind == DynamicConstructKind::GeneratedCode)
+        );
+        let symbols = adapter.extract_symbols(&parsed).unwrap();
+        let edges = adapter
+            .extract_edges(&parsed, &symbol_index_of(&symbols))
+            .unwrap();
+        assert!(edges.iter().any(|e| {
+            e.kind == EdgeKind::Calls && e.source.as_str() == "file::src/edges_cov.c"
+        }));
+
+        // Exercise declarator_name fallback and indirect_callee_name empty-clean branch.
+        let tree = adapter.parse_tree("int f(void) { return 0; }\n").unwrap();
+        let root = tree.root_node();
+        assert_eq!(declarator_name(root, ""), None);
+        assert!(!subtree_contains_kind(root, "nonexistent_kind"));
+        let star_tree = adapter.parse_tree("(*)").unwrap();
+        let _ = indirect_callee_name(star_tree.root_node(), "(*)");
+
+        // Exercise edge_source_for min_by comparator with two overlapping function symbols.
+        let call_tree = adapter.parse_tree("void g(void) { helper(); }\n").unwrap();
+        let mut stack = vec![call_tree.root_node()];
+        let mut call_node = None;
+        while let Some(n) = stack.pop() {
+            if n.kind() == "call_expression" {
+                call_node = Some(n);
+                break;
+            }
+            let mut cursor = n.walk();
+            for c in n.children(&mut cursor) {
+                stack.push(c);
+            }
+        }
+        let mk_fn = |id: &str, end_line: u32| Symbol {
+            stable_id: SymbolId::new(id),
+            language_id: "c".to_string(),
+            kind: "function".to_string(),
+            qualified_name: format!("src/edges_cov.c::{id}"),
+            range: Some(SourceLocation {
+                path: "src/edges_cov.c".to_string(),
+                start_line: 1,
+                end_line,
+                start_col: Some(1),
+                end_col: Some(1),
+                symbol_id: None,
+            }),
+            normalized_signature: None,
+            visibility: Visibility::Public,
+        };
+        let overlap_syms = vec![mk_fn("a#fn:outer", 10), mk_fn("a#fn:inner", 2)];
+        let overlap_ctx = CallContext {
+            symbols: &overlap_syms,
+            index: &BTreeMap::new(),
+            fp_names: BTreeSet::new(),
+        };
+        let file_sym = SymbolId::new("file::src/edges_cov.c");
+        let picked = adapter.edge_source_for(
+            call_node.unwrap(),
+            "void g(void) { helper(); }\n",
+            "src/edges_cov.c",
+            &file_sym,
+            &overlap_ctx,
+        );
+        assert_eq!(picked.as_str(), "a#fn:inner");
+    }
 }

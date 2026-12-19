@@ -976,5 +976,29 @@ mod tests {
             .unwrap();
         let huge_body = to_bytes(huge_json.into_body(), 4096).await.unwrap();
         assert!(huge_body.is_empty());
+
+        // Over-budget response must downgrade PASS to PARTIAL.
+        let budget_router = Router::new()
+            .route(
+                "/slow-pass",
+                get(|| async {
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                    Json(json!({ "verdict": "PASS" }))
+                }),
+            )
+            .layer(middleware::from_fn(budget_middleware));
+        let slow_resp = budget_router
+            .oneshot(
+                Request::builder()
+                    .uri("/slow-pass?budget_ms=0.0001")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let slow_body = to_bytes(slow_resp.into_body(), 4096).await.unwrap();
+        let slow_json: Value = serde_json::from_slice(&slow_body).unwrap();
+        assert_eq!(slow_json["budget_exhausted"], true);
+        assert_eq!(slow_json["verdict"], "PARTIAL");
     }
 }

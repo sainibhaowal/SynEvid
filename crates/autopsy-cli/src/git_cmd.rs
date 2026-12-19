@@ -624,4 +624,185 @@ mod tests {
 
         let _ = fs::remove_dir_all(&root);
     }
+
+    #[test]
+    fn handle_git_covers_remaining_text_json_and_error_branches() {
+        let (root, c1, c2) = make_repo("extra");
+        let g = root.join(".git");
+        let text_cli = cli_at(&root, "text");
+        let json_cli = cli_at(&root, "json");
+
+        // Build c3 with added, modified, and deleted files relative to c2 (plus multi-line context).
+        let b_old = write_obj(&g, "blob", b"export const old = 1;\n");
+        let b_keep = write_obj(
+            &g,
+            "blob",
+            b"export const line1 = 1;\nexport const line2 = 2;\n",
+        );
+        let mut t2b_p = b"100644 a.ts\0".to_vec();
+        t2b_p.extend_from_slice(&hex20(&b_keep));
+        t2b_p.extend_from_slice(b"100644 old.ts\0");
+        t2b_p.extend_from_slice(&hex20(&b_old));
+        let t2b = write_obj(&g, "tree", &t2b_p);
+        let c2b = write_obj(
+            &g,
+            "commit",
+            format!("tree {t2b}\nparent {c2}\nauthor A <a@example.com> 1700000150 +0000\ncommitter A <a@example.com> 1700000150 +0000\n\nadd old\n").as_bytes(),
+        );
+        let b_added = write_obj(&g, "blob", b"export const added = 1;\n");
+        let b_mod = write_obj(
+            &g,
+            "blob",
+            b"export const line1 = 1;\nexport const line2 = 99;\n",
+        );
+        let mut t3_p = b"100644 a.ts\0".to_vec();
+        t3_p.extend_from_slice(&hex20(&b_mod));
+        t3_p.extend_from_slice(b"100644 added.ts\0");
+        t3_p.extend_from_slice(&hex20(&b_added));
+        let t3 = write_obj(&g, "tree", &t3_p);
+        let c3 = write_obj(
+            &g,
+            "commit",
+            format!("tree {t3}\nparent {c2b}\nauthor A <a@example.com> 1700000200 +0000\ncommitter A <a@example.com> 1700000200 +0000\n\nadd mod del\n").as_bytes(),
+        );
+        fs::write(g.join("refs/heads/main"), format!("{c3}\n")).unwrap();
+
+        // Multi-line file with unchanged first line -> hits context line branch in DiffFile.
+        fs::write(
+            root.join("a.ts"),
+            "export const line1 = 1;\nexport const line2 = 123;\n",
+        )
+        .unwrap();
+        assert_eq!(
+            handle_git(
+                &text_cli,
+                &GitSubcommands::DiffFile {
+                    path: "a.ts".to_string(),
+                },
+            )
+            .unwrap(),
+            EXIT_PASS
+        );
+
+        // Diff c2b..c3 in text hits added, modified, deleted branches.
+        assert_eq!(
+            handle_git(
+                &text_cli,
+                &GitSubcommands::Diff {
+                    base: c2b.clone(),
+                    head: c3.clone(),
+                },
+            )
+            .unwrap(),
+            EXIT_PASS
+        );
+
+        // Stage in JSON format, then check Status text (staged + deleted).
+        fs::write(root.join("staged.ts"), "export const s = 1;\n").unwrap();
+        let _ = handle_git(
+            &json_cli,
+            &GitSubcommands::Stage {
+                paths: vec!["staged.ts".to_string()],
+            },
+        );
+        let _ = fs::remove_file(root.join("added.ts"));
+        assert_eq!(
+            handle_git(&text_cli, &GitSubcommands::Status).unwrap(),
+            EXIT_PASS
+        );
+
+        // Commit in JSON format and Bisect in JSON format.
+        let _ = handle_git(
+            &json_cli,
+            &GitSubcommands::Commit {
+                message: "json commit".to_string(),
+                tag: None,
+                author: None,
+                email: None,
+            },
+        );
+        let _ = handle_git(&json_cli, &GitSubcommands::Bisect { good: c1, bad: c3 });
+
+        // Error paths on a non-git directory.
+        let empty =
+            std::env::temp_dir().join(format!("autopsy_git_cmd_empty_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&empty);
+        fs::create_dir_all(&empty).unwrap();
+        let bad_cli = cli_at(&empty, "text");
+        assert!(handle_git(&bad_cli, &GitSubcommands::Status).is_err());
+        assert!(handle_git(&bad_cli, &GitSubcommands::Galaxy { limit: 5 }).is_err());
+        assert!(
+            handle_git(
+                &bad_cli,
+                &GitSubcommands::DiffFile {
+                    path: "missing.ts".to_string(),
+                },
+            )
+            .is_err()
+        );
+        assert!(
+            handle_git(
+                &bad_cli,
+                &GitSubcommands::Stage {
+                    paths: vec!["missing.ts".to_string()],
+                },
+            )
+            .is_err()
+        );
+        assert!(
+            handle_git(
+                &bad_cli,
+                &GitSubcommands::Unstage {
+                    paths: vec!["missing.ts".to_string()],
+                },
+            )
+            .is_err()
+        );
+        assert!(
+            handle_git(
+                &bad_cli,
+                &GitSubcommands::Commit {
+                    message: "fail".to_string(),
+                    tag: None,
+                    author: None,
+                    email: None,
+                },
+            )
+            .is_err()
+        );
+        assert!(
+            handle_git(
+                &bad_cli,
+                &GitSubcommands::Branch {
+                    name: Some("nope".to_string()),
+                    action: "invalid".to_string(),
+                },
+            )
+            .is_err()
+        );
+        assert!(
+            handle_git(
+                &bad_cli,
+                &GitSubcommands::Tag {
+                    name: "nope".to_string(),
+                    target: None,
+                    delete: true,
+                },
+            )
+            .is_err()
+        );
+        assert!(
+            handle_git(
+                &bad_cli,
+                &GitSubcommands::Merge {
+                    source: "nope".to_string(),
+                },
+            )
+            .is_err()
+        );
+        assert!(handle_git(&bad_cli, &GitSubcommands::Undo).is_err());
+
+        let _ = fs::remove_dir_all(&empty);
+        let _ = fs::remove_dir_all(&root);
+    }
 }

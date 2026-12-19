@@ -314,6 +314,22 @@ Four parallel subagents mapped and closed **2,389** missed lines across `crates/
 - `cargo fmt` & `cargo clippy -p synevid-ui -p autopsy-cli --all-targets -- -D warnings`: exit 0
 - `cargo llvm-cov -p synevid-ui -p autopsy-cli --all-targets --lcov`: exit 0 (`autopsy-cli` 47/47, `synevid-ui` 48/48 + 2/2 native integration tests, 2 ignored)
 
+## Round 17 — Fresh workspace baseline (`94.49%`) & parallel 4-agent sweep across 10 crates (2026-12-19)
+
+Fresh full-workspace measurement at `af474d2` (`workspace_post16.lcov`):
+- **Workspace total:** **`66,819 / 70,713` (`94.49%`, `3,894` missed)** — up from `85.09%` (`9,440` missed) in Round 8 (**`-5,546` missed lines eliminated, `+12,932` covered lines**).
+- **Crates:** **41 total** | **9 at 100.00%** | **32 ≥ 95.00%** | **9 < 95.00%**.
+
+Four parallel subagents added targeted deterministic tests across 10 disjoint crates (covering 3,268 of the 3,894 remaining missed lines):
+- `apps/synevid-ui`: `85.06%` → **89.31% (`9,413/10,540`, `1,127` missed, `-374` missed)**
+- `crates/autopsy-cli`: `lib.rs`, `tui.rs`, `extensions.rs`, `daemon.rs`, `watch.rs`, `git_cmd.rs` (52/52 passing)
+- `crates/autopsy-git-engine` (23/23 passing, 1 ignored), `crates/autopsy-daemon`, `crates/autopsy-invariants` (10/10 passing), `crates/autopsy-envelope`
+- `crates/autopsy-adapter-c` (8/8 passing), `crates/autopsy-adapter-cpp` (9/9 passing), `crates/autopsy-adapter-typescript` (30/30 passing), `experimental/autopsy-hidden-coupling` (2/2 unit + 3/3 integration passing)
+
+### Verification
+- `cargo fmt` & `cargo clippy --all-targets -- -D warnings` on all 10 crates: exit 0
+- `cargo llvm-cov -p synevid-ui --all-targets --lcov`: exit 0 (`51/51` unit + `2/2` native integration tests, `2` ignored)
+
 
 
 

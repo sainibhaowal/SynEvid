@@ -1808,3 +1808,171 @@ fn test_mutation_merge_conflict_bisect_edges_and_undo_variants() {
 
     let _ = fs::remove_dir_all(&repo_root);
 }
+
+#[test]
+fn test_round17_reader_semantic_status_and_mutation_edges() {
+    use autopsy_domain::{
+        CoverageState, Edge, EdgeKind, SourceLocation, Symbol, SymbolId, Visibility,
+    };
+    use autopsy_graph::DependencyGraph;
+    use autopsy_temporal::git::{GitObjectStore, ObjectId};
+    use std::collections::BTreeSet;
+
+    let repo_root = create_isolated_test_repo();
+    let git_dir = repo_root.join(".git");
+    let manager = GitMutationManager::new(&repo_root);
+    stage_initial_files(&repo_root);
+
+    let c1 = manager.commit("feat: c1", None, None).expect("c1");
+    let c1_oid = c1.new_commit_oid.expect("c1 oid");
+
+    // Same-tree commit c2 (so parent.tree == commit.tree)
+    let c2 = manager
+        .commit("feat: c2 same tree", None, None)
+        .expect("c2");
+    let c2_oid = c2.new_commit_oid.expect("c2 oid");
+
+    // Add a file and commit c3 (different tree from c2)
+    fs::write(
+        repo_root.join("dynamic.ts"),
+        "export function run(code: string) { return eval(code); }\n",
+    )
+    .expect("write dynamic.ts");
+    manager
+        .stage(&["dynamic.ts".to_string()])
+        .expect("stage dynamic");
+    let c3 = manager.commit("feat: c3 dynamic", None, None).expect("c3");
+    let c3_oid = c3.new_commit_oid.expect("c3 oid");
+
+    // resolve_revision: exact 40-hex OID and short hex prefix
+    let mut store = GitObjectStore::discover(&repo_root).expect("discover");
+    assert_eq!(
+        crate::reader::resolve_revision(&mut store, &git_dir, &c3_oid)
+            .expect("full hex")
+            .to_hex(),
+        c3_oid
+    );
+    assert_eq!(
+        crate::reader::resolve_revision(&mut store, &git_dir, &c3_oid[..8])
+            .expect("short hex")
+            .to_hex(),
+        c3_oid
+    );
+
+    // packed-refs branch & tag discovery (including comments/peels)
+    fs::write(
+        git_dir.join("packed-refs"),
+        format!(
+            "# pack-refs\n{c1_oid} refs/heads/packed-branch\n{c2_oid} refs/tags/packed-tag\n^{c2_oid}\n"
+        ),
+    )
+    .expect("write packed-refs");
+    let galaxy = GitGalaxyReader::new(&repo_root)
+        .read_galaxy(50)
+        .expect("galaxy");
+    assert!(galaxy.branches.iter().any(|b| b.name == "packed-branch"));
+    assert!(galaxy.tags.iter().any(|t| t.name == "packed-tag"));
+
+    // semantic::analyze_tree with dynamic eval() file -> Unknown/Partial coverage
+    let c3_commit = store
+        .commit(ObjectId::from_hex(&c3_oid).unwrap())
+        .expect("c3 commit");
+    let sem = crate::semantic::analyze_tree(&repo_root, &store, c3_commit.tree, "c3")
+        .expect("analyze dynamic tree");
+    assert_ne!(sem.coverage_state, CoverageState::Verified);
+
+    // semantic::impacted_boundary with caller -> callee
+    let mut g = DependencyGraph::new();
+    let mk_sym = |id: &str| Symbol {
+        stable_id: SymbolId::new(id),
+        language_id: "typescript".to_string(),
+        kind: "function".to_string(),
+        qualified_name: id.to_string(),
+        range: Some(SourceLocation {
+            path: "a.ts".to_string(),
+            start_line: 1,
+            end_line: 1,
+            start_col: None,
+            end_col: None,
+            symbol_id: None,
+        }),
+        normalized_signature: None,
+        visibility: Visibility::Public,
+    };
+    g.add_node(mk_sym("caller"));
+    g.add_node(mk_sym("callee"));
+    g.add_edge(Edge {
+        source: SymbolId::new("caller"),
+        target: SymbolId::new("callee"),
+        kind: EdgeKind::Calls,
+        coverage: CoverageState::Verified,
+        location: None,
+        provenance: "test".to_string(),
+    });
+    let mut direct = BTreeSet::new();
+    direct.insert(SymbolId::new("callee"));
+    let boundary = crate::semantic::impacted_boundary(&g, &direct);
+    assert!(boundary.contains(&SymbolId::new("caller")));
+
+    // status::diff_file on committed file modified in worktree + .gitignore pattern
+    fs::write(repo_root.join(".gitignore"), "# comment\n/ignored.log/\n").expect("gitignore");
+    fs::write(repo_root.join("ignored.log"), "noise\n").expect("ignored.log");
+    fs::write(repo_root.join("README.md"), "# Updated README\n").expect("modify README");
+    let scanner = GitStatusScanner::new(&repo_root);
+    let st = scanner.scan_status().expect("scan status");
+    assert!(st.ignored.iter().any(|p| p == "ignored.log"));
+    let diff = scanner.diff_file("README.md").expect("diff README");
+    assert_eq!(diff.status, "modified");
+    assert!(diff.old_content.contains("Test Repository"));
+
+    // Undo removing a newly created branch_file when checkpoint.branch_oid is None
+    let undo_dir = git_dir.join("refs").join("autopsy").join("undo");
+    let _ = fs::remove_dir_all(&undo_dir);
+    fs::create_dir_all(&undo_dir).expect("mkdir undo");
+    let ghost_branch = git_dir.join("refs").join("heads").join("temp-undo-branch");
+    fs::write(&ghost_branch, format!("{c3_oid}\n")).expect("write ghost branch");
+    fs::write(
+        undo_dir.join("u1"),
+        serde_json::json!({
+            "target_oid": c3_oid,
+            "head_ref": "refs/heads/main",
+            "branch_path": "refs/heads/temp-undo-branch",
+            "branch_oid": null
+        })
+        .to_string(),
+    )
+    .expect("write undo checkpoint");
+    let undo_res = manager.undo().expect("undo remove branch");
+    assert!(undo_res.success);
+    assert!(!ghost_branch.exists());
+
+    // Reader corrupt tree forensics: corrupt shared tree (c1 == c2) and c3 tree
+    let c1_commit = store
+        .commit(ObjectId::from_hex(&c1_oid).unwrap())
+        .expect("c1 commit");
+    let t1_hex = c1_commit.tree.to_hex();
+    let t1_path = git_dir
+        .join("objects")
+        .join(&t1_hex[..2])
+        .join(&t1_hex[2..]);
+    let t1_orig = fs::read(&t1_path).expect("read t1");
+    fs::write(&t1_path, b"corrupt-tree").expect("corrupt t1");
+    let g_corrupt_t1 = GitGalaxyReader::new(&repo_root)
+        .read_galaxy(50)
+        .expect("galaxy with corrupt parent/shared tree");
+    assert!(g_corrupt_t1.commits.iter().all(|c| c.verdict == "UNKNOWN"));
+    fs::write(&t1_path, t1_orig).expect("restore t1");
+
+    let t3_hex = c3_commit.tree.to_hex();
+    let t3_path = git_dir
+        .join("objects")
+        .join(&t3_hex[..2])
+        .join(&t3_hex[2..]);
+    fs::write(&t3_path, b"corrupt-tree").expect("corrupt t3");
+    let g_corrupt_t3 = GitGalaxyReader::new(&repo_root)
+        .read_galaxy(50)
+        .expect("galaxy with corrupt curr tree");
+    assert!(g_corrupt_t3.commits.iter().any(|c| c.verdict == "UNKNOWN"));
+
+    let _ = fs::remove_dir_all(&repo_root);
+}

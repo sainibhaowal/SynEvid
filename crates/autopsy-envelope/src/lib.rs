@@ -784,6 +784,47 @@ mod tests {
         .unwrap();
         assert_eq!(p.verdict, Verdict::Partial);
     }
+
+    #[test]
+    fn builder_optional_fields_getters_empty_op_id_and_errors() {
+        let env = EnvelopeBuilder::new(String::new(), "0.9.0".to_string())
+            .repository_id("repo".to_string())
+            .canonical_path("/repo".to_string())
+            .snapshot_id("snap-1".to_string())
+            .session_id("sess-1".to_string())
+            .workflow_id("wf-1".to_string())
+            .event_seq(7)
+            .verdict(Verdict::Pass)
+            .coverage_state(CoverageState::Verified)
+            .warning("minor".to_string())
+            .latency_ms(12.5)
+            .adapter_version("ts".to_string(), "1.0.0".to_string())
+            .payload(serde_json::json!({"k": "v"}))
+            .build()
+            .unwrap();
+
+        assert!(env.operation_id.starts_with("blake3:"));
+        assert_eq!(env.session_id.as_deref(), Some("sess-1"));
+        assert_eq!(env.workflow_id.as_deref(), Some("wf-1"));
+        assert_eq!(env.event_seq, Some(7));
+        assert_eq!(env.latency_ms, Some(12.5));
+        assert_eq!(env.verdict(), &Verdict::Pass);
+        assert_eq!(env.coverage_state(), &CoverageState::Verified);
+        assert_eq!(
+            env.evidence_receipt()
+                .adapter_versions
+                .get("ts")
+                .map(String::as_str),
+            Some("1.0.0")
+        );
+
+        let err = EvidenceEnvelope::from_bytes(&[]).unwrap_err();
+        assert!(matches!(err, EnvelopeError::Serialization(_)));
+
+        let json_err = serde_json::from_str::<serde_json::Value>("{").unwrap_err();
+        let conv: EnvelopeError = json_err.into();
+        assert!(matches!(conv, EnvelopeError::Serialization(_)));
+    }
 }
 
 /// TypeScript type generation for client consumption

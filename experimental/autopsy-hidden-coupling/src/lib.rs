@@ -291,4 +291,55 @@ mod tests {
         assert_eq!(files.len(), 1);
         let _ = fs::remove_dir_all(&root);
     }
+
+    #[test]
+    fn scan_covers_all_resource_kinds_invalid_utf8_and_eof_boundaries() {
+        let root = std::env::temp_dir().join(format!("autopsy_hc_scan_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+
+        fs::write(
+            root.join("a.ts"),
+            "const u = process.env.DB_URL;\nconst k = config.get(\"api.key\");\nconst queue = \"orders.v1\";\nconst q = \"SELECT * FROM users\";\nprocess.env.",
+        )
+        .unwrap();
+        fs::write(
+            root.join("b.ts"),
+            "const u = process.env.DB_URL;\nconst k = config.get(\"api.key\");\nconst queue = \"orders.v1\";\nconst q = \"UPDATE users\";\nSELECT * FROM ",
+        )
+        .unwrap();
+        // Non-UTF-8 file must be skipped without error.
+        fs::write(root.join("bin.dat"), [0xffu8, 0xfe, 0xfd]).unwrap();
+
+        let report = scan(&root).unwrap();
+        assert_eq!(report.files_scanned, 2);
+        assert_eq!(report.coverage, CoverageState::Partial);
+        assert!(
+            report
+                .resources
+                .iter()
+                .any(|r| r.kind == ResourceKind::EnvVar && r.key == "DB_URL")
+        );
+        assert!(
+            report
+                .resources
+                .iter()
+                .any(|r| r.kind == ResourceKind::ConfigKey && r.key == "api.key")
+        );
+        assert!(
+            report
+                .resources
+                .iter()
+                .any(|r| r.kind == ResourceKind::QueueTopic && r.key == "orders.v1")
+        );
+        assert!(
+            report
+                .resources
+                .iter()
+                .any(|r| r.kind == ResourceKind::DbTable && r.key == "users")
+        );
+        assert!(!report.edges.is_empty());
+
+        let _ = fs::remove_dir_all(&root);
+    }
 }

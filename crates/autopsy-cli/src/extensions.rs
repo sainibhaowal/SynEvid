@@ -1987,4 +1987,111 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn extensions_cover_remaining_validation_and_protocol_branches() {
+        let dir = std::env::temp_dir().join(format!("autopsy_ext_r17_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        // decode_salt & telemetry config/validation branches
+        assert!(decode_salt("abcd").is_err());
+        let salt_hex = "01".repeat(32);
+        let salt_file = dir.join("salt.txt");
+        fs::write(&salt_file, format!("{salt_hex}\n")).unwrap();
+        let traces = dir.join("traces.json");
+        fs::write(&traces, r#"{"resourceSpans":[]}"#).unwrap();
+        let surface = dir.join("surface.json");
+        fs::write(&surface, r#"{"routes":[]}"#).unwrap();
+
+        // --salt-file succeeds
+        let args_file = TelemetryArgs {
+            salt_hex: None,
+            salt_file: Some(salt_file.clone()),
+            surface: Some(surface.clone()),
+            windows: 1,
+            complete_observation: false,
+            dispatch_static: true,
+            strict: false,
+        };
+        let _ = telemetry(&traces, &args_file);
+
+        // Both --salt and --salt-file refused
+        let args_both = TelemetryArgs {
+            salt_hex: Some(salt_hex.clone()),
+            salt_file: Some(salt_file.clone()),
+            surface: None,
+            windows: 1,
+            complete_observation: false,
+            dispatch_static: false,
+            strict: false,
+        };
+        assert!(telemetry(&traces, &args_both).is_err());
+
+        // --windows 0 refused
+        let args_win0 = TelemetryArgs {
+            salt_hex: Some(salt_hex),
+            salt_file: None,
+            surface: Some(surface),
+            windows: 0,
+            complete_observation: false,
+            dispatch_static: false,
+            strict: false,
+        };
+        assert!(telemetry(&traces, &args_win0).is_err());
+
+        // catalog & blast_radius with owner + strict + missing root
+        fs::write(
+            dir.join("catalog-info.yaml"),
+            "apiVersion: backstage.io/v1alpha1\nkind: Component\nmetadata:\n  name: svc\nspec:\n  type: service\n  lifecycle: production\n  owner: team-a\n",
+        )
+        .unwrap();
+        use clap::Parser;
+        let cli = Cli::parse_from([
+            "autopsy",
+            "--offline",
+            "--repo-root",
+            &dir.to_string_lossy(),
+            "catalog",
+        ]);
+        let cat_out = catalog(&cli, Some(&dir), Some(1024 * 1024), true).unwrap();
+        assert!(cat_out.text.contains("team-a"));
+        let br_out = blast_radius(&cli, "component:default/svc", Some(&dir), None, true).unwrap();
+        assert!(br_out.text.contains("blast radius"));
+
+        // lineage --max-file-bytes 0 refused
+        let lin_zero = LineageArgs {
+            from: None,
+            to: None,
+            threshold: None,
+            margin: None,
+            max_files: 10,
+            max_file_bytes: 0,
+            strict: false,
+        };
+        assert!(lineage(&cli, &lin_zero).is_err());
+
+        // test_select with bad lcov file returns Err
+        let bad_lcov = dir.join("bad.lcov");
+        fs::write(&bad_lcov, "SF:a.ts\nDA:notanumber,1\n").unwrap();
+        assert!(test_select(&cli, &["a.ts".to_string()], &[bad_lcov], true, true).is_err());
+
+        // AsyncAPI 3.0.0 exercises diff_asyncapi & verify_flows
+        let aa3_a = dir.join("aa3_a.json");
+        let aa3_b = dir.join("aa3_b.json");
+        fs::write(
+            &aa3_a,
+            r#"{"asyncapi":"3.0.0","info":{"title":"t","version":"1.0.0"},"channels":{"orders":{"address":"orders"}}}"#,
+        )
+        .unwrap();
+        fs::write(
+            &aa3_b,
+            r#"{"asyncapi":"3.0.0","info":{"title":"t","version":"2.0.0"},"channels":{}}"#,
+        )
+        .unwrap();
+        let _ = contract_dist(&aa3_a, &aa3_b, ContractProtocol::Asyncapi, None, false);
+        let _ = contract_dist(&aa3_a, &aa3_a, ContractProtocol::AsyncapiFlows, None, true);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

@@ -3112,4 +3112,105 @@ mod tests {
                 .is_empty()
         );
     }
+
+    #[test]
+    fn tui_covers_mouse_selection_scrolling_and_malformed_runs() {
+        let dir = std::env::temp_dir().join(format!("autopsy_tui_r17_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let runs_dir = dir.join(".autopsy").join("runs");
+        fs::create_dir_all(&runs_dir).unwrap();
+        fs::write(runs_dir.join("bad.json"), "{not valid").unwrap();
+        fs::write(runs_dir.join("latest.json"), r#"{"session_id":"skip"}"#).unwrap();
+
+        let mut app = TuiApp::new(dir.clone());
+        app.load_runs();
+        assert!(app.runs.is_empty());
+
+        app.findings = vec![
+            FindingItem {
+                rule_id: "r1".to_string(),
+                severity: "error".to_string(),
+                status: "FAIL".to_string(),
+                message: "m1".to_string(),
+                location: "a.ts".to_string(),
+                repair_action: "fix".to_string(),
+            },
+            FindingItem {
+                rule_id: "r2".to_string(),
+                severity: "warn".to_string(),
+                status: "WARN".to_string(),
+                message: "m2".to_string(),
+                location: "b.ts".to_string(),
+                repair_action: "check".to_string(),
+            },
+        ];
+        app.likely_affected = vec![("s1".to_string(), 1), ("s2".to_string(), 2)];
+        app.possibly_affected = vec![
+            ("p1".to_string(), 2, "calls".to_string()),
+            ("p2".to_string(), 3, "imports".to_string()),
+        ];
+        app.runs = vec![
+            TrajectoryRunItem {
+                session_id: "run1".to_string(),
+                exit_code: 0,
+                digest: "d1".to_string(),
+                guidance: "ok".to_string(),
+                step_count: 1,
+            },
+            TrajectoryRunItem {
+                session_id: "run2".to_string(),
+                exit_code: 1,
+                digest: "d2".to_string(),
+                guidance: "fix".to_string(),
+                step_count: 2,
+            },
+        ];
+        app.analytics_report_data = Some(rich_analytics_report());
+
+        let click = |column: u16, row: u16| crossterm::event::MouseEvent {
+            kind: MouseEventKind::Down(crossterm::event::MouseButton::Left),
+            column,
+            row,
+            modifiers: crossterm::event::KeyModifiers::NONE,
+        };
+
+        // Tab 1: click + scroll down/up
+        app.selected_tab = 1;
+        app.on_mouse(click(10, 8));
+        assert_eq!(app.findings_selected, 1);
+        app.scroll_down();
+        assert_eq!(app.findings_selected, 0);
+        app.scroll_up();
+        assert_eq!(app.findings_selected, 1);
+
+        // Tab 2: click both columns + scroll down/up
+        app.selected_tab = 2;
+        app.on_mouse(click(10, 11));
+        assert_eq!((app.blast_column, app.blast_selected), (0, 1));
+        app.on_mouse(click(70, 11));
+        assert_eq!((app.blast_column, app.blast_selected), (1, 1));
+        app.scroll_down();
+        assert_eq!(app.blast_selected, 0);
+        app.scroll_up();
+        assert_eq!(app.blast_selected, 1);
+
+        // Tab 3: click + scroll down/up
+        app.selected_tab = 3;
+        app.on_mouse(click(10, 8));
+        assert_eq!(app.runs_selected, 1);
+        app.scroll_down();
+        assert_eq!(app.runs_selected, 0);
+        app.scroll_up();
+        assert_eq!(app.runs_selected, 1);
+
+        // Tab 5: findings click across sub-tabs 0..3
+        app.selected_tab = 5;
+        for expected in 0..=3 {
+            app.analytics_tab_selected = expected;
+            app.on_mouse(click(10, 7));
+            assert_eq!(app.analytics_findings_selected, 0);
+        }
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

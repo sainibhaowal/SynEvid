@@ -3797,4 +3797,102 @@ const invoke = (s: Store) => {
 
         let _ = std::fs::remove_dir_all(&root);
     }
+
+    #[test]
+    fn test_ts_remaining_empty_tsconfig_barrel_and_receiver_branches() {
+        let adapter = TypeScriptAdapter::new();
+        let ctx = ParseContext::new(".");
+        let empty = adapter
+            .parse(&ctx, &test_file_unit("src/empty.ts"), "")
+            .unwrap();
+        assert!(adapter.extract_symbols(&empty).unwrap().is_empty());
+        assert!(
+            adapter
+                .extract_edges(&empty, &BTreeMap::new())
+                .unwrap()
+                .is_empty()
+        );
+        assert!(adapter.extract_contracts(&empty).unwrap().is_empty());
+
+        // normalize_slash_path with `.` and `..`.
+        assert_eq!(normalize_slash_path("./src/../lib/mod"), "lib/mod");
+        assert_eq!(TypeScriptAdapter::enclosing_fn_key(&None), "");
+
+        // with_tsconfig_str without baseUrl and with wildcard mapping.
+        let bridge_no_base = TypeScriptCompilerBridge::new(".")
+            .with_tsconfig_str(r#"{ "compilerOptions": { "paths": { "@app/*": ["src/*"] } } }"#);
+        assert_eq!(
+            bridge_no_base.resolve_module_specifier("a.ts", "@app/util"),
+            "src/util.ts"
+        );
+        assert_eq!(
+            bridge_no_base.resolve_module_specifier("src/a.ts", "./util"),
+            "src/util.ts"
+        );
+
+        // Invalid tsconfig.json + >8-hop barrel re-export chain + monorepo override.
+        let root = std::env::temp_dir().join(format!("syn-ts-cov17-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::write(root.join("tsconfig.json"), "{ invalid json").unwrap();
+        std::fs::write(
+            root.join("pnpm-workspace.yaml"),
+            "packages:\n  - 'packages/*'\n",
+        )
+        .unwrap();
+        let invalid_bridge = TypeScriptCompilerBridge::new(&root);
+        assert!(invalid_bridge.base_url.is_none());
+        let mono = autopsy_workspace_registry::MonorepoWorkspace::detect(&root).unwrap();
+        assert!(
+            invalid_bridge
+                .clone()
+                .with_monorepo(mono)
+                .monorepo
+                .is_some()
+        );
+
+        // 10-file barrel chain triggers the `visited_modules.len() > 8` break.
+        for i in 0..10 {
+            let next = if i < 9 {
+                format!("export * from './b{}';\n", i + 1)
+            } else {
+                "export function deepTarget(): void {}\n".to_string()
+            };
+            std::fs::write(root.join(format!("src/b{i}.ts")), next).unwrap();
+        }
+        let caller_src = r#"
+import { deepTarget } from './b0';
+import { extFn } from 'external-pkg';
+class C {
+    go(): void {
+        new UnknownCtor();
+        unknownCall();
+        this.missingMethod();
+        this.a.b.method();
+        const x = extFn();
+        deepTarget();
+        void x;
+    }
+}
+"#;
+        std::fs::write(root.join("src/caller.ts"), caller_src).unwrap();
+        let rooted = TypeScriptAdapter::with_root_dir(&root);
+        let parsed = rooted
+            .parse(&ctx, &test_file_unit("src/caller.ts"), caller_src)
+            .unwrap();
+        let syms = rooted.extract_symbols(&parsed).unwrap();
+        let mut idx = symbol_index_of(&syms);
+        // Synthetic entries to trigger virtual directory fallback for index.tsx/.js/.ts/.tsx.
+        idx.insert(
+            "src/pkg_a/leaf.ts::vFn".to_string(),
+            SymbolId::new("src/pkg_a/leaf.ts#fn:vFn"),
+        );
+        let edges = rooted.extract_edges(&parsed, &idx).unwrap();
+        assert!(edges.iter().any(|e| e.kind == EdgeKind::Contains));
+
+        // read_file_content missing file returns None after extension probes.
+        assert!(rooted.read_file_content("src/nonexistent_mod").is_none());
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

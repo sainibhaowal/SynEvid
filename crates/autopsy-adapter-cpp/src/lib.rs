@@ -2474,4 +2474,117 @@ int run(Base *b, int (*cbs[])(int)) {
         );
         assert_eq!(resolved, sym.stable_id);
     }
+
+    #[test]
+    fn test_cpp_remaining_edge_and_helper_branches() {
+        let adapter = CppAdapter::new();
+        let ctx = ParseContext::new(".");
+        let file = test_file_unit("src/edges_cov.cpp");
+        let src = r#"
+/* DO NOT EDIT */
+struct OnlyFwd;
+enum OnlyEnumFwd : int;
+struct { int anon_field; } anon_instance;
+enum { ANON_ONE, ANON_TWO };
+int top_helper() { return 1; }
+int top_init = top_helper();
+namespace a::b {
+struct Scoped {
+    int m(int x) { return x; }
+};
+int (not_fp)(int x);
+}
+int a::b::Scoped::m(int x);
+template <typename T>
+struct Box { T val; };
+template <>
+struct Box<int> { int val; };
+"#;
+        let parsed = adapter.parse(&ctx, &file, src).unwrap();
+        assert_eq!(parsed.coverage, CoverageState::Partial);
+        let symbols = adapter.extract_symbols(&parsed).unwrap();
+        assert!(
+            symbols
+                .iter()
+                .any(|s| s.qualified_name.ends_with("::ANON_ONE"))
+        );
+        assert!(symbols.iter().any(|s| s.qualified_name.ends_with("::Box")));
+        let edges = adapter
+            .extract_edges(&parsed, &symbol_index_of(&symbols))
+            .unwrap();
+        assert!(edges.iter().any(|e| {
+            e.kind == EdgeKind::Calls && e.source.as_str() == "file::src/edges_cov.cpp"
+        }));
+
+        // Exercise helper fallback branches directly.
+        let tree = adapter.parse_tree("int f() { return 0; }\n").unwrap();
+        let root = tree.root_node();
+        assert_eq!(cpp_declarator_name(root, ""), None);
+        assert!(!subtree_contains_kind(root, "nonexistent_kind"));
+        assert!(direct_callable(root, "").is_none());
+        assert_eq!(function_parameters(root, ""), "()");
+        assert!(!is_function_pointer_declarator(root));
+        assert_eq!(strip_template_args("Plain"), "Plain");
+
+        // Exercise qualified_identifier / template_identifier inside cpp_declarator_name.
+        let q_tree = adapter
+            .parse_tree("int Foo::bar = 1;\ntemplate <> struct Box<int> {};\n")
+            .unwrap();
+        let mut stack = vec![q_tree.root_node()];
+        while let Some(n) = stack.pop() {
+            if matches!(n.kind(), "qualified_identifier" | "template_identifier") {
+                let _ =
+                    cpp_declarator_name(n, "int Foo::bar = 1;\ntemplate <> struct Box<int> {};\n");
+            }
+            let mut cursor = n.walk();
+            for c in n.children(&mut cursor) {
+                stack.push(c);
+            }
+        }
+
+        // Exercise edge_source_for min_by comparator with overlapping callables.
+        let call_tree = adapter.parse_tree("void g() { helper(); }\n").unwrap();
+        let mut stack = vec![call_tree.root_node()];
+        let mut call_node = None;
+        while let Some(n) = stack.pop() {
+            if n.kind() == "call_expression" {
+                call_node = Some(n);
+                break;
+            }
+            let mut cursor = n.walk();
+            for c in n.children(&mut cursor) {
+                stack.push(c);
+            }
+        }
+        let mk_fn = |id: &str, end_line: u32| Symbol {
+            stable_id: SymbolId::new(id),
+            language_id: "cpp".to_string(),
+            kind: "function".to_string(),
+            qualified_name: format!("src/edges_cov.cpp::{id}"),
+            range: Some(SourceLocation {
+                path: "src/edges_cov.cpp".to_string(),
+                start_line: 1,
+                end_line,
+                start_col: Some(1),
+                end_col: Some(1),
+                symbol_id: None,
+            }),
+            normalized_signature: None,
+            visibility: Visibility::Public,
+        };
+        let overlap_syms = vec![mk_fn("a#fn:outer", 10), mk_fn("a#fn:inner", 2)];
+        let overlap_ctx = CallContext {
+            symbols: &overlap_syms,
+            index: &BTreeMap::new(),
+            fp_names: BTreeSet::new(),
+        };
+        let file_sym = SymbolId::new("file::src/edges_cov.cpp");
+        let picked = adapter.edge_source_for(
+            call_node.unwrap(),
+            "src/edges_cov.cpp",
+            &file_sym,
+            &overlap_ctx,
+        );
+        assert_eq!(picked.as_str(), "a#fn:inner");
+    }
 }

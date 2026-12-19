@@ -996,5 +996,299 @@ invariants:
         assert_eq!(parse_severity("warning"), Severity::Warning);
         assert_eq!(parse_severity("info"), Severity::Info);
         assert!(matches_pattern("src/a.ts", "*"));
+        assert!(!matches_pattern("src/[a].ts", "[unclosed"));
+        assert!(!matches_pattern("src/a.ts", "[unclosed"));
+    }
+
+    #[test]
+    fn load_from_file_missing_and_unknown_kind_errors() {
+        let err =
+            InvariantsConfig::load_from_file("does-not-exist-synevid-invariants.yaml").unwrap_err();
+        assert!(matches!(err, InvariantError::Io { .. }));
+
+        let cfg = InvariantsConfig::from_yaml_str(
+            r#"
+version: "1.0"
+invariants:
+  - id: bad
+    description: "bad kind"
+    kind: nonexistent_kind
+    severity: error
+"#,
+        )
+        .unwrap();
+        let evaluator = InvariantEvaluator::new();
+        let graph = DependencyGraph::new();
+        let empty = BTreeMap::new();
+        let ctx = EvaluationContext {
+            snapshot_id: SnapshotId::new("snap_err"),
+            analyzer_version: "0.0.1",
+            graph: &graph,
+            baseline_graph: None,
+            diff: None,
+            contracts_before: &empty,
+            contracts_after: &empty,
+            coverage_state: CoverageState::Verified,
+        };
+        assert!(matches!(
+            evaluator.evaluate(&cfg, &ctx).unwrap_err(),
+            InvariantError::Evaluation(_)
+        ));
+    }
+
+    #[test]
+    fn locations_unknown_layers_existing_cycle_and_api_compat_branches() {
+        let evaluator = InvariantEvaluator::new();
+        let empty = BTreeMap::new();
+        let loc = |path: &str| SourceLocation {
+            path: path.to_string(),
+            start_line: 1,
+            end_line: 1,
+            start_col: None,
+            end_col: None,
+            symbol_id: None,
+        };
+
+        // Forbidden dep with edge location.
+        let mut fg = DependencyGraph::new();
+        fg.add_node(make_symbol("c::a", "crates/a/lib.rs"));
+        fg.add_node(make_symbol("g::b", "apps/gui/app.tsx"));
+        fg.add_edge(Edge {
+            source: SymbolId::new("c::a"),
+            target: SymbolId::new("g::b"),
+            kind: EdgeKind::Calls,
+            coverage: CoverageState::Verified,
+            location: Some(loc("crates/a/lib.rs")),
+            provenance: "test".to_string(),
+        });
+        let fcfg = InvariantsConfig::from_yaml_str(
+            r#"
+version: "1.0"
+invariants:
+  - id: F
+    description: "forbid"
+    kind: forbidden-dep
+    severity: error
+    scope:
+      source: "crates/*"
+      target: "apps/gui*"
+"#,
+        )
+        .unwrap();
+        let fctx = EvaluationContext {
+            snapshot_id: SnapshotId::new("s1"),
+            analyzer_version: "0.0.1",
+            graph: &fg,
+            baseline_graph: None,
+            diff: None,
+            contracts_before: &empty,
+            contracts_after: &empty,
+            coverage_state: CoverageState::Verified,
+        };
+        let fres = evaluator.evaluate(&fcfg, &fctx).unwrap();
+        assert_eq!(fres[0].0.status, FindingStatus::Fail);
+        assert!(!fres[0].1.locations.is_empty());
+
+        // Layers: edge with location + Unknown coverage + unmapped path (find_layer -> None).
+        let lcfg = InvariantsConfig::from_yaml_str(
+            r#"
+version: "1.0"
+invariants:
+  - id: L
+    description: "layers"
+    kind: layers
+    severity: error
+    rule:
+      layers:
+        - "presentation"
+        - "infrastructure"
+"#,
+        )
+        .unwrap();
+        let mut lg = DependencyGraph::new();
+        lg.add_node(make_symbol("db", "src/infrastructure/db.ts"));
+        lg.add_node(make_symbol("ui", "src/presentation/ui.ts"));
+        lg.add_node(make_symbol("misc", "src/other/misc.ts"));
+        lg.add_edge(Edge {
+            source: SymbolId::new("db"),
+            target: SymbolId::new("ui"),
+            kind: EdgeKind::Calls,
+            coverage: CoverageState::Verified,
+            location: Some(loc("src/infrastructure/db.ts")),
+            provenance: "test".to_string(),
+        });
+        lg.add_edge(Edge {
+            source: SymbolId::new("misc"),
+            target: SymbolId::new("ui"),
+            kind: EdgeKind::Calls,
+            coverage: CoverageState::Verified,
+            location: None,
+            provenance: "test".to_string(),
+        });
+        let lctx_fail = EvaluationContext {
+            snapshot_id: SnapshotId::new("s2"),
+            analyzer_version: "0.0.1",
+            graph: &lg,
+            baseline_graph: None,
+            diff: None,
+            contracts_before: &empty,
+            contracts_after: &empty,
+            coverage_state: CoverageState::Verified,
+        };
+        assert_eq!(
+            evaluator.evaluate(&lcfg, &lctx_fail).unwrap()[0].0.status,
+            FindingStatus::Fail
+        );
+
+        let clean_g = DependencyGraph::new();
+        let lctx_unk = EvaluationContext {
+            snapshot_id: SnapshotId::new("s3"),
+            analyzer_version: "0.0.1",
+            graph: &clean_g,
+            baseline_graph: None,
+            diff: None,
+            contracts_before: &empty,
+            contracts_after: &empty,
+            coverage_state: CoverageState::Unknown,
+        };
+        assert_eq!(
+            evaluator.evaluate(&lcfg, &lctx_unk).unwrap()[0].0.status,
+            FindingStatus::Unknown
+        );
+
+        // No-new-cycles with pre-existing cycle in baseline (Pass).
+        let mut cyc = DependencyGraph::new();
+        cyc.add_node(make_symbol("x", "src/x.ts"));
+        cyc.add_node(make_symbol("y", "src/y.ts"));
+        cyc.add_edge(Edge {
+            source: SymbolId::new("x"),
+            target: SymbolId::new("y"),
+            kind: EdgeKind::Calls,
+            coverage: CoverageState::Verified,
+            location: None,
+            provenance: "test".to_string(),
+        });
+        cyc.add_edge(Edge {
+            source: SymbolId::new("y"),
+            target: SymbolId::new("x"),
+            kind: EdgeKind::Calls,
+            coverage: CoverageState::Verified,
+            location: None,
+            provenance: "test".to_string(),
+        });
+        let ccfg = InvariantsConfig::from_yaml_str(
+            r#"
+version: "1.0"
+invariants:
+  - id: C
+    description: "no cycles"
+    kind: no-new-cycle
+    severity: error
+"#,
+        )
+        .unwrap();
+        let cctx = EvaluationContext {
+            snapshot_id: SnapshotId::new("s4"),
+            analyzer_version: "0.0.1",
+            graph: &cyc,
+            baseline_graph: Some(&cyc),
+            diff: None,
+            contracts_before: &empty,
+            contracts_after: &empty,
+            coverage_state: CoverageState::Verified,
+        };
+        assert_eq!(
+            evaluator.evaluate(&ccfg, &cctx).unwrap()[0].0.status,
+            FindingStatus::Pass
+        );
+
+        // API compat: compatible with Unknown coverage (Unknown), Verified (Pass),
+        // and kind mismatch error (Fail).
+        let acfg = InvariantsConfig::from_yaml_str(
+            r#"
+version: "1.0"
+invariants:
+  - id: A
+    description: "api"
+    kind: api-compat
+    severity: error
+"#,
+        )
+        .unwrap();
+        let sym_id = SymbolId::new("api::fn");
+        let callable = NormalizedContract::Callable(CallableContract {
+            owner: sym_id.clone(),
+            name: "f".to_string(),
+            visibility: Visibility::Public,
+            parameters: vec![ParameterModel::new("a").with_type("number")],
+            return_type: Some("number".to_string()),
+            type_parameters: Vec::new(),
+            is_async: false,
+        });
+        let mut before = BTreeMap::new();
+        before.insert(sym_id.clone(), callable.clone());
+        let mut after_same = BTreeMap::new();
+        after_same.insert(sym_id.clone(), callable);
+
+        let mut ag = DependencyGraph::new();
+        ag.add_node(make_symbol("api::fn", "src/api.ts"));
+
+        let actx_unk = EvaluationContext {
+            snapshot_id: SnapshotId::new("s5"),
+            analyzer_version: "0.0.1",
+            graph: &ag,
+            baseline_graph: None,
+            diff: None,
+            contracts_before: &before,
+            contracts_after: &after_same,
+            coverage_state: CoverageState::Partial,
+        };
+        assert_eq!(
+            evaluator.evaluate(&acfg, &actx_unk).unwrap()[0].0.status,
+            FindingStatus::Unknown
+        );
+
+        let actx_pass = EvaluationContext {
+            snapshot_id: SnapshotId::new("s6"),
+            analyzer_version: "0.0.1",
+            graph: &ag,
+            baseline_graph: None,
+            diff: None,
+            contracts_before: &before,
+            contracts_after: &after_same,
+            coverage_state: CoverageState::Verified,
+        };
+        assert_eq!(
+            evaluator.evaluate(&acfg, &actx_pass).unwrap()[0].0.status,
+            FindingStatus::Pass
+        );
+
+        let mut after_mismatch = BTreeMap::new();
+        after_mismatch.insert(
+            sym_id.clone(),
+            NormalizedContract::Interface(autopsy_contracts::InterfaceContract {
+                owner: sym_id,
+                name: "f".to_string(),
+                visibility: Visibility::Public,
+                properties: BTreeMap::new(),
+                methods: BTreeMap::new(),
+            }),
+        );
+        let actx_mismatch = EvaluationContext {
+            snapshot_id: SnapshotId::new("s7"),
+            analyzer_version: "0.0.1",
+            graph: &ag,
+            baseline_graph: None,
+            diff: None,
+            contracts_before: &before,
+            contracts_after: &after_mismatch,
+            coverage_state: CoverageState::Verified,
+        };
+        assert_eq!(
+            evaluator.evaluate(&acfg, &actx_mismatch).unwrap()[0]
+                .0
+                .status,
+            FindingStatus::Fail
+        );
     }
 }
