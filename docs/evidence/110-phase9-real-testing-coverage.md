@@ -275,6 +275,19 @@ Three parallel subagents closed **375** missed lines across 4 disjoint crates (`
 - `cargo fmt` & `cargo clippy --all-targets -- -D warnings` on all 4 crates: exit 0
 - `cargo llvm-cov -p autopsy-storage -p autopsy-temporal -p autopsy-daemon -p synevid-lsp --all-targets --lcov`: exit 0 (all tests passing)
 
+## Round 15 — Parallel 3-agent sweep: `contracts-distributed`, `adapter-python`, `git-engine` (2026-12-19)
+
+Three parallel subagents closed **871** missed lines across 3 disjoint crates (`1,285` → `414` missed):
+- `crates/autopsy-contracts-distributed`: `89.86%` (570 missed) → **99.06% (`6,326/6,386`, `60` missed)**
+- `crates/autopsy-adapter-python`: `95.53%` (107 missed) → **98.71% (`2,516/2,549`, `33` missed)**
+- `crates/autopsy-git-engine`: `79.45%` (608 missed) → **89.15% (`2,637/2,958`, `321` missed)**
+
+Confirmed remaining misses in `crates/autopsy-mining` (4 lines) and `crates/autopsy-symbols` (1 line) are defensive guards / closing-brace line-attribution artifacts.
+
+### Verification
+- `cargo fmt` & `cargo clippy --all-targets -- -D warnings` on all 3 crates: exit 0
+- `cargo llvm-cov -p autopsy-contracts-distributed -p autopsy-git-engine -p autopsy-adapter-python --all-targets --lcov`: exit 0 (all tests passing)
+
 
 
 

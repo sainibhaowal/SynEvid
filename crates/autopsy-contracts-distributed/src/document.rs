@@ -598,4 +598,26 @@ mod tests {
             doc.notes
         );
     }
+
+    #[test]
+    fn test_inferred_invalid_yaml_canonical_json_and_merge_key_and_worse_of() {
+        let err = SpecDocument::parse("spec.txt", "a: [unclosed", DocFormat::Inferred).unwrap_err();
+        assert!(matches!(err, DocumentError::Yaml { .. }), "{err:?}");
+
+        let merge_err =
+            SpecDocument::parse("a.yaml", "base: &b\n  x: 1\n<<: *b\n", DocFormat::Yaml)
+                .unwrap_err();
+        assert!(
+            matches!(merge_err, DocumentError::YamlMergeKey { line: 3, .. }),
+            "{merge_err:?}"
+        );
+
+        let arr = serde_json::json!([true, false, null, 1, "s"]);
+        assert_eq!(canonical_json(&arr), r#"[true,false,null,1,"s"]"#);
+        assert_eq!(canonical_string(&arr), r#"[true,false,null,1,"s"]"#);
+        assert_eq!(
+            worse_of(CoverageState::Unsupported, CoverageState::Verified),
+            CoverageState::Unsupported
+        );
+    }
 }

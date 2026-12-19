@@ -2305,4 +2305,304 @@ mod tests {
                 .any(|c| matches!(c.kind, ChangeKind::PayloadEnumValueAdded))
         );
     }
+
+    #[test]
+    fn diff_covers_version_change_surface_additions_and_message_header_transitions() {
+        let before = r###"{
+          "asyncapi": "3.0.0",
+          "channels": {
+            "orders": {
+              "address": "orders",
+              "messages": {
+                "Created": {
+                  "headers": { "type": "object", "properties": { "trace": { "type": "string" } } }
+                },
+                "Orphan": {
+                  "payload": { "type": "object", "properties": { "x": { "type": "string" } } }
+                }
+              }
+            },
+            "alt": { "address": "alt" }
+          },
+          "operations": {
+            "sendOrder": {
+              "action": "send",
+              "channel": { "$ref": "#/channels/orders" },
+              "messages": [{ "$ref": "#/channels/orders/messages/Created" }]
+            }
+          }
+        }"###;
+        let after = r###"{
+          "asyncapi": "3.1.0",
+          "channels": {
+            "orders": {
+              "address": "orders",
+              "messages": {
+                "Created": {
+                  "payload": { "type": "object", "properties": { "id": { "type": "string" } } }
+                },
+                "Orphan": {
+                  "payload": { "type": "object", "properties": { "x": { "type": "string" } } }
+                }
+              }
+            },
+            "alt": { "address": "alt" },
+            "newCh": { "address": "new" }
+          },
+          "operations": {
+            "sendOrder": {
+              "action": "receive",
+              "channel": { "$ref": "#/channels/alt" },
+              "messages": []
+            },
+            "addedOp": {
+              "action": "send",
+              "channel": { "$ref": "#/channels/newCh" }
+            }
+          }
+        }"###;
+
+        let d = diff(before, after);
+        assert_eq!(
+            d.version_change,
+            Some(VersionChange {
+                from: "3.0.0".to_string(),
+                to: "3.1.0".to_string(),
+            })
+        );
+        for kind in [
+            ChangeKind::ChannelAdded,
+            ChangeKind::OperationAdded,
+            ChangeKind::OperationActionChanged,
+            ChangeKind::OperationChannelChanged,
+            ChangeKind::MessagePayloadAdded,
+            ChangeKind::MessagePayloadRemoved,
+        ] {
+            assert!(
+                d.changes.iter().any(|c| c.kind == kind),
+                "missing {kind:?} in {:?}",
+                d.changes
+            );
+        }
+    }
+
+    #[test]
+    fn diff_covers_requiredness_lost_additional_properties_and_flow_mismatches() {
+        let before = r###"{
+          "asyncapi": "3.1.0",
+          "channels": {
+            "c": {
+              "address": "c",
+              "messages": {
+                "M": {
+                  "payload": {
+                    "type": "object",
+                    "required": ["a"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "a": { "type": "string", "enum": ["x", "y"] },
+                      "onlyOld": { "type": "string" }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "operations": {
+            "p": { "action": "send", "channel": { "$ref": "#/channels/c" } },
+            "sub": { "action": "receive", "channel": { "$ref": "#/channels/c" } }
+          }
+        }"###;
+        let after = r###"{
+          "asyncapi": "3.1.0",
+          "channels": {
+            "c": {
+              "address": "c",
+              "messages": {
+                "M": {
+                  "payload": {
+                    "type": "object",
+                    "required": [],
+                    "additionalProperties": true,
+                    "properties": {
+                      "a": { "type": "string", "enum": ["y", "z"] }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "operations": {
+            "p": { "action": "send", "channel": { "$ref": "#/channels/c" } },
+            "sub": { "action": "receive", "channel": { "$ref": "#/channels/c" } }
+          }
+        }"###;
+        let d = diff(before, after);
+        for kind in [
+            ChangeKind::PayloadRequirednessLost,
+            ChangeKind::PayloadPropertyRemoved,
+            ChangeKind::PayloadAdditionalPropertiesAllowed,
+            ChangeKind::PayloadEnumValueRemoved,
+            ChangeKind::PayloadEnumValueAdded,
+        ] {
+            assert!(
+                d.changes.iter().any(|c| c.kind == kind),
+                "missing {kind:?} in {:?}",
+                d.changes
+            );
+        }
+
+        // Flip additionalProperties from true -> false as well.
+        let d_closed = diff(after, before);
+        assert!(
+            d_closed
+                .changes
+                .iter()
+                .any(|c| c.kind == ChangeKind::PayloadAdditionalPropertiesDisallowed)
+        );
+    }
+
+    #[test]
+    fn flow_check_covers_type_enum_additional_properties_and_missing_headers() {
+        let mut findings = Vec::new();
+        let prod = SchemaFacts {
+            types: BTreeSet::from(["string".to_string(), "integer".to_string()]),
+            enum_values: Some(BTreeSet::from(["a".to_string(), "b".to_string()])),
+            properties: std::collections::BTreeMap::from([(
+                "extra".to_string(),
+                SchemaFacts {
+                    types: BTreeSet::from(["string".to_string()]),
+                    coverage: CoverageState::Verified,
+                    ..Default::default()
+                },
+            )]),
+            additional_properties: Some(true),
+            coverage: CoverageState::Verified,
+            ..Default::default()
+        };
+        let cons = SchemaFacts {
+            types: BTreeSet::from(["string".to_string()]),
+            enum_values: Some(BTreeSet::from(["a".to_string()])),
+            additional_properties: Some(false),
+            coverage: CoverageState::Verified,
+            ..Default::default()
+        };
+        check_producer_against_consumer(&prod, &cons, "/p", &mut findings);
+        assert!(
+            findings
+                .iter()
+                .any(|f| f.mismatch == FlowMismatch::TypeNotAccepted)
+        );
+        assert!(
+            findings
+                .iter()
+                .any(|f| f.mismatch == FlowMismatch::EnumValueNotAccepted)
+        );
+        assert!(
+            findings
+                .iter()
+                .any(|f| f.mismatch == FlowMismatch::AdditionalPropertiesRejected)
+        );
+
+        // Producer with no enum vs consumer with enum, and no extra property vs closed consumer.
+        let mut findings2 = Vec::new();
+        let prod2 = SchemaFacts {
+            types: BTreeSet::from(["string".to_string()]),
+            enum_values: None,
+            additional_properties: None,
+            coverage: CoverageState::Verified,
+            ..Default::default()
+        };
+        check_producer_against_consumer(&prod2, &cons, "/p", &mut findings2);
+        assert!(
+            findings2
+                .iter()
+                .any(|f| f.mismatch == FlowMismatch::EnumValueNotAccepted)
+        );
+        assert!(
+            findings2
+                .iter()
+                .any(|f| f.mismatch == FlowMismatch::AdditionalPropertiesRejected)
+        );
+    }
+
+    #[test]
+    fn flow_check_reports_consumer_only_headers_and_unmatched_message() {
+        let mut spec = parse(
+            r###"{
+              "asyncapi": "3.1.0",
+              "channels": {
+                "c": {
+                  "address": "c",
+                  "messages": {
+                    "P": { "name": "Ev", "payload": { "type": "object" } },
+                    "C": { "name": "Ev", "payload": { "type": "object" }, "headers": { "type": "object" } }
+                  }
+                }
+              },
+              "operations": {
+                "send": { "action": "send", "channel": { "$ref": "#/channels/c" }, "messages": [{ "$ref": "#/channels/c/messages/P" }] },
+                "recv": { "action": "receive", "channel": { "$ref": "#/channels/c" }, "messages": [{ "$ref": "#/channels/c/messages/C" }] }
+              }
+            }"###,
+        );
+        // Producer declares no headers, consumer declares headers -> lines (None, Some(_)).
+        let report = verify_flows(&spec);
+        assert!(
+            report
+                .checked
+                .iter()
+                .flat_map(|c| c.findings.iter())
+                .any(|f| f.mismatch == FlowMismatch::Incomparable && f.detail.contains("headers"))
+        );
+
+        // Removing the consumer message from the catalogue drops it from pairing cleanly.
+        spec.messages.remove("c/C");
+        let report2 = verify_flows(&spec);
+        assert!(report2.checked.is_empty());
+    }
+
+    #[test]
+    fn payload_changes_reports_incomparable_and_message_headers_added() {
+        let mut out = Vec::new();
+        let bad = SchemaFacts::unknown("/p");
+        let good = SchemaFacts {
+            types: BTreeSet::from(["string".to_string()]),
+            coverage: CoverageState::Verified,
+            ..Default::default()
+        };
+        payload_changes(&bad, &good, PayloadDirection::Emitted, "/p", &mut out);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].kind, ChangeKind::PayloadIncomparable);
+
+        let before = r###"{
+          "asyncapi": "3.1.0",
+          "channels": {
+            "c": { "address": "c", "messages": { "M": { "payload": { "type": "object" } } } }
+          },
+          "operations": { "s": { "action": "send", "channel": { "$ref": "#/channels/c" } } }
+        }"###;
+        let after = r###"{
+          "asyncapi": "3.1.0",
+          "channels": {
+            "c": {
+              "address": "c",
+              "messages": {
+                "M": {
+                  "payload": { "type": "object" },
+                  "headers": { "type": "object" }
+                }
+              }
+            }
+          },
+          "operations": { "s": { "action": "send", "channel": { "$ref": "#/channels/c" } } }
+        }"###;
+        let d = diff(before, after);
+        assert!(
+            d.changes
+                .iter()
+                .any(|c| c.kind == ChangeKind::MessagePayloadAdded
+                    && c.subject.ends_with("/headers"))
+        );
+    }
 }

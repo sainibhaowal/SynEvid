@@ -3061,4 +3061,208 @@ class B(A):
         assert!(edges_b.iter().any(|e| e.kind == EdgeKind::Imports));
         assert!(edges_b.iter().any(|e| e.kind == EdgeKind::Calls));
     }
+
+    #[test]
+    fn test_bridge_disk_resolution_and_with_root_dir() {
+        let base = std::env::temp_dir().join("autopsy_py_bridge_disk_test");
+        let pkg = base.join("mypkg");
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&pkg).unwrap();
+        std::fs::write(pkg.join("mod_a.py"), "def a():\n    pass\n").unwrap();
+        std::fs::write(pkg.join("__init__.py"), "").unwrap();
+
+        let adapter = PythonAdapter::with_root_dir(&base);
+        assert_eq!(
+            adapter.module_bridge.resolve_absolute("mypkg.mod_a"),
+            "mypkg/mod_a.py"
+        );
+        assert_eq!(
+            adapter.module_bridge.resolve_absolute("mypkg"),
+            "mypkg/__init__.py"
+        );
+        assert_eq!(
+            adapter.module_bridge.resolve_absolute("missing.mod"),
+            "missing/mod.py"
+        );
+        assert_eq!(adapter.module_bridge.package_dir("a/b.py", 4), "");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_dynamic_importlib_dunder_getattr_and_metaclass_coverage() {
+        let adapter = PythonAdapter::new();
+        let ctx = ParseContext::new(".");
+
+        let importlib_parsed = adapter
+            .parse(
+                &ctx,
+                &test_file_unit("src/imp.py"),
+                "import importlib\ndef load(name):\n    return importlib.import_module(name)\n",
+            )
+            .unwrap();
+        assert_eq!(importlib_parsed.coverage, CoverageState::Unknown);
+        assert!(
+            importlib_parsed
+                .dynamic_constructs
+                .iter()
+                .any(|d| d.kind == DynamicConstructKind::DynamicImport)
+        );
+
+        let intercept_parsed = adapter
+            .parse(
+                &ctx,
+                &test_file_unit("src/proxy.py"),
+                "class Proxy:\n    def __getattr__(self, name):\n        return None\n",
+            )
+            .unwrap();
+        assert_eq!(intercept_parsed.coverage, CoverageState::Partial);
+        assert!(
+            intercept_parsed
+                .dynamic_constructs
+                .iter()
+                .any(|d| d.kind == DynamicConstructKind::ReflectionOrProxy)
+        );
+
+        let meta_parsed = adapter
+            .parse(
+                &ctx,
+                &test_file_unit("src/meta.py"),
+                "class Base(metaclass=MyMeta):\n    pass\n",
+            )
+            .unwrap();
+        assert_eq!(meta_parsed.coverage, CoverageState::Partial);
+        assert!(
+            meta_parsed
+                .dynamic_constructs
+                .iter()
+                .any(|d| d.kind == DynamicConstructKind::ReflectionOrProxy)
+        );
+    }
+
+    #[test]
+    fn test_disk_fallback_edges_and_contracts() {
+        let adapter = PythonAdapter::new();
+        let ctx = ParseContext::new(".");
+        let tmp = std::env::temp_dir().join("autopsy_py_edges_contracts_disk.py");
+        let src = "@dec\ndef from_disk(x: int) -> str:\n    return str(x)\n";
+        std::fs::write(&tmp, src).unwrap();
+
+        let disk_file = FileUnit {
+            path: tmp.to_string_lossy().to_string(),
+            ..test_file_unit("src/disk.py")
+        };
+        let mut parsed = adapter.parse(&ctx, &disk_file, src).unwrap();
+        parsed.source_content = None;
+
+        let edges = adapter.extract_edges(&parsed, &BTreeMap::new()).unwrap();
+        assert!(edges.iter().any(|e| e.kind == EdgeKind::Contains));
+        let contracts = adapter.extract_contracts(&parsed).unwrap();
+        assert_eq!(contracts.len(), 1);
+        assert_eq!(contracts[0].output.as_deref(), Some("str"));
+
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn test_overloads_dunders_aliases_and_malformed_imports() {
+        let adapter = PythonAdapter::new();
+        let ctx = ParseContext::new(".");
+        let src = r#"
+__all__ = ["parse"]
+import pkg.mod as pm
+import 123bad
+from pkg.mod import helper as h, 123bad
+from . import *
+from . import sibling
+from 123bad import x
+
+def parse(x: int) -> int:
+    return x
+
+def parse(x: str) -> str:
+    return x
+
+class Child(Base, metaclass=Meta):
+    pass
+
+class Loop(Loop):
+    def run(self):
+        return self.missing()
+"#;
+        let parsed = adapter
+            .parse(&ctx, &test_file_unit("caller.py"), src)
+            .unwrap();
+        let syms = adapter.extract_symbols(&parsed).unwrap();
+        assert!(
+            syms.iter()
+                .any(|s| s.stable_id.as_str().ends_with(":overload:2"))
+        );
+        assert!(
+            !syms
+                .iter()
+                .any(|s| s.stable_id.as_str().contains("__all__"))
+        );
+
+        let edges = adapter
+            .extract_edges(&parsed, &symbol_index_of(&syms))
+            .unwrap();
+        assert!(
+            edges
+                .iter()
+                .any(|e| e.kind == EdgeKind::Imports && e.target.as_str() == "file::sibling.py")
+        );
+        assert!(
+            edges
+                .iter()
+                .any(|e| e.kind == EdgeKind::Inherits && e.target.as_str() == "symbol::Base")
+        );
+    }
+
+    #[test]
+    fn test_typed_receiver_global_match_star_class_and_nested_contracts() {
+        let adapter = PythonAdapter::new();
+        let ctx = ParseContext::new(".");
+        let ext_src = "class GlobalSvc:\n    def ping(self):\n        return 1\n\ndef Dup():\n    return 0\n\nclass Dup:\n    pass\n";
+        let caller_src = r#"
+from ext import *
+
+def entry(g: GlobalSvc, items: list[int], bad: dict[str, int] = {"a": 1, "b": 2}, s: str = "x,y"):
+    g.ping()
+    g.missing_method()
+    Dup()
+
+class Holder:
+    def __init__(self, g: GlobalSvc):
+        self.g: GlobalSvc = g
+
+    def call_nested(self):
+        self.a.b.c()
+
+GlobalSvc().ping()
+g_mod: GlobalSvc = GlobalSvc()
+g_mod.ping()
+"#;
+        let (_s, index) = py_index_for(&adapter, &[("ext.py", ext_src), ("caller.py", caller_src)]);
+        let edges = py_edges_for(&adapter, "caller.py", caller_src, &index);
+        assert!(edges.iter().any(|e| {
+            e.kind == EdgeKind::Calls && e.target.as_str() == "ext.py#method:GlobalSvc.ping"
+        }));
+        assert!(edges.iter().any(|e| {
+            e.kind == EdgeKind::Calls
+                && e.provenance.starts_with("call_expression:imported-star")
+                && (e.target.as_str() == "ext.py#class:Dup" || e.target.as_str() == "ext.py#fn:Dup")
+        }));
+
+        let parsed = adapter
+            .parse(&ctx, &test_file_unit("caller.py"), caller_src)
+            .unwrap();
+        let contracts = adapter.extract_contracts(&parsed).unwrap();
+        let entry = contracts
+            .iter()
+            .find(|c| c.owner.as_str() == "caller.py#fn:entry")
+            .unwrap();
+        assert_eq!(entry.inputs.len(), 4);
+        assert_eq!(entry.inputs[2], "bad: dict[str, int] = default");
+        assert_eq!(entry.inputs[3], "s: str = default");
+    }
 }

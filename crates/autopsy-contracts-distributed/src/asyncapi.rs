@@ -1610,4 +1610,121 @@ mod tests {
         ));
         assert!(!format_is_readable("application/x-raml"));
     }
+
+    #[test]
+    fn parse_asyncapi_reports_wrong_shape_version_and_unknown_minor() {
+        let bad_ver = SpecDocument::parse("a.json", r#"{"asyncapi":3}"#, DocFormat::Json).unwrap();
+        assert!(matches!(
+            parse_asyncapi(&bad_ver),
+            Err(AsyncApiError::WrongShape { .. })
+        ));
+
+        let weird_minor = parse(r#"{"asyncapi":"3.x","channels":[],"operations":"bad"}"#);
+        assert_eq!(weird_minor.coverage, CoverageState::Unknown);
+        assert!(
+            weird_minor
+                .notes
+                .iter()
+                .any(|n| n.contains("minor version could not be read"))
+        );
+        assert!(
+            weird_minor
+                .notes
+                .iter()
+                .any(|n| n.contains("`/channels` is array"))
+        );
+        assert!(
+            weird_minor
+                .notes
+                .iter()
+                .any(|n| n.contains("`/operations` is string"))
+        );
+    }
+
+    #[test]
+    fn parse_asyncapi_covers_channel_and_operation_shape_degradations() {
+        let spec = parse(
+            r###"{
+              "asyncapi": "3.1.0",
+              "channels": {
+                "badParams": { "address": "a/{x}", "parameters": ["x"], "messages": "bad" },
+                "badAddr": { "address": 42, "messages": { "M": { "payload": { "type": "object" } } } },
+                "emptyCh": { "address": "empty" },
+                "brokenMsg": {
+                  "address": "b",
+                  "messages": {
+                    "BadRef": { "$ref": "#/components/messages/Missing" },
+                    "NoSchema": { "payload": { "schemaFormat": "application/vnd.apache.avro;version=1.9.0" } }
+                  }
+                }
+              },
+              "operations": {
+                "brokenOp": { "$ref": "#/components/operations/Missing" },
+                "chPointsToMsg": { "action": "send", "channel": { "$ref": "#/channels/badAddr/messages/M" } },
+                "chOutside": { "action": "send", "channel": { "$ref": "#/components/channels/X" } },
+                "chInline": { "action": "send", "channel": { "address": "inline" } },
+                "chMissing": { "action": "send" },
+                "msgProblems": {
+                  "action": "send",
+                  "channel": { "$ref": "#/channels/badAddr" },
+                  "messages": [
+                    { "$ref": "#/channels/emptyCh/messages/Other" },
+                    { "$ref": "#/channels/badAddr" },
+                    { "$ref": "#/components/messages/X" },
+                    { "inline": true }
+                  ]
+                },
+                "msgsNotArray": {
+                  "action": "send",
+                  "channel": { "$ref": "#/channels/badAddr" },
+                  "messages": "not-an-array"
+                },
+                "msgsEmpty": {
+                  "action": "send",
+                  "channel": { "$ref": "#/channels/badAddr" },
+                  "messages": []
+                },
+                "onEmptyChannel": {
+                  "action": "receive",
+                  "channel": { "$ref": "#/channels/emptyCh" }
+                },
+                "onMissingChannel": {
+                  "action": "receive",
+                  "channel": { "$ref": "#/channels/ghost" }
+                }
+              }
+            }"###,
+        );
+
+        assert_eq!(spec.coverage, CoverageState::Unknown);
+        assert!(spec.unresolved_refs.contains("/operations/brokenOp"));
+        assert!(
+            spec.unresolved_refs
+                .contains("/channels/brokenMsg/messages/BadRef")
+        );
+        for needle in [
+            "parameters` is array",
+            "address` is number",
+            "messages` is string",
+            "names a message rather than a channel",
+            "outside `/channels`",
+            "not a reference",
+            "has no `channel`",
+            "is on channel `emptyCh`, not `badAddr`",
+            "names the channel `badAddr` rather than one of its messages",
+            "is not a channel message reference",
+            "messages` is string",
+            "empty message list",
+            "which has no messages",
+            "not declared in `/channels`",
+            "no `schema` beside it",
+            "could not be resolved",
+        ] {
+            assert!(
+                spec.notes.iter().any(|n| n.contains(needle)),
+                "missing note containing `{needle}` in {:?}",
+                spec.notes
+            );
+        }
+    }
 }

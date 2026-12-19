@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Round 15 parallel coverage sweep: `contracts-distributed` `99.06%`, `adapter-python` `98.71%`, `git-engine` `89.15%` (2026-12-19)
+
+- 3 parallel agents closed 871 missed `lcov` lines across 3 crates (`1,285` → `414` missed): `autopsy-contracts-distributed` (`89.86%` → **99.06%**, `6,326/6,386`), `autopsy-adapter-python` (`95.53%` → **98.71%**, `2,516/2,549`), and `autopsy-git-engine` (`79.45%` → **89.15%**, `2,637/2,958`). Evidence: `docs/evidence/110-phase9-real-testing-coverage.md` (Round 15).
+
 ### Round 14 parallel coverage sweep: `storage`, `temporal`, `daemon`, `synevid-lsp` (2026-12-19)
 
 - 3 parallel agents closed 375 missed `lcov` lines across 4 crates (`861` → `486` missed): `autopsy-temporal` (`91.34%` → **97.10%**, `2,646/2,725`), `apps/synevid-lsp` (`87.85%` → **95.32%**, `1,366/1,433`), `crates/autopsy-daemon` (`92.33%` → **94.50%**, `2,252/2,383`), and `crates/autopsy-storage` (`89.28%` → **94.23%**, `3,415/3,624`). Evidence: `docs/evidence/110-phase9-real-testing-coverage.md` (Round 14).

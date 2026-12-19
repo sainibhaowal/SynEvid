@@ -493,3 +493,63 @@ pub fn unescape(segment: &str) -> Option<String> {
     }
     Some(out)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::document::DocFormat;
+
+    #[test]
+    fn schema_reader_covers_non_object_invalid_keywords_items_and_helpers() {
+        let doc = SpecDocument::parse(
+            "s.json",
+            r###"{
+              "boolSchema": true,
+              "weirdTypes": { "type": ["string", 123] },
+              "nonArrayType": { "type": 42 },
+              "badEnum": { "enum": ["a", { "obj": 1 }] },
+              "nonArrayEnum": { "enum": "nope" },
+              "badRequired": { "required": ["ok", 5] },
+              "schemaAp": { "additionalProperties": { "type": "string" } },
+              "trueAp": { "additionalProperties": true },
+              "arrayObj": { "items": { "type": "string" } },
+              "arrayBad": { "items": 9 }
+            }"###,
+            DocFormat::Json,
+        )
+        .unwrap();
+
+        let mut reader = SchemaReader::new(&doc);
+        assert_eq!(reader.read("/boolSchema").coverage, CoverageState::Unknown);
+        assert_eq!(reader.read("/weirdTypes").coverage, CoverageState::Partial);
+        assert_eq!(
+            reader.read("/nonArrayType").coverage,
+            CoverageState::Partial
+        );
+        assert_eq!(reader.read("/badEnum").coverage, CoverageState::Partial);
+        assert_eq!(
+            reader.read("/nonArrayEnum").coverage,
+            CoverageState::Partial
+        );
+        assert_eq!(reader.read("/badRequired").coverage, CoverageState::Partial);
+        assert_eq!(reader.read("/schemaAp").coverage, CoverageState::Partial);
+        let true_ap = reader.read("/trueAp");
+        assert!(true_ap.fingerprint().ends_with("ap=1"));
+        let arr_obj = reader.read("/arrayObj");
+        assert!(arr_obj.properties.contains_key("[]"));
+        assert_eq!(reader.read("/arrayBad").coverage, CoverageState::Partial);
+
+        assert_eq!(canonical_scalar(&Value::Null), None);
+        assert_eq!(major_minor("3.x"), None);
+        assert_eq!(unescape("a~0b~1c"), Some("a~b/c".to_string()));
+        assert_eq!(unescape("bad~2"), None);
+
+        // Nesting bound guard (depth > MAX_SCHEMA_DEPTH).
+        let mut r2 = SchemaReader::new(&doc);
+        assert_eq!(
+            r2.read_at("/trueAp", MAX_SCHEMA_DEPTH + 1).coverage,
+            CoverageState::Unknown
+        );
+        assert!(r2.notes().iter().any(|n| n.contains("nesting bound")));
+    }
+}

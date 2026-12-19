@@ -1288,4 +1288,90 @@ mod tests {
         }
         assert_eq!(once.len(), 64);
     }
+
+    #[test]
+    fn parse_pact_covers_malformed_query_headers_versions_and_interaction_shapes() {
+        let doc = parse(
+            r###"{
+              "consumer": { "name": "C" },
+              "provider": { "name": "P" },
+              "metadata": { "pactSpecification": { "version": "x.y" } },
+              "interactions": [
+                {
+                  "type": "Synchronous/HTTP",
+                  "providerStates": [{}],
+                  "providerState": 123,
+                  "matchingRules": {},
+                  "request": {
+                    "method": "GET",
+                    "path": 99,
+                    "query": { "a": [1], "b": "scalar" },
+                    "headers": { "X-Num": 42 }
+                  },
+                  "response": { "headers": "not-an-object" }
+                },
+                {
+                  "description": "string query bare key",
+                  "providerStates": "bad",
+                  "request": { "method": "GET", "query": "flag&k=v", "headers": ["bad"] },
+                  "response": { "status": 200 }
+                },
+                {
+                  "description": "null and non-obj query",
+                  "request": { "method": "GET", "path": "/x", "query": 7 },
+                  "response": { "status": 200 }
+                },
+                {
+                  "description": "msg without contents",
+                  "type": "Asynchronous/Messages"
+                },
+                {
+                  "description": "unknown shape"
+                },
+                {
+                  "description": "msg with contents",
+                  "contents": { "id": 1 }
+                }
+              ]
+            }"###,
+        );
+        assert_eq!(doc.coverage, CoverageState::Partial);
+        assert_eq!(doc.interactions.len(), 6);
+        for needle in [
+            "major version could not be read",
+            "has no `description`",
+            "has no `name`",
+            "providerStates` is string",
+            "providerState` is number",
+            "query value",
+            "only string header values",
+            "no headers could be read",
+            "no query parameters could be read",
+            "path` is number",
+            "path` is absent",
+            "status` is absent",
+            "contents` is absent",
+            "kind could not be determined",
+        ] {
+            assert!(
+                doc.notes.iter().any(|n| n.contains(needle)),
+                "missing note `{needle}` in {:?}",
+                doc.notes
+            );
+        }
+
+        let no_interactions = parse(r#"{"consumer":"C","provider":"P"}"#);
+        assert_eq!(no_interactions.coverage, CoverageState::Unknown);
+        assert!(
+            no_interactions
+                .notes
+                .iter()
+                .any(|n| n.contains("no `interactions`"))
+        );
+
+        let mut notes = Vec::new();
+        let mut unmodeled = BTreeSet::new();
+        let (q, _) = normalise_query(&Value::Null, "/q", &mut notes, &mut unmodeled);
+        assert!(q.is_empty());
+    }
 }

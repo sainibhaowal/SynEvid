@@ -749,3 +749,92 @@ fn resolve_shallow<'v>(
         None => Ok((value, pointer.to_string())),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_openapi_covers_param_locations_version_minor_and_error_degradations() {
+        assert_eq!(ParamLocation::Header.as_str(), "header");
+        assert_eq!(ParamLocation::Cookie.as_str(), "cookie");
+        assert_eq!(ParamLocation::parse("path"), Some(ParamLocation::Path));
+        assert_eq!(ParamLocation::parse("cookie"), Some(ParamLocation::Cookie));
+        assert_eq!(ParamLocation::parse("body"), None);
+        assert_eq!(minor_of(".1.0"), None);
+        assert_eq!(minor_of("3.x.0"), None);
+
+        let doc = SpecDocument::parse(
+            "api.json",
+            r###"{
+              "openapi": "3.1.0",
+              "paths": {
+                "/bad-item": "not-an-object",
+                "/items/{id}": {
+                  "parameters": [
+                    "not-an-object",
+                    { "in": "query" },
+                    { "name": "x", "in": "invalid" }
+                  ],
+                  "get": {
+                    "parameters": [
+                      { "name": "c", "in": "cookie", "content": { "application/json": {} } },
+                      { "$ref": "#/components/parameters/Missing" }
+                    ],
+                    "requestBody": { "$ref": "#/components/requestBodies/Missing" },
+                    "responses": {
+                      "200": { "content": "bad" },
+                      "204": { "content": { "application/json": {} } }
+                    }
+                  },
+                  "post": {
+                    "responses": "not-a-map"
+                  },
+                  "delete": {}
+                }
+              }
+            }"###,
+            crate::document::DocFormat::Json,
+        )
+        .unwrap();
+        let spec = parse_openapi(&doc).unwrap();
+        assert_eq!(spec.coverage, CoverageState::Unknown);
+        assert!(spec.paths.contains_key("/bad-item"));
+        assert!(
+            spec.notes
+                .iter()
+                .any(|n| n.contains("path-level parameter"))
+        );
+        let item = spec.paths.get("/items/{id}").unwrap();
+        assert_eq!(item.operations.len(), 3);
+        let get_op = item.operations.get(&HttpMethod::Get).unwrap();
+        assert!(
+            get_op
+                .notes
+                .iter()
+                .any(|n| n.contains("requestBody not resolvable"))
+        );
+        assert!(
+            get_op
+                .notes
+                .iter()
+                .any(|n| n.contains("response 200 not resolvable"))
+        );
+        assert!(
+            item.operations
+                .get(&HttpMethod::Post)
+                .unwrap()
+                .notes
+                .iter()
+                .any(|n| n.contains("`responses` is not a mapping"))
+        );
+        assert!(
+            item.operations
+                .get(&HttpMethod::Delete)
+                .unwrap()
+                .notes
+                .iter()
+                .any(|n| n.contains("no `responses`"))
+        );
+    }
+}

@@ -726,4 +726,167 @@ mod tests {
                 .any(|c| matches!(c.kind, ChangeKind::IncomparableSubtree))
         );
     }
+
+    #[test]
+    fn openapi_diff_covers_params_request_body_responses_enums_and_helpers() {
+        let from_doc = SpecDocument::load(
+            "api.json",
+            r###"{
+              "openapi": "3.0.3",
+              "paths": {
+                "/items": {
+                  "post": {
+                    "parameters": [
+                      { "name": "gone", "in": "query", "schema": { "type": "string" } },
+                      { "name": "opt", "in": "header", "required": true, "schema": { "type": "string" } }
+                    ],
+                    "requestBody": {
+                      "required": false,
+                      "content": {
+                        "application/json": {
+                          "schema": {
+                            "type": "object",
+                            "properties": {
+                              "status": { "type": "string", "enum": ["a"] },
+                              "dropEnum": { "type": "string", "enum": ["x"] },
+                              "oldProp": { "type": "string" }
+                            }
+                          }
+                        },
+                        "text/plain": { "schema": { "type": "string" } }
+                      }
+                    },
+                    "responses": { "200": {}, "404": {} }
+                  }
+                },
+                "/removed": { "get": { "responses": { "200": {} } } }
+              }
+            }"###,
+        )
+        .unwrap();
+        let to_doc = SpecDocument::load(
+            "api.json",
+            r###"{
+              "openapi": "3.1.0",
+              "paths": {
+                "/items": {
+                  "post": {
+                    "parameters": [
+                      { "name": "opt", "in": "header", "required": false, "schema": { "type": "string" } },
+                      { "name": "addedReq", "in": "query", "required": true, "schema": { "type": "string" } },
+                      { "name": "addedOpt", "in": "query", "required": false, "schema": { "type": "string" } }
+                    ],
+                    "requestBody": {
+                      "required": true,
+                      "content": {
+                        "application/json": {
+                          "schema": {
+                            "type": "object",
+                            "additionalProperties": false,
+                            "properties": {
+                              "status": { "type": "string", "enum": ["a", "b"] },
+                              "dropEnum": { "type": "string" },
+                              "newEnum": { "type": "string", "enum": ["only"] }
+                            }
+                          }
+                        },
+                        "application/xml": { "schema": { "type": "string" } }
+                      }
+                    },
+                    "responses": { "200": {}, "201": {} }
+                  }
+                }
+              }
+            }"###,
+        )
+        .unwrap();
+
+        let from = parse_openapi(&from_doc).unwrap();
+        let to = parse_openapi(&to_doc).unwrap();
+        let d = diff_openapi(&from, &to);
+        assert_eq!(d.verdict, CompatibilityVerdict::Breaking);
+        assert_eq!(
+            d.version_change,
+            Some(VersionChange {
+                from: "3.0.3".to_string(),
+                to: "3.1.0".to_string(),
+            })
+        );
+        for kind in [
+            ChangeKind::ParameterRemoved,
+            ChangeKind::ParameterBecameOptional,
+            ChangeKind::RequiredParameterAdded,
+            ChangeKind::OptionalParameterAdded,
+            ChangeKind::RequestBodyBecameRequired,
+            ChangeKind::MediaTypeRemoved,
+            ChangeKind::MediaTypeAdded,
+            ChangeKind::ResponseStatusRemoved,
+            ChangeKind::ResponseStatusAdded,
+            ChangeKind::ParameterEnumValueAdded,
+            ChangeKind::ParameterTypeWidened,
+            ChangeKind::RequestPropertyRemoved,
+            ChangeKind::OptionalPropertyAdded,
+            ChangeKind::RequestAdditionalPropertiesDisallowed,
+        ] {
+            assert!(
+                d.changes.iter().any(|c| c.kind == kind),
+                "missing {kind:?} in {:?}",
+                d.changes
+            );
+        }
+
+        // Reverse covers RequestBodyBecameOptional, and parameter_identities covers public helper.
+        let d_rev = diff_openapi(&to, &from);
+        assert!(
+            d_rev
+                .changes
+                .iter()
+                .any(|c| c.kind == ChangeKind::RequestBodyBecameOptional)
+        );
+        assert!(
+            d_rev
+                .changes
+                .iter()
+                .any(|c| c.kind == ChangeKind::ParameterTypeNarrowed)
+        );
+        let op = from
+            .paths
+            .get("/items")
+            .unwrap()
+            .operations
+            .get(&HttpMethod::Post)
+            .unwrap();
+        assert_eq!(parameter_identities(op).len(), 2);
+
+        // Request body removed + coverage != Verified unknown verdict + helper tags.
+        let no_body_doc = SpecDocument::load(
+            "api.json",
+            r#"{"openapi":"3.1.0","paths":{"/items":{"post":{"responses":{"200":{}}}}}}"#,
+        )
+        .unwrap();
+        let no_body = parse_openapi(&no_body_doc).unwrap();
+        assert!(
+            diff_openapi(&from, &no_body)
+                .changes
+                .iter()
+                .any(|c| c.kind == ChangeKind::RequestBodyRemoved)
+        );
+
+        let mut partial_spec = no_body.clone();
+        partial_spec.coverage = CoverageState::Partial;
+        assert_eq!(
+            diff_openapi(&partial_spec, &partial_spec).verdict,
+            CompatibilityVerdict::Unknown
+        );
+        assert_eq!(coverage_tag(CoverageState::Unsupported), "unsupported");
+        assert_eq!(coverage_tag(CoverageState::Unknown), "unknown");
+        assert_eq!(
+            worse(&CoverageState::Unsupported, &CoverageState::Verified),
+            CoverageState::Unsupported
+        );
+        assert_eq!(
+            worse(&CoverageState::Unknown, &CoverageState::Verified),
+            CoverageState::Unknown
+        );
+    }
 }

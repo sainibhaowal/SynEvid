@@ -821,4 +821,49 @@ mod tests {
         let pact = parse_pact(&doc).expect("parses pact");
         assert!(pact.http_interactions().is_empty());
     }
+
+    #[test]
+    fn subsumes_rejects_empty_segment_and_xref_skips_missing_request_or_unknown_method() {
+        assert_eq!(subsumes(&["a", ""], &["a", "{id}"]), None);
+
+        let spec = provider(
+            r###"{
+              "openapi": "3.1.0",
+              "paths": { "/a": { "get": { "responses": { "200": {} } } } }
+            }"###,
+        );
+        assert!(!status_declared(&spec, "/missing", HttpMethod::Get, 200));
+        assert!(!status_declared(&spec, "/a", HttpMethod::Post, 200));
+
+        let pact_doc = SpecDocument::parse(
+            "p.json",
+            r###"{
+              "consumer": "c",
+              "provider": "p",
+              "interactions": [
+                {
+                  "type": "Synchronous/HTTP",
+                  "description": "no req",
+                  "response": { "status": 200 }
+                },
+                {
+                  "description": "weird method",
+                  "request": { "method": "BREW", "path": "/a" },
+                  "response": { "status": 200 }
+                }
+              ]
+            }"###,
+            DocFormat::Json,
+        )
+        .unwrap();
+        let pact = parse_pact(&pact_doc).unwrap();
+        let delta = xref_pact_against_provider(&pact, &spec);
+        assert_eq!(delta.coverage, CoverageState::Unknown);
+        assert!(
+            delta
+                .notes
+                .iter()
+                .any(|n| n.contains("not an HTTP method this engine models"))
+        );
+    }
 }
