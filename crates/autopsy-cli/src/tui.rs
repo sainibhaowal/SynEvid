@@ -531,13 +531,14 @@ impl TuiApp {
 
         match key {
             KeyCode::Char('q') | KeyCode::Esc => self.should_quit = true,
-            KeyCode::Tab => self.selected_tab = (self.selected_tab + 1) % 5,
-            KeyCode::BackTab => self.selected_tab = (self.selected_tab + 4) % 5,
+            KeyCode::Tab => self.selected_tab = (self.selected_tab + 1) % 6,
+            KeyCode::BackTab => self.selected_tab = (self.selected_tab + 5) % 6,
             KeyCode::Char('1') => self.selected_tab = 0,
             KeyCode::Char('2') => self.selected_tab = 1,
             KeyCode::Char('3') => self.selected_tab = 2,
             KeyCode::Char('4') => self.selected_tab = 3,
             KeyCode::Char('5') => self.selected_tab = 4,
+            KeyCode::Char('6') => self.selected_tab = 5,
             KeyCode::Char('r') => {
                 // Force daemon sync - no local refresh
                 let _ = self.sync_from_daemon();
@@ -676,8 +677,8 @@ impl TuiApp {
                         self.runs_selected = clicked;
                     }
                 }
-                // Click on Analytics Tab (Tab 5) - Sub-tabs
-                else if self.selected_tab == 5 && (3..=5).contains(&row) {
+                // Click on Analytics Tab (Tab 5) - Sub-tabs (rows 6-8 below header tabs)
+                else if self.selected_tab == 5 && (6..=8).contains(&row) {
                     if col < 15 {
                         self.analytics_tab_selected = 0;
                     } else if col < 30 {
@@ -689,9 +690,9 @@ impl TuiApp {
                     }
                     self.analytics_findings_selected = 0;
                 }
-                // Click on Findings List in Analytics Tab
-                else if self.selected_tab == 5 && row >= 7 {
-                    let clicked = (row - 7) as usize;
+                // Click on Findings List in Analytics Tab (rows 9+ below sub-tabs)
+                else if self.selected_tab == 5 && row >= 9 {
+                    let clicked = (row - 9) as usize;
                     if let Some(report) = &self.analytics_report_data {
                         let max_idx = match self.analytics_tab_selected {
                             0 => report["static_unreferenced"]["verified_candidates"]
@@ -1002,7 +1003,7 @@ fn ui(f: &mut Frame, app: &mut TuiApp) {
             Span::styled(" [r]", Style::default().fg(Color::Green)),
             Span::raw(" Refresh  │ "),
             Span::styled(" [a]", Style::default().fg(Color::Magenta)),
-            Span::raw(" Analytics report  â”‚ "),
+            Span::raw(" Analytics report  │ "),
             Span::styled(" [q/Esc]", Style::default().fg(Color::Red)),
             Span::raw(" Quit"),
         ])
@@ -1884,7 +1885,7 @@ fn render_analytics(f: &mut Frame, app: &TuiApp, area: Rect) {
             render_finding_detail(report, "runtime_unobserved", "unobserved_candidates", idx)
         }
         (3, Some(report), idx) => {
-            render_finding_detail(report, "git_evolution", "semantic_git_risk", idx)
+            render_finding_detail(report, "git_evolution", "verified_findings", idx)
         }
         _ => vec![Line::from("Select a finding to view evidence details.")],
     };
@@ -3203,11 +3204,12 @@ mod tests {
         app.scroll_up();
         assert_eq!(app.runs_selected, 1);
 
-        // Tab 5: findings click across sub-tabs 0..3
+        // Tab 5: click sub-tabs 0..=3 on row 7 + findings click on row 9
         app.selected_tab = 5;
-        for expected in 0..=3 {
-            app.analytics_tab_selected = expected;
-            app.on_mouse(click(10, 7));
+        for (col, expected) in [(5, 0), (20, 1), (35, 2), (50, 3)] {
+            app.on_mouse(click(col, 7));
+            assert_eq!(app.analytics_tab_selected, expected);
+            app.on_mouse(click(10, 9));
             assert_eq!(app.analytics_findings_selected, 0);
         }
 

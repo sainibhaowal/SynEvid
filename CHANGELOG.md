@@ -1,5 +1,10 @@
 ## Unreleased
 
+### Final workspace `lcov` verification: **`95.73%`** (`69,336/72,427`) + 5 CLI/TUI bug fixes (2026-12-19)
+
+- Fixed all 5 documented bugs from Round 16: `tui.rs` (`Tab`/`BackTab` cycle `% 6` + `Char('6')` for Analytics, un-shadowed Analytics sub-tab click handler on rows `6..=8` with findings on `9+`, fixed footer mojibake `â”‚` → `│`, fixed `render_analytics` `"semantic_git_risk"` → `"verified_findings"`), and `workspace.rs` (cloned `entries` before mutating so `handle_workspace_list` detects status changes).
+- Final `cargo llvm-cov --workspace --all-targets --lcov` passed (exit 0): **`95.73%` (`69,336/72,427`, `3,091` missed)** — **36/41 crates ≥ `95.00%`**, **9 at `100.00%`**, clearing the Phase 9 `95.00%` workspace line-coverage gate (+10.64% over Round 8's `85.09%`, `-6,349` missed lines). Evidence: `docs/evidence/110-phase9-real-testing-coverage.md` (Round 18).
+
 ### Round 17 parallel final coverage sweep: 10 crates including `synevid-ui` `89.31%` (2026-12-19)
 
 - Measured fresh post-Round-16 workspace baseline: **`94.49%` (`66,819/70,713`, `3,894` missed; 9 crates at 100.00%, 32/41 ≥ 95.00%)**.

@@ -330,6 +330,31 @@ Four parallel subagents added targeted deterministic tests across 10 disjoint cr
 - `cargo fmt` & `cargo clippy --all-targets -- -D warnings` on all 10 crates: exit 0
 - `cargo llvm-cov -p synevid-ui --all-targets --lcov`: exit 0 (`51/51` unit + `2/2` native integration tests, `2` ignored)
 
+## Round 18 — 5 CLI/TUI bug fixes & final full-workspace `lcov` verification (**`95.73%`**, 2026-12-19)
+
+### Bugs fixed
+- `crates/autopsy-cli/src/tui.rs:534-541`: `Tab`/`BackTab` cycle `% 6` and `KeyCode::Char('6')` selects tab 5 (Analytics).
+- `crates/autopsy-cli/src/tui.rs:680-695`: Analytics sub-tab click handler moved to rows `6..=8` (no longer shadowed by header tabs on rows `3..=5`); findings clicks moved to rows `9+`.
+- `crates/autopsy-cli/src/tui.rs:1005`: Replaced footer mojibake `â”‚` with `│`.
+- `crates/autopsy-cli/src/tui.rs:1887`: `render_analytics` passes `"verified_findings"` (array) instead of `"semantic_git_risk"` (object).
+- `crates/autopsy-cli/src/workspace.rs:240-249`: Cloned `workspace.entries` before mutating so `handle_workspace_list` persists when status changes.
+
+### Final Full-Workspace `lcov` Measurement (`workspace_final.lcov`)
+- **Grand total:** **`69,336 / 72,427` (`95.73%`, `3,091` missed)** — clears the Phase 9 `95.00%` line-coverage gate (**+10.64% vs Round 8's `85.09%`, `-6,349` missed lines eliminated, `+15,449` covered lines**).
+- **Crates:** **41 total** | **9 at `100.00%`** | **27 at `95.00%–99.99%`** | **5 < `95.00%`**.
+- **Only 5 crates below `95.00%`:**
+  - `apps/synevid-ui`: `89.30%` (`9,426 / 10,555`, `1,129` missed)
+  - `crates/autopsy-git-engine`: `91.58%` (`2,709 / 2,958`, `249` missed)
+  - `crates/autopsy-cli`: `94.53%` (`12,054 / 12,752`, `698` missed)
+  - `crates/autopsy-daemon`: `94.55%` (`2,273 / 2,404`, `131` missed)
+  - `crates/autopsy-adapter-cpp`: `94.90%` (`1,862 / 1,962`, `100` missed)
+- **Notable Round 17 jumps:** `autopsy-envelope` `92.83%` → **`99.31%`**, `autopsy-invariants` `92.45%` → **`98.43%`**, `autopsy-adapter-c` `94.04%` → **`97.20%`**, `autopsy-hidden-coupling` `92.35%` → **`96.88%`**, `autopsy-adapter-typescript` `95.26%` → **`96.78%`**.
+
+### Verification
+- `cargo fmt -p autopsy-cli -- --check`: `FMT_OK`
+- `cargo clippy -p autopsy-cli --all-targets -- -D warnings`: exit 0
+- `cargo llvm-cov --workspace --all-targets --lcov`: exit 0 (`workspace_final.lcov`)
+
 
 
 
