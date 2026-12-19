@@ -80,6 +80,18 @@ function smokeWindows() {
 
   const portable = findArtifact(/-portable\.exe$/i, 'Windows portable executable');
   smokeExecutable(portable);
+
+  // Phase 12 (P12-02): MSI install -> launch -> uninstall smoke.
+  const msi = findArtifact(/\.msi$/i, 'Windows MSI installer');
+  const msiDir = path.join(tempRoot, 'windows-msi-installed');
+  fs.mkdirSync(msiDir, { recursive: true });
+  run('msiexec', ['/i', msi, '/qn', `INSTALLDIR=${msiDir}`]);
+  const msiExe = path.join(msiDir, 'SynEvid.exe');
+  smokeExecutable(msiExe);
+  run('msiexec', ['/x', msi, '/qn']);
+  if (!waitForPathRemoval(msiExe)) {
+    fail('MSI uninstall did not remove the installed executable within 30 seconds');
+  }
 }
 
 function smokeMac() {

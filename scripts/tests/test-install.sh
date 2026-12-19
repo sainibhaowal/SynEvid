@@ -68,10 +68,23 @@ fi
 CHECK_OUT="$(bash "$INSTALLER" --check 2>&1)"
 check "--check finds autopsy" "echo \"$CHECK_OUT\" | grep -q 'autopsy 0.0.0-test'"
 
-# 5. --uninstall removes binary, share dir, and PATH block
+# 4b. Simulate user repository with .autopsy data (Phase 12 P12-05)
+USER_REPO="$TEST_HOME/user-repo"
+mkdir -p "$USER_REPO/.autopsy"
+echo "keep-me" > "$USER_REPO/.autopsy/state.txt"
+echo "export const ok = true;" > "$USER_REPO/index.ts"
+
+# 4c. Upgrade/re-run over existing install preserves stub and user data
+bash "$INSTALLER" > /dev/null 2>&1
+check "upgrade re-run keeps user repo" "[ -f \"$USER_REPO/index.ts\" ]"
+check "upgrade re-run keeps .autopsy data" "[ \"$(cat "$USER_REPO/.autopsy/state.txt")\" = \"keep-me\" ]"
+
+# 5. --uninstall removes binary, share dir, and PATH block (NEVER user repos/.autopsy)
 bash "$INSTALLER" --uninstall > /dev/null 2>&1
 check "uninstall removes autopsy binary" "[ ! -e \"$TEST_PREFIX/bin/autopsy\" ]"
 check "uninstall removes share dir" "[ ! -d \"$TEST_PREFIX/share/synevid\" ]"
+check "uninstall keeps user repository" "[ -f \"$USER_REPO/index.ts\" ]"
+check "uninstall keeps .autopsy user data" "[ \"$(cat "$USER_REPO/.autopsy/state.txt")\" = \"keep-me\" ]"
 if [ -n "$RC_FILE" ]; then
   check "uninstall removes PATH block" "! grep -q 'synevid >>>' \"$RC_FILE\""
 fi

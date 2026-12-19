@@ -146,6 +146,20 @@ export default function CapabilitiesModal({ isOpen, onClose, capabilities }: Cap
             <strong className="text-[var(--text-primary)]">Correctness Guarantee:</strong> 100% offline deterministic execution. Zero LLMs in core crates. No vector DB or network sockets. Byte-identical BLAKE3 hash repeatability.
           </div>
 
+          {/* Phase 12 (P12-08 / P12-11): Live runtime version, compatibility & honest signing trust copy */}
+          <div className="p-3.5 rounded-xl bg-[var(--card-elevated)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)] leading-relaxed space-y-1">
+            <div>
+              <strong className="text-[var(--text-primary)]">Runtime:</strong>{' '}
+              {diagReachable
+                ? `${diagHealth?.daemon ?? 'daemon'} ${diagHealth?.version ?? 'unavailable'}`
+                : 'unavailable (daemon offline)'}
+            </div>
+            <div>
+              <strong className="text-[var(--text-primary)]">Signing &amp; Trust:</strong>{' '}
+              Windows builds are unsigned by OS code signing (SmartScreen warning expected); macOS builds are ad-hoc signed and not notarized (Gatekeeper warning expected). Verify downloads using <code>SHA256SUMS.txt</code> and cosign signatures.
+            </div>
+          </div>
+
           <DiagnosticsPanel
             daemonReachable={diagReachable}
             errorMessage={diagError}

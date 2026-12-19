@@ -1,33 +1,54 @@
 #!/usr/bin/env bash
-# Rollback a failed release
-# Usage: ./scripts/release-rollback.sh <tag>
+# Phase 12 (P12-07) — Safe rollback guidance and fenced maintainer release destruction.
+#
+# Default mode is READ-ONLY and prints user rollback instructions (back up .autopsy,
+# pin previous release tag). Deleting a published GitHub Release and git tag is a
+# destructive maintainer operation and now requires explicit confirmation flags:
+#
+#   ./scripts/release/release-rollback.sh <tag>                                     # safe guidance only
+#   ./scripts/release/release-rollback.sh <tag> --destroy-release --confirm-tag <tag>
 
 set -euo pipefail
 
 TAG="${1:-}"
+MODE="${2:-}"
+CONFIRM_FLAG="${3:-}"
+CONFIRM_TAG="${4:-}"
 
 if [[ -z "$TAG" ]]; then
-  echo "Usage: $0 <tag>"
+  echo "Usage: $0 <tag> [--destroy-release --confirm-tag <tag>]"
   exit 1
 fi
 
-echo "🔄 Rolling back release: $TAG"
+if [[ "$MODE" != "--destroy-release" ]]; then
+  echo "=== SynEvid Safe User Rollback Guide ($TAG) ==="
+  echo "1. Back up repository state first:  cp -r .autopsy .autopsy.backup"
+  echo "2. Reinstall a previous release tag (replace <prev-tag>, e.g. v0.8.0):"
+  echo "     curl -fsSL https://raw.githubusercontent.com/sainibhaowal/SynEvid/<prev-tag>/scripts/install/install.sh | bash"
+  echo "   Or download the previous archive from:"
+  echo "     https://github.com/sainibhaowal/SynEvid/releases"
+  echo "3. Note: downgrading onto a newer DB schema is safely refused with ERR-STORAGE-DOWNGRADE."
+  echo "   Your repositories and .autopsy data are NEVER deleted by uninstall or rollback."
+  echo ""
+  echo "Maintainer-only destructive deletion of a published tag/release requires:"
+  echo "  $0 $TAG --destroy-release --confirm-tag $TAG"
+  exit 0
+fi
 
-# Delete the GitHub release
+if [[ "$CONFIRM_FLAG" != "--confirm-tag" || "$CONFIRM_TAG" != "$TAG" ]]; then
+  echo "ERROR: Refusing destructive release deletion without exact --confirm-tag $TAG"
+  exit 2
+fi
+
+echo "DESTROYING published release and tag: $TAG"
 echo "Deleting GitHub release..."
 gh release delete "$TAG" --yes --cleanup-tag || true
 
-# Delete the tag locally and remotely
-echo "Deleting tag..."
+echo "Deleting tag locally and remotely..."
 git tag -d "$TAG" || true
 git push origin --delete "$TAG" || true
 
-# Delete local dist artifacts
+echo "Removing local dist/ artifacts..."
 rm -rf dist/ || true
 
-# Restore CHANGELOG.md to previous state
-echo "Restoring CHANGELOG.md..."
-git checkout HEAD~1 -- CHANGELOG.md || true
-
-echo "✅ Rollback complete for $TAG"
-echo "Note: You may need to manually verify CHANGELOG.md state"
+echo "Done destroying $TAG. Note: CHANGELOG.md is left untouched for manual review."

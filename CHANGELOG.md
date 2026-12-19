@@ -1,5 +1,13 @@
 ## Unreleased
 
+### Phase 12 Release Operations Close-Out (`G12(file)/G10(Master)`, 2026-12-20)
+
+- Added `LATEST_SCHEMA_VERSION = 10` and `ERR-STORAGE-DOWNGRADE` refusal (with test) in `crates/autopsy-storage/src/lib.rs` (`P12-06`).
+- Replaced destructive default behavior in `scripts/release/release-rollback.sh` with safe user rollback guidance; destructive release/tag deletion now requires `--destroy-release --confirm-tag <tag>` (`P12-07`).
+- Added Windows MSI install→launch→uninstall smoke leg to `apps/desktop-electron/scripts/smoke-installers.js` (`P12-02`).
+- Expanded `scripts/tests/test-install.sh` to verify upgrade re-run and uninstall preserve user repositories and `.autopsy` data (`9/9` pass, `P12-05`).
+- Added live runtime version and honest signing-trust copy to `apps/web/src/components/CapabilitiesModal.tsx` (`P12-08`, `P12-11`). Evidence: `docs/evidence/140-phase12-release-operations-closeout.md`.
+
 ### Phase 12 CI & Release Workflow Gates (`8d45069`, 2026-12-20)
 
 - Added read-only `scripts/release/check-version-consistency.mjs`, synced all 5 `apps/*/package.json` manifests to `0.8.1` (matching `Cargo.toml` and `.release-please-manifest.json`), and registered them in `.github/release-please-config.json` (`P12-01`).

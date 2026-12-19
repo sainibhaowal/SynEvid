@@ -23,6 +23,9 @@ pub use rows::{
     TrajectoryEventRecord, validate_coverage,
 };
 
+/// Highest database schema migration version understood by this build.
+pub const LATEST_SCHEMA_VERSION: i64 = 10;
+
 #[derive(Debug, Error)]
 pub enum StorageError {
     #[error("Database error: {0}")]
@@ -234,6 +237,12 @@ impl StorageEngine {
             [],
             |row| row.get(0),
         )?;
+
+        if current_version > LATEST_SCHEMA_VERSION {
+            return Err(StorageError::Migration(format!(
+                "ERR-STORAGE-DOWNGRADE: database schema version {current_version} is newer than this binary supports ({LATEST_SCHEMA_VERSION}). Refusing to open or mutate the database. Back up your .autopsy/storage.db file and upgrade to a newer SynEvid release."
+            )));
+        }
 
         if current_version < 1 {
             conn.execute_batch(
@@ -2228,6 +2237,48 @@ mod tests {
         let notice = recovered.recovery_notice().unwrap();
         assert!(notice.backup_path.contains(".db.bak."));
         assert!(PathBuf::from(&notice.backup_path).exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn test_downgrade_refuses_newer_schema_version_without_mutation() {
+        let root =
+            std::env::temp_dir().join(format!("synevid-downgrade-refusal-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        let db = root.join("storage.db");
+
+        // Create a valid DB at LATEST_SCHEMA_VERSION, then simulate a future v999 schema.
+        {
+            let engine = StorageEngine::open(&db, StorageOptions::default()).unwrap();
+            let conn = engine.conn.lock().unwrap();
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (999, '2026-12-20T00:00:00Z');",
+                [],
+            )
+            .unwrap();
+        }
+
+        let err = match StorageEngine::open(&db, StorageOptions::default()) {
+            Ok(_) => panic!("older binary must refuse future schema version"),
+            Err(e) => e,
+        };
+        let msg = err.to_string();
+        assert!(msg.contains("ERR-STORAGE-DOWNGRADE"), "unexpected: {msg}");
+        assert!(msg.contains("999"), "must name DB schema version: {msg}");
+        assert!(
+            msg.contains(&LATEST_SCHEMA_VERSION.to_string()),
+            "must name binary version: {msg}"
+        );
+
+        // Verify the future schema ledger row was left intact (no mutation).
+        let conn = Connection::open(&db).unwrap();
+        let max_ver: i64 = conn
+            .query_row("SELECT MAX(version) FROM schema_migrations;", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(max_ver, 999);
         let _ = fs::remove_dir_all(root);
     }
 }
