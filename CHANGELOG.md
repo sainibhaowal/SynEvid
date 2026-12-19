@@ -1,5 +1,10 @@
 ## Unreleased
 
+### Phase 12 CI & Release Workflow Gates (`8d45069`, 2026-12-20)
+
+- Added read-only `scripts/release/check-version-consistency.mjs`, synced all 5 `apps/*/package.json` manifests to `0.8.1` (matching `Cargo.toml` and `.release-please-manifest.json`), and registered them in `.github/release-please-config.json` (`P12-01`).
+- Added read-only `version-consistency` job to `.github/workflows/ci.yml`; added version-consistency gate, dossier-exists/attach gate (`P12-10`), conditional `verify-artifacts.js` check (`P12-03`), and honest Windows/macOS/Scoop/Winget trust notes (`P12-08`, `P12-09`) to `.github/workflows/release.yml`. Workflow files marked complete/frozen until explicitly requested.
+
 ### Phase 11 Observability, Logging, Debugging, and Diagnostics (`G11(file)`, 2026-12-19)
 
 - Added `schemas/structured-log.schema.json` and `schemas/diagnostics-bundle.schema.json`, `crates/autopsy-daemon/src/observability.rs` (unified `LogRecord`, linear-scan `redact_str`, maintained-only Prometheus renderer, bounded `LogTail`, opt-in rotating `--log-file`, canonical `compute_bundle_digest`, read-only `verify_diagnostics_bundle`), and `EventStore::buffered_event_count()`.
