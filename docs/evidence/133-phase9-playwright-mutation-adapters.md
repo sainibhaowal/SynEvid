@@ -1,4 +1,9 @@
-# Evidence 133 — Playwright a11y/states, Mutation ≥80%, C/C++ Adapters, Git Alternates/Shallow, Real Benches
+# Evidence 133 — Phase 9: Playwright a11y/states, Mutation ≥80%, C/C++ Adapters, Git Alternates/Shallow, Real Benches
+
+> **Naming correction (2026-12-19):** renamed from `133-phase11-playwright-mutation-adapters.md`
+> to `133-phase9-playwright-mutation-adapters.md`. This dossier covers **Phase 9**
+> (Gate G9: Real Testing & Coverage, superseding `110-phase9-real-testing-coverage.md`),
+> not Phase 11 (Observability, Logging, Diagnostics — see `135-phase11-prep-audit.md`).
 
 Date: 2026-12-13. Host: Windows, Rust 1.100.1 (`~/.cargo/bin`), Node 24.
 Companion: `docs/evidence/110-phase9-real-testing-coverage.md` (baselines this supersedes),

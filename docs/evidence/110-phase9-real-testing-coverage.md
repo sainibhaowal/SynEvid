@@ -1,11 +1,15 @@
 # Evidence 110 — Phase 9 Real Testing & Coverage (honest baseline)
 
+> **Update 2026-12-19 (Round 18):** Workspace `lcov` line coverage is now
+> **`95.73%` (`69,336 / 72,427`, `3,091` missed)** — clearing the Phase 9
+> `95.00%` line-coverage gate (see Round 18 below).
+>
 > **Update 2026-12-13 (evidence 133):** the "Measured baselines" and
 > "Remaining to reach spec targets" sections below are superseded for
 > Playwright (a11y/states green + gated), mutation (measured **93.16%**
 > subset, ≥80% CI gate), C/C++ adapters, alternate/shallow git layouts,
-> and benches (no longer a no-op). Line coverage re-measured at **65.46%**
-> (lib) — target still not met. See `docs/evidence/133-phase11-playwright-mutation-adapters.md`.
+> and benches (no longer a no-op). Line coverage was re-measured at **65.46%**
+> (lib) on 2026-12-13 before the Round 5–18 sweep. See `docs/evidence/133-phase9-playwright-mutation-adapters.md`.
 > The rest of this file stands as the baseline record.
 
 Date: 2026-12-13. Spec: `Resource/6.1 Fixing/10_PHASE_9_REAL_TESTING_COVERAGE.md`.

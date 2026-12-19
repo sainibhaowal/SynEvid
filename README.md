@@ -636,7 +636,7 @@ Both human developers and subsequent AI agent turns read `.autopsy/runs/latest.m
 
 **Language coverage:** TypeScript/JavaScript, Python, Go, Rust, Java/Kotlin,
 C#, **C, and C++** adapters (all deterministic, tree-sitter, conformance-tested;
-C/C++ added 2026-12-13, see `docs/evidence/133-phase11-playwright-mutation-adapters.md`).
+C/C++ added 2026-12-13, see `docs/evidence/133-phase9-playwright-mutation-adapters.md`).
 Breadth still follows the one-deep-first rule — each language ships with
 conformance suites and honest `Unknown`/`Partial` coverage before the next.
 

@@ -1,7 +1,7 @@
 # Evidence 134 — Phase 10 Close-out (Remaining Items 1–4)
 
-> Numbering note (2026-12-13): originally filed as 133, renumbered to 134 because
-> evidence 133 is the parallel Phase 11 dossier (`133-phase11-playwright-mutation-adapters.md`).
+> Numbering note (2026-12-13; phase label corrected 2026-12-19): originally filed as 133, renumbered to 134 because
+> evidence 133 is the parallel Phase 9 dossier (`133-phase9-playwright-mutation-adapters.md`).
 
 **Date:** 2026-12-13
 **Spec:** `Resource/6.1 Fixing/11_PHASE_10_PERFORMANCE_RESOURCE_BUDGETS.md` (Gate G10/G9)

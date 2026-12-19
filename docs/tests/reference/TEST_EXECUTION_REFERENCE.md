@@ -112,7 +112,7 @@ python3 scripts/coverage/check-coverage.py lcov.info 95 90
 
 Measured baseline (2026-12-13, `--workspace --lib`): **65.46% lines**
 (regions 64.36%); branch % unmeasurable via lcov. Target NOT met.
-See `docs/evidence/133-phase11-playwright-mutation-adapters.md` §6.
+See `docs/evidence/133-phase9-playwright-mutation-adapters.md` §6.
 
 ## Mutation Testing
 

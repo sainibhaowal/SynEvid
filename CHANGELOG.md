@@ -104,7 +104,7 @@
 - **C/C++ adapters:** new `autopsy-adapter-c` (`.c/.h`) and `autopsy-adapter-cpp` (`.cpp/.cc/.cxx/.c++/.hpp/.hh/.hxx/.h++`) crates (tree-sitter 0.23.4 grammars) with conformance tests, wired through CLI plugin registry + all dispatch fallbacks, git-engine semantic path, `classify_language`, synevid-ui indexer/server, and `init` scaffolding.
 - **Git alternates/shallow:** `GitObjectStore` follows `objects/info/alternates` (absolute/relative/nested, cycle-safe) for loose+packed lookups and reads `.git/shallow` (walks/timeline treat boundary commits as roots) — previously alternates were rejected and shallow clones failed with `ObjectNotFound`. Hermetic byte-built fixture tests added.
 - **Benches:** first Criterion targets (`autopsy-envelope` canonical/digest, `autopsy-temporal` 200-commit walk). Fixed `scripts/benchmarks/run-benchmarks.sh` no-op guard (now detects `crates/*/benches` and runs targets explicitly) — CI benchmarks job measures for real.
-- **Mutation:** baseline measured and raised 58.97% → **93.16%** (109/117 viable) on envelope+repo subset via targeted tests; ≥80% gate (`scripts/verify/check-mutation-score.py`) wired into weekly `mutation.yml` (no longer `continue-on-error`) and `make mutation`. Evidence: `docs/evidence/133-phase11-playwright-mutation-adapters.md`.
+- **Mutation:** baseline measured and raised 58.97% → **93.16%** (109/117 viable) on envelope+repo subset via targeted tests; ≥80% gate (`scripts/verify/check-mutation-score.py`) wired into weekly `mutation.yml` (no longer `continue-on-error`) and `make mutation`. Evidence: `docs/evidence/133-phase9-playwright-mutation-adapters.md`.
 
 ### Phase 10 preparation — Performance, Resource Budgets, and Honest Measurement (2026-12-13)
 

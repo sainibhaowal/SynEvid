@@ -1,5 +1,10 @@
 # Evidence 132 — Phase 10 Performance Baseline (Prep Audit)
 
+> **Update 2026-12-13 (evidence 134):** this file is the historical prep-audit
+> baseline record. For the subsequent close-out (ratified ceilings, budget
+> envelope, CI performance-gate run, and UI honesty sweep), see
+> `docs/evidence/134-phase10-closeout.md`.
+
 **Date:** 2026-12-13
 **Status:** BASELINE RECORDED (PARTIAL overall) — fresh measurements recorded for all
 §4 gate fixtures on this host; loose Galaxy FAIL stands, and p50/p95/p99 sample-set
