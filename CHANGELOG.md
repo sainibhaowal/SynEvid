@@ -6,6 +6,7 @@
 - Added `GET /api/v1/metrics`, `GET /api/v1/diagnostics/bundle`, `POST /api/v1/diagnostics/bundle/verify`, sanitized/echoed `X-Synevid-Request-Id`, and enriched `GET /api/v1/health` on both `autopsy-daemon` and `synevid-ui`. Propagated `X-Synevid-Request-Id` from `autopsy-cli`, switched `apps/mcp-server` logs to §4.1 JSON on stderr, aligned `apps/desktop-electron` stderr forwarding under `SYNEVID_SMOKE=1`, and added `apps/web/src/viewmodels/diagnostics.ts`.
 - Fixed bundle digest mismatch caused by `budget_middleware` injecting `latency_ms`/`budget_ms`/`budget_exhausted` after handler digesting by excluding additive operational envelope fields and canonicalizing JSON key order.
 - Rewrote `docs/observability/{LOGGING_STANDARDS,METRICS_EXPORT,TRACING_CONFIG,ALERTING_RULES}.md` to match implemented reality only. Evidence: `docs/evidence/139-phase11-observability-closeout.md`.
+- Closed remaining Phase 11 Gate G11(file) gaps: added `schema_validation` tests for `structured-log` and `diagnostics-bundle` schemas (`7/7`), `redaction_parity_with_autopsy_telemetry`, `log_mode_determinism_text_json_and_off`, `bundle_digest_invariant_across_json_roundtrip_and_f64_durations`, MCP `resolveRequestId` / `SYNEVID_REQUEST_ID` forwarding (`phase11_correlation.test.js`), `apps/web/src/components/DiagnosticsPanel.tsx`, and signed off `TR-021` + §11 checklist.
 
 ### Phase 10 Gate G10/G9 paperwork close-out & legacy `dashboard.html` removal (2026-12-19)
 

@@ -60,13 +60,15 @@
 
 ## Verification Results (Exact Measured Outputs)
 
-- `cargo test -p autopsy-daemon --lib`: **24 passed; 0 failed** (includes all 5 `observability::tests::*` and `phase11_metrics_health_request_id_and_diagnostics_bundle_e2e`).
+- `cargo test -p autopsy-daemon --lib`: **27 passed; 0 failed** (includes all 8 `observability::tests::*`, `redaction_parity_with_autopsy_telemetry`, `log_mode_determinism_text_json_and_off`, `bundle_digest_invariant_across_json_roundtrip_and_f64_durations`, and `phase11_metrics_health_request_id_and_diagnostics_bundle_e2e`).
+- `cargo test -p schema_validation`: **7 passed; 0 failed** (includes `test_structured_log_schema_conformance` and `test_diagnostics_bundle_schema_conformance`).
 - `cargo test -p synevid-ui --lib`: **51 passed; 0 failed; 2 ignored** on pre-test run, plus **1 passed; 0 failed** for new `test_phase11_metrics_request_id_and_diagnostics_bundle`.
 - `cargo test -p autopsy-cli --lib daemon::tests`: **4 passed; 0 failed**.
-- `node --test apps/web/test/phase11_diagnostics.test.mjs`: **4 passed; 0 failed**.
-- `apps/mcp-server`: `npm run typecheck` **exit 0**, `npm run lint` **exit 0**, `npm test` **54 passed; 1 failed** (pre-existing missing local git object `8a2299a562a4878b47641968bcf315421d2b1e6e` at `test/server.test.js:710`, skipped in CI).
+- `node --test apps/web/test/phase11_diagnostics.test.mjs`: **4 passed; 0 failed**; `apps/web` `npm run typecheck` **exit 0** (including new `apps/web/src/components/DiagnosticsPanel.tsx`).
+- `apps/mcp-server`: `npm run typecheck` **exit 0**, `npm run lint` **exit 0**, `node --test test/phase11_correlation.test.js` **1 passed; 0 failed**, prior full `npm test` **54 passed; 1 failed** (pre-existing missing local git object `8a2299a562a4878b47641968bcf315421d2b1e6e` at `test/server.test.js:710`, skipped in CI).
 
 ## Honest Scope Notes
 
 - `apps/synevid-ui/src/server.rs` records `"redactions": {}` in its diagnostics bundle manifest because cockpit structured API logs omit source snippets, query strings, and raw paths by construction.
+- `phase11_metrics_health_request_id_and_diagnostics_bundle_e2e` showed one intermittent `ERR-DIAG-TAMPER` failure during `task-2543` and passed on re-run (`task-2565`); follow up if reproduced in CI.
 - W3C `trace_id`/`span_id` and OTLP log/metric/trace export are intentionally **not** implemented (offline loopback architecture).

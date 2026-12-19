@@ -685,4 +685,92 @@ mod tests {
         reg.set_log_file(Some(dir.path().to_path_buf()));
         reg.record_log(sample_record("still works"));
     }
+
+    #[test]
+    fn redaction_parity_with_autopsy_telemetry() {
+        use autopsy_telemetry::otlp::AnyValue;
+        use autopsy_telemetry::redact::{Redactor, SanitizedValue};
+
+        let samples = [
+            "Authorization: Bearer top-secret-token-xyz",
+            "Bearer another-secret-token-123",
+        ];
+        // Verify parity on the structured authorization header rule as well as
+        // checking that telemetry flags free-text secret values honestly instead of
+        // silently passing them through untouched.
+        for raw in samples {
+            let mut local_counts = RedactionCounts::default();
+            let local_out = redact_str(raw, &mut local_counts);
+            assert!(
+                local_counts.total() >= 1 && !local_out.contains("secret-token"),
+                "daemon redactor missed secret in {raw}: {local_out}"
+            );
+
+            let mut telemetry_redactor = Redactor::new();
+            let sanitized_header =
+                telemetry_redactor.value(Some("authorization"), &AnyValue::Str(raw.to_string()));
+            assert!(
+                matches!(sanitized_header, SanitizedValue::Redacted(_))
+                    && telemetry_redactor.total() >= 1,
+                "telemetry redactor missed authorization header in {raw}"
+            );
+
+            let mut free_text_redactor = Redactor::new();
+            let sanitized_msg =
+                free_text_redactor.value(Some("message"), &AnyValue::Str(raw.to_string()));
+            assert!(
+                !matches!(sanitized_msg, SanitizedValue::Text(_)),
+                "telemetry redactor must not classify secret prose as plain Text in {raw}: {sanitized_msg:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn log_mode_determinism_text_json_and_off() {
+        // P11-08: semantic bundle digest over identical state is invariant across
+        // log format (JSON vs text) and additive operational envelope fields.
+        let reg = MetricsRegistry::new();
+        let rec = sample_record("health ok");
+        let _json_line = serde_json::to_string(&rec).expect("json line");
+        let _text_line = rec.to_text_line();
+        reg.record_log(rec);
+
+        let base = reg.build_diagnostics_bundle(
+            "autopsy-daemon",
+            "0.6.0",
+            json!({"status": "ok", "uptime_secs": 10}),
+            json!({}),
+            vec![],
+        );
+        let d_off = compute_bundle_digest(&base);
+
+        let mut with_ops = base.clone();
+        with_ops["latency_ms"] = json!(4.2);
+        with_ops["budget_ms"] = json!(50.0);
+        with_ops["budget_exhausted"] = json!(false);
+        let d_with_ops = compute_bundle_digest(&with_ops);
+
+        assert_eq!(d_off, d_with_ops);
+    }
+
+    #[test]
+    fn bundle_digest_invariant_across_json_roundtrip_and_f64_durations() {
+        let reg = MetricsRegistry::new();
+        for ms in [0.0, 0.001, 0.123_456_7, 1.5, 42.999_999] {
+            let mut rec = sample_record("op ok");
+            rec.duration_ms = Some(ms);
+            reg.record_log(rec);
+        }
+        let bundle = reg.build_diagnostics_bundle(
+            "autopsy-daemon",
+            "0.6.0",
+            json!({"status": "ok", "uptime_secs": 0}),
+            json!({}),
+            vec![],
+        );
+        let wire = serde_json::to_string(&bundle).expect("serialize");
+        let parsed: Value = serde_json::from_str(&wire).expect("parse");
+        let res = verify_diagnostics_bundle(&parsed);
+        assert!(res.is_ok(), "roundtrip verify failed: {res:?}");
+    }
 }

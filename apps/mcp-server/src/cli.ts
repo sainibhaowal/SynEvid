@@ -15,6 +15,32 @@ export interface AutopsyExecutionResult {
   latencyMs?: number;
   /** Phase 10 resolved client budget (ms); null/absent when none requested. */
   budgetMs?: number | null;
+  /** Phase 11 per-call correlation ID forwarded via SYNEVID_REQUEST_ID. */
+  requestId?: string;
+}
+
+let mcpRequestSeq = 0;
+
+/**
+ * Resolves the Phase 11 per-call correlation ID. Honors a valid `SYNEVID_REQUEST_ID`
+ * environment override; otherwise generates a monotonic `mcp#<seq>` identifier.
+ */
+export function resolveRequestId(explicit?: string): string {
+  const candidate = (explicit ?? process.env.SYNEVID_REQUEST_ID ?? '').trim();
+  const hasInvalidChar = (value: string): boolean => {
+    for (let i = 0; i < value.length; i += 1) {
+      const code = value.charCodeAt(i);
+      if (code <= 0x20 || code === 0x7f) {
+        return true;
+      }
+    }
+    return false;
+  };
+  if (candidate.length > 0 && candidate.length <= 128 && !hasInvalidChar(candidate)) {
+    return candidate;
+  }
+  mcpRequestSeq += 1;
+  return `mcp#${mcpRequestSeq}`;
 }
 
 /** The default kill switch, unchanged from the original 30 s contract. */
@@ -177,6 +203,7 @@ export async function runAutopsy(
   const repoRoot = options.repoRoot || '.';
   const timeout = resolveTimeoutMs(options.timeoutMs);
   const budgetMs = resolveBudgetMs(options.budgetMs);
+  const requestId = resolveRequestId();
 
   // Snapshot pinning: the pin injects the subcommand-specific flag(s) BEFORE the
   // caller's own args, so an explicit flag in `args` always wins over the pin (clap
@@ -204,6 +231,7 @@ export async function runAutopsy(
       env: {
         ...process.env,
         RUST_BACKTRACE: '0',
+        SYNEVID_REQUEST_ID: requestId,
         ...(budgetMs !== null ? { AUTOPSY_BUDGET_MS: String(budgetMs) } : {}),
       },
     });
@@ -223,6 +251,7 @@ export async function runAutopsy(
       rawStderr: stderr,
       latencyMs: performance.now() - started,
       budgetMs,
+      requestId,
     };
   } catch (error: any) {
     const exitCode = typeof error.code === 'number' ? error.code : 1;
@@ -251,6 +280,7 @@ export async function runAutopsy(
       rawStderr: stderr,
       latencyMs: performance.now() - started,
       budgetMs,
+      requestId,
     };
   }
 }

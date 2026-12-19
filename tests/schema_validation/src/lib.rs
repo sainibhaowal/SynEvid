@@ -195,3 +195,115 @@ fn test_chaos_log_format() {
         }
     }
 }
+
+#[test]
+fn test_structured_log_schema_conformance() {
+    let schema_path = fixture_path("schemas/structured-log.schema.json");
+    let schema_content =
+        fs::read_to_string(&schema_path).expect("Failed to read structured-log schema");
+    let schema: Value = serde_json::from_str(&schema_content).expect("Invalid schema JSON");
+    let compiled = compile_schema(&schema);
+
+    for component in [
+        "autopsy-daemon",
+        "synevid-ui",
+        "autopsy-cli",
+        "mcp-server",
+        "desktop-electron",
+    ] {
+        let valid = serde_json::json!({
+            "timestamp": "2026-12-20T00:00:00Z",
+            "severity": "info",
+            "class": "transport",
+            "component": component,
+            "component_version": "0.8.1",
+            "operation_id": "blake3:0123456789abcdef",
+            "request_id": format!("{component}#1"),
+            "client_id": "cli:default",
+            "client_type": "cli",
+            "repository_id": null,
+            "snapshot_id": null,
+            "session_id": null,
+            "workflow_id": null,
+            "event_seq": 1,
+            "status": "OK",
+            "error_code": null,
+            "duration_ms": 1.25,
+            "budget_ms": null,
+            "budget_exhausted": false,
+            "coverage_state": null,
+            "truncated": false,
+            "result_digest": null,
+            "message": "request completed"
+        });
+        assert_valid(&compiled, &valid, &format!("Valid log for {component}"));
+    }
+
+    let bad_severity = serde_json::json!({
+        "timestamp": "2026-12-20T00:00:00Z",
+        "severity": "verbose",
+        "class": "transport",
+        "component": "autopsy-daemon",
+        "component_version": "0.8.1",
+        "operation_id": "blake3:abc",
+        "request_id": "req-1",
+        "status": "OK",
+        "budget_exhausted": false,
+        "truncated": false,
+        "message": "bad severity"
+    });
+    assert_invalid(&compiled, &bad_severity, "Invalid severity");
+
+    let extra_field = serde_json::json!({
+        "timestamp": "2026-12-20T00:00:00Z",
+        "severity": "info",
+        "class": "transport",
+        "component": "autopsy-daemon",
+        "component_version": "0.8.1",
+        "operation_id": "blake3:abc",
+        "request_id": "req-1",
+        "status": "OK",
+        "budget_exhausted": false,
+        "truncated": false,
+        "message": "extra field",
+        "raw_source_code": "secret()"
+    });
+    assert_invalid(&compiled, &extra_field, "Unexpected extra property");
+}
+
+#[test]
+fn test_diagnostics_bundle_schema_conformance() {
+    let schema_path = fixture_path("schemas/diagnostics-bundle.schema.json");
+    let schema_content =
+        fs::read_to_string(&schema_path).expect("Failed to read diagnostics-bundle schema");
+    let schema: Value = serde_json::from_str(&schema_content).expect("Invalid schema JSON");
+    let compiled = compile_schema(&schema);
+
+    let digest = format!("blake3:{}", "a".repeat(64));
+    let valid = serde_json::json!({
+        "manifest": {
+            "format": "synevid-diagnostics/1",
+            "created_by": "autopsy-daemon 0.6.0",
+            "redactions": { "bearer_token": 1 }
+        },
+        "health": { "status": "ok", "uptime_secs": 5, "live_queue_depth": 0, "last_event_seq": 0 },
+        "capabilities": { "metrics_endpoint": "/api/v1/metrics" },
+        "doctor_checks": [],
+        "log_tail": [],
+        "recent_operations": [],
+        "evidence_digest": digest
+    });
+    assert_valid(&compiled, &valid, "Valid diagnostics bundle");
+
+    let mut bad_format = valid.clone();
+    bad_format["manifest"]["format"] = serde_json::json!("synevid-diagnostics/99");
+    assert_invalid(&compiled, &bad_format, "Unsupported bundle format");
+
+    let mut bad_digest = valid.clone();
+    bad_digest["evidence_digest"] = serde_json::json!("blake3:not-64-hex");
+    assert_invalid(&compiled, &bad_digest, "Malformed evidence_digest");
+
+    let mut too_many_logs = valid;
+    too_many_logs["log_tail"] = Value::Array(vec![serde_json::json!({}); 201]);
+    assert_invalid(&compiled, &too_many_logs, "Over-cap log_tail (>200)");
+}
