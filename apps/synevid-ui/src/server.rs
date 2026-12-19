@@ -1511,17 +1511,9 @@ impl DashboardServer {
                 self.respond_json(request, &health.to_string());
             }
 
-            // Headless daemon discovery; the compatibility dashboard remains opt-in.
+            // Headless daemon discovery (no embedded HTML fallback; real UI lives in apps/web).
             (&Method::Get, "/") => {
                 self.respond_json(request, &self.handle_service_discovery());
-            }
-            (&Method::Get, "/dashboard") | (&Method::Get, "/index.html") => {
-                let html = include_str!("dashboard.html");
-                let header =
-                    Header::from_bytes(&b"Content-Type"[..], &b"text/html; charset=utf-8"[..])
-                        .unwrap();
-                let response = Response::from_string(html).with_header(header);
-                let _ = request.respond(response);
             }
 
             // Phase 1 Capabilities Endpoint (FR-P1-001)
@@ -10822,10 +10814,10 @@ mod tests {
         assert!(send_http("OPTIONS", "/api/v1/health", None, false).contains("204"));
         assert!(send_http("GET", "/does-not-exist", None, true).contains("404"));
 
-        // Core discovery + HTML + capabilities + repo connect/list/switch/export
+        // Core discovery + no embedded HTML fallback + capabilities + repo connect/list/switch/export
         assert!(send_http("GET", "/api/v1/health", None, true).contains("ok"));
         assert!(send_http("GET", "/", None, true).contains("200"));
-        assert!(send_http("GET", "/dashboard", None, true).contains("<!DOCTYPE html>"));
+        assert!(send_http("GET", "/dashboard", None, true).contains("404"));
         assert!(send_http("GET", "/api/v1/capabilities", None, true).contains("200"));
 
         let connect_body = serde_json::json!({
