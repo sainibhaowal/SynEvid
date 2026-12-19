@@ -26,7 +26,12 @@
       "include-v-in-tag": true,
       "versioning": "default",
       "extra-files": [
-        "Cargo.toml"
+        "Cargo.toml",
+        { "type": "json", "path": "apps/desktop-electron/package.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "apps/mcp-server/package.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "apps/vscode-extension/package.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "apps/web/package.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "apps/web-inspector/package.json", "jsonpath": "$.version" }
       ]
     }
   },

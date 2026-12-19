@@ -288,6 +288,24 @@ jobs:
       - name: Use latest release scripts from main
         run: git checkout origin/main -- scripts/
 
+      - name: Verify single release version of truth (P12-01)
+        run: node scripts/release/check-version-consistency.mjs --expected "${{ env.RELEASE_TAG }}"
+
+      - name: Verify release evidence dossier exists (P12-10)
+        run: |
+          TAG="${{ env.RELEASE_TAG }}"
+          VER="${TAG#v}"
+          if [ -f "docs/evidence/${TAG}-release.md" ]; then
+            DOSSIER="docs/evidence/${TAG}-release.md"
+          elif [ -f "docs/evidence/${VER}-release.md" ]; then
+            DOSSIER="docs/evidence/${VER}-release.md"
+          else
+            echo "::error::Missing release evidence dossier: expected docs/evidence/${TAG}-release.md or docs/evidence/${VER}-release.md"
+            exit 1
+          fi
+          echo "RELEASE_DOSSIER=$DOSSIER" >> "$GITHUB_ENV"
+          echo "Verified release dossier: $DOSSIER"
+
       - uses: actions/download-artifact@v4
         with:
           pattern: linux-artifacts-*
@@ -317,7 +335,16 @@ jobs:
           cp artifacts/linux/* dist/ 2>/dev/null || true
           cp artifacts/windows/* dist/ 2>/dev/null || true
           cp artifacts/macos/* dist/ 2>/dev/null || true
+          cp "$RELEASE_DOSSIER" "dist/$(basename "$RELEASE_DOSSIER")"
           ls -la dist/
+
+      - name: Verify runtime contents manifest when present (P12-03)
+        run: |
+          if [ -f dist/runtime-manifest.json ]; then
+            node apps/desktop-electron/scripts/verify-artifacts.js --dir dist
+          else
+            echo "NOTE: No Electron runtime-manifest.json in dist/ (CLI-only release workflow); skipping Electron manifest check."
+          fi
 
       - name: Generate package-manager manifests
         run: |
@@ -488,6 +515,17 @@ jobs:
         with:
           tag_name: ${{ env.RELEASE_TAG }}
           files: dist/*
+          append_body: true
+          body: |
+            ---
+            ### Integrity, Signing Trust & Package Channels (Phase 12)
+
+            - **Windows:** Artifacts are **unsigned by OS code signing** (SmartScreen warning expected). Verify download authenticity with `SHA256SUMS.txt` and the Sigstore cosign signature archive.
+            - **macOS:** App bundles are **ad-hoc signed only** (`codesign --sign -`) and **not notarized** (Gatekeeper will warn; right-click → Open).
+            - **Linux:** `SHA256SUMS.txt`, CycloneDX SBOMs, and Sigstore cosign bundles are attached.
+            - **Scoop / Winget:** `synevid.scoop.json` and `sainibhaowal.SynEvid.yaml` are **generated as release assets, not yet submitted** to upstream Scoop/Winget repositories unless a separate submission receipt is attached.
+            - **Evidence Dossier:** `${{ env.RELEASE_DOSSIER }}` is attached to this release.
+            - **Data Safety / Rollback:** Uninstalling or rolling back to a previous release preserves user repositories and `.autopsy` data.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

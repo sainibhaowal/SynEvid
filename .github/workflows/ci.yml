@@ -78,6 +78,20 @@ jobs:
   #     - name: Run cargo deny
   #       run: cargo deny check advisories bans sources
 
+  version-consistency:
+    name: Version Consistency (Phase 12)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check single release version of truth (read-only)
+        run: node scripts/release/check-version-consistency.mjs
+
   static-analysis:
     name: Static Analysis (cargo audit)
     if: github.event.pull_request.user.login != 'github-actions[bot]'
