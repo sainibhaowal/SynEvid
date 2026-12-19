@@ -797,4 +797,57 @@ mod tests {
         assert_eq!(path_from_name("/"), None);
         assert_eq!(path_from_name("DatabaseMigrate"), None);
     }
+
+    #[test]
+    fn attribute_helpers_and_edge_span_conditions_mark_partial_coverage() {
+        let attrs = vec![
+            crate::otlp::KeyValue {
+                key: "i".into(),
+                value: AnyValue::Int(42),
+            },
+            crate::otlp::KeyValue {
+                key: "d".into(),
+                value: AnyValue::Double("200.0".into()),
+            },
+            crate::otlp::KeyValue {
+                key: "b".into(),
+                value: AnyValue::Bool(true),
+            },
+        ];
+        assert_eq!(attribute_text(&attrs, "i").as_deref(), Some("42"));
+        assert_eq!(attribute_text(&attrs, "d").as_deref(), Some("200.0"));
+        assert_eq!(attribute_text(&attrs, "b"), None);
+        assert_eq!(as_u16(Some(&AnyValue::Double("200.0".into()))), Some(200));
+        assert_eq!(as_u16(Some(&AnyValue::Bool(true))), None);
+
+        let raw = r#"{
+            "resourceSpans": [{
+                "resource": {
+                    "attributes": [{"key": "service.name", "value": {"intValue": "7"}}]
+                },
+                "scopeSpans": [{
+                    "spans": [{
+                        "traceId": "0102030405060708090a0b0c0d0e0f10",
+                        "spanId": "0102030405060708",
+                        "name": "GET /edge",
+                        "startTimeUnixNano": "200",
+                        "endTimeUnixNano": "100",
+                        "events": [{"name": "ev", "droppedAttributesCount": 1}],
+                        "links": [{"traceId": "", "spanId": ""}]
+                    }]
+                }]
+            }]
+        }"#;
+        let req = crate::otlp::parse_otlp_traces("edge.json", raw).unwrap();
+        let rec = sanitize_traces(&req, &IngestOptions::with_salt([3; 32])).unwrap();
+        assert_eq!(rec.coverage, CoverageState::Partial);
+        let key = rec.occupancy_keys().into_iter().next().unwrap();
+        assert_eq!(rec.spans_for(&key).len(), 1);
+        assert!(
+            rec.notes
+                .iter()
+                .any(|n| n.contains("ends before it starts"))
+        );
+        assert!(rec.notes.len() >= 2);
+    }
 }

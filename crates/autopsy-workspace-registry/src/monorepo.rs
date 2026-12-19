@@ -680,4 +680,145 @@ mod tests {
 
         let _ = fs::remove_dir_all(&tmp);
     }
+
+    #[test]
+    fn test_npm_turbo_nx_and_resolution_fallbacks() {
+        let tmp = std::env::temp_dir().join(format!("syn-npm-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("libs/util/src")).unwrap();
+        fs::create_dir_all(tmp.join("svc/java/src/main/java")).unwrap();
+        fs::create_dir_all(tmp.join("svc/bare")).unwrap();
+        fs::create_dir_all(tmp.join("svc/idx")).unwrap();
+
+        fs::write(
+            tmp.join("pnpm-workspace.yaml"),
+            "packages:\n  - 'libs/*'\ncatalog:\n  foo: 1\n",
+        )
+        .unwrap();
+        fs::write(
+            tmp.join("package.json"),
+            r#"{"workspaces": {"packages": ["svc/java", "svc/bare", "svc/idx"]}}"#,
+        )
+        .unwrap();
+        fs::write(tmp.join("turbo.json"), "{}").unwrap();
+        fs::write(tmp.join("nx.json"), "{}").unwrap();
+
+        fs::write(
+            tmp.join("libs/util/package.json"),
+            r#"{"name": "@co/util"}"#,
+        )
+        .unwrap();
+        fs::write(tmp.join("libs/util/src/helper.ts"), "export const h = 1;").unwrap();
+        fs::write(tmp.join("svc/java/package.json"), r#"{"name": "svc-java"}"#).unwrap();
+        fs::write(tmp.join("svc/bare/package.json"), r#"{"name": "svc-bare"}"#).unwrap();
+        fs::write(tmp.join("svc/idx/package.json"), r#"{"name": "svc-idx"}"#).unwrap();
+        fs::write(tmp.join("svc/idx/index.js"), "module.exports = {};").unwrap();
+
+        let ws = MonorepoWorkspace::detect(&tmp).expect("must detect monorepo");
+        assert!(ws.kinds.contains(&MonorepoKind::NpmYarn));
+        assert!(ws.kinds.contains(&MonorepoKind::Turborepo));
+        assert!(ws.kinds.contains(&MonorepoKind::Nx));
+        assert_eq!(
+            MonorepoWorkspace::normalize_slash(Path::new(r"a\b\c")),
+            "a/b/c"
+        );
+        assert_eq!(
+            ws.resolve_package_import("@co/util/helper").as_deref(),
+            Some("libs/util/src/helper.ts")
+        );
+        assert_eq!(
+            ws.resolve_package_import("@co/util/").as_deref(),
+            Some("libs/util")
+        );
+        assert_eq!(ws.resolve_package_import("@co/util/missing"), None);
+        assert_eq!(ws.resolve_package_import("unknown-pkg"), None);
+        assert_eq!(
+            ws.resolve_package_import("svc-idx").as_deref(),
+            Some("svc/idx/index.js")
+        );
+        assert_eq!(
+            ws.resolve_package_import("svc-java").as_deref(),
+            Some("svc/java/src/main/java")
+        );
+        assert_eq!(
+            ws.resolve_package_import("svc-bare").as_deref(),
+            Some("svc/bare")
+        );
+        assert_eq!(ws.digest(), ws.digest());
+
+        // Also cover array form of `workspaces` and direct cargo member + non-package section
+        let arr_tmp = std::env::temp_dir().join(format!("syn-arr-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&arr_tmp);
+        fs::create_dir_all(arr_tmp.join("pkg-a")).unwrap();
+        fs::write(arr_tmp.join("package.json"), r#"{"workspaces": ["pkg-a"]}"#).unwrap();
+        fs::write(arr_tmp.join("pkg-a/package.json"), r#"{"name": "pkg-a"}"#).unwrap();
+        fs::write(
+            arr_tmp.join("Cargo.toml"),
+            "[workspace]\nmembers = [\"pkg-a\"]\n",
+        )
+        .unwrap();
+        fs::write(
+            arr_tmp.join("pkg-a/Cargo.toml"),
+            "[package]\nedition = \"2024\"\n[dependencies]\nname = \"ignored\"\n",
+        )
+        .unwrap();
+        let arr_ws = MonorepoWorkspace::detect(&arr_tmp).expect("must detect array workspace");
+        assert!(arr_ws.kinds.contains(&MonorepoKind::NpmYarn));
+        assert!(arr_ws.kinds.contains(&MonorepoKind::Cargo));
+        assert!(arr_ws.packages.contains_key("pkg-a"));
+
+        let _ = fs::remove_dir_all(&tmp);
+        let _ = fs::remove_dir_all(&arr_tmp);
+    }
+
+    #[test]
+    fn test_gowork_maven_and_gradle_detection() {
+        let tmp = std::env::temp_dir().join(format!("syn-poly-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(tmp.join("svc-a")).unwrap();
+        fs::create_dir_all(tmp.join("svc-b")).unwrap();
+
+        fs::write(
+            tmp.join("go.work"),
+            "go 1.22\nuse (\n  // comment\n  ./svc-a\n)\nuse ./svc-b\n",
+        )
+        .unwrap();
+        fs::write(tmp.join("svc-a/go.mod"), "module example.com/svc-a\n").unwrap();
+        fs::write(
+            tmp.join("pom.xml"),
+            "<project>\n  <modules>\n    <module>mod-core</module>\n  </modules>\n</project>\n",
+        )
+        .unwrap();
+        fs::write(
+            tmp.join("settings.gradle"),
+            "rootProject.name = 'demo'\ninclude ':app', ':libs:common'\n",
+        )
+        .unwrap();
+
+        let ws = MonorepoWorkspace::detect(&tmp).expect("must detect polyglot monorepo");
+        assert!(ws.kinds.contains(&MonorepoKind::GoWork));
+        assert!(ws.kinds.contains(&MonorepoKind::Maven));
+        assert!(ws.kinds.contains(&MonorepoKind::Gradle));
+        assert!(ws.packages.contains_key("example.com/svc-a"));
+        assert!(ws.packages.contains_key("svc-b"));
+        assert!(ws.packages.contains_key("mod-core"));
+        assert!(ws.packages.contains_key("app"));
+        assert!(ws.packages.contains_key("libs/common"));
+        assert_eq!(ws.digest().len(), 64);
+
+        // Cover settings.gradle.kts branch and invalid manifests
+        let kts_tmp = std::env::temp_dir().join(format!("syn-kts-test-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&kts_tmp);
+        fs::create_dir_all(&kts_tmp).unwrap();
+        fs::write(kts_tmp.join("settings.gradle.kts"), "include(\":api\")\n").unwrap();
+        fs::write(kts_tmp.join("pom.xml"), "<project/>").unwrap();
+        fs::write(kts_tmp.join("package.json"), "not-json").unwrap();
+        let kts_ws = MonorepoWorkspace::detect(&kts_tmp).expect("must detect gradle kts");
+        assert!(kts_ws.kinds.contains(&MonorepoKind::Gradle));
+        assert!(!kts_ws.kinds.contains(&MonorepoKind::Maven));
+        assert!(kts_ws.packages.contains_key("api"));
+
+        let _ = fs::remove_dir_all(&tmp);
+        let _ = fs::remove_dir_all(&kts_tmp);
+    }
 }

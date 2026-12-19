@@ -1155,4 +1155,61 @@ mod tests {
         // `serde_json` renders both spellings identically, which is asserted at
         // the reader rather than here.
     }
+
+    #[test]
+    fn high_confidence_and_fuzzy_shapes_detect_keys_pem_auth_and_cards() {
+        assert_eq!(
+            high_confidence_shape("Bearer abcdef123456"),
+            Some(RedactionKind::AuthorizationHeader)
+        );
+        assert_eq!(
+            high_confidence_shape("AKIAIOSFODNN7EXAMPLE"),
+            Some(RedactionKind::AwsAccessKeyId)
+        );
+        assert_eq!(
+            high_confidence_shape("-----BEGIN RSA PRIVATE KEY-----"),
+            Some(RedactionKind::PrivateKeyMaterial)
+        );
+        assert!(!is_email("user@example.com/path"));
+        assert_eq!(
+            fuzzy_shape("4111-1111-1111-1111"),
+            Some(RedactionKind::CreditCardNumber)
+        );
+    }
+
+    #[test]
+    fn url_and_span_name_strip_fragment_userinfo_and_structural_text() {
+        let mut redactor = Redactor::new();
+        assert_eq!(
+            redactor.value(
+                Some("url.full"),
+                &any("https://alice:secret@example.com/items#top")
+            ),
+            SanitizedValue::Text("https://example.com/items".to_string())
+        );
+        assert_eq!(redactor.counts().get(&RedactionKind::UrlFragment), Some(&1));
+        assert_eq!(redactor.counts().get(&RedactionKind::UrlUserInfo), Some(&1));
+
+        assert_eq!(
+            redactor.span_name("https://bob:pw@example.com/view#sec"),
+            SanitizedValue::Text("https://example.com/view".to_string())
+        );
+        assert_eq!(
+            redactor.span_name("Bearer secret-token-value"),
+            SanitizedValue::Redacted(RedactionKind::AuthorizationHeader)
+        );
+
+        assert_eq!(
+            redactor.structural_text("http.route", &any("/users/{id}")),
+            Some("/users/{id}".to_string())
+        );
+        assert_eq!(
+            redactor.structural_text("http.response.status_code", &AnyValue::Int(200)),
+            Some("200".to_string())
+        );
+        assert_eq!(
+            redactor.structural_text("authorization", &any("Bearer tok")),
+            None
+        );
+    }
 }

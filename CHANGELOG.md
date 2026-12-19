@@ -1,5 +1,9 @@
 ## Unreleased
 
+### Round 12 parallel coverage sweep: all 7 crates ≥ 95%, `autopsy-contracts` 100%, `autopsy-report` 99.88% (2026-12-19)
+
+- 3 parallel agents closed 637 missed lines across 7 crates: `autopsy-contracts` (`70.26%` → **100.00%**), `autopsy-report` (`92.41%` → **99.88%**), `autopsy-diff` (`80.68%` → **97.94%**), `autopsy-telemetry` (`94.90%` → **97.75%**), `autopsy-wasm-plugin` (`75.50%` → **96.80%**), `autopsy-graph` (`74.85%` → **95.52%**), and `autopsy-workspace-registry` (`59.92%` → **95.38%**). Evidence: `docs/evidence/110-phase9-real-testing-coverage.md` (Round 12).
+
 ### Round 11 coverage: `autopsy-repo` `96.17%`, `autopsy-envelope` `90.26%`, `graph-layout`, `invariants` (2026-12-18)
 
 - Added tests across `autopsy-repo` (`93.69%` → **96.17%**, `880/915`), `autopsy-envelope` (`84.24%` → **90.26%**, `491/544`), `autopsy-graph-layout` (2D layout), and `autopsy-invariants` (`api_compatibility`, `parse_severity`, `matches_pattern`). Evidence: `docs/evidence/110-phase9-real-testing-coverage.md` (Round 11).

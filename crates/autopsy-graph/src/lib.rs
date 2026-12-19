@@ -756,4 +756,165 @@ mod tests {
 
         assert_eq!(g1.compute_digest(), g2.compute_digest());
     }
+
+    #[test]
+    fn test_edge_provenance_default_and_node_update() {
+        let loc = SourceLocation {
+            path: "src/a.ts".to_string(),
+            start_line: 3,
+            end_line: 5,
+            start_col: Some(0),
+            end_col: Some(12),
+            symbol_id: Some(SymbolId::new("sym::A")),
+        };
+        let prov = EdgeProvenance::new("typescript", "ast_call").with_location(loc.clone());
+        assert_eq!(prov.adapter, "typescript");
+        assert_eq!(prov.method, "ast_call");
+        assert_eq!(prov.location, Some(loc));
+
+        let mut graph = DependencyGraph::default();
+        let sym_v1 = make_symbol("sym::A", "src/a.ts", "fn", "A_v1");
+        graph.add_node(sym_v1);
+        let sym_v2 = make_symbol("sym::A", "src/a2.ts", "fn", "A_v2");
+        graph.add_node(sym_v2);
+
+        assert_eq!(graph.node_count(), 1);
+        assert_eq!(
+            graph
+                .get_node(&SymbolId::new("sym::A"))
+                .unwrap()
+                .qualified_name,
+            "A_v2"
+        );
+        assert_eq!(graph.symbols_in_file("src/a2.ts").len(), 1);
+    }
+
+    #[test]
+    fn test_neighbors_edges_and_deterministic_sorting() {
+        let mut graph = DependencyGraph::new();
+        graph.add_node(make_symbol("sym::A", "src/a.ts", "fn", "A"));
+        graph.add_node(make_symbol("sym::B", "src/a.ts", "fn", "B"));
+        graph.add_node(make_symbol("sym::C", "src/c.ts", "fn", "C"));
+
+        // Multiple edges with identical endpoints and differing kind/provenance
+        graph.add_edge(make_edge("sym::A", "sym::B", EdgeKind::Calls, "p2"));
+        graph.add_edge(make_edge("sym::A", "sym::B", EdgeKind::Calls, "p1"));
+        graph.add_edge(make_edge("sym::A", "sym::B", EdgeKind::References, "p0"));
+        graph.add_edge(make_edge("sym::C", "sym::A", EdgeKind::Imports, "imp2"));
+        graph.add_edge(make_edge("sym::C", "sym::A", EdgeKind::Imports, "imp1"));
+
+        let succ = graph.successors(&SymbolId::new("sym::A"));
+        assert_eq!(succ.len(), 3);
+        assert_eq!(succ[0].1.kind, EdgeKind::References);
+        assert_eq!(succ[0].1.provenance, "p0");
+        assert_eq!(succ[1].1.provenance, "p1");
+
+        let pred = graph.predecessors(&SymbolId::new("sym::A"));
+        assert_eq!(pred.len(), 2);
+        assert_eq!(pred[0].1.provenance, "imp1");
+
+        let out_edges = graph.outgoing_edges(&SymbolId::new("sym::A"));
+        assert_eq!(out_edges.len(), 3);
+        assert_eq!(out_edges[0].provenance, "p0");
+
+        let in_edges = graph.incoming_edges(&SymbolId::new("sym::A"));
+        assert_eq!(in_edges.len(), 2);
+        assert_eq!(in_edges[0].provenance, "imp1");
+
+        let between = graph.edges_between(&SymbolId::new("sym::A"), &SymbolId::new("sym::B"));
+        assert_eq!(between.len(), 3);
+        assert_eq!(between[0].provenance, "p0");
+
+        let all_edges = graph.all_edges_sorted();
+        assert_eq!(all_edges.len(), 5);
+        assert_eq!(all_edges[0].source, SymbolId::new("sym::A"));
+
+        let syms_a = graph.symbols_in_file("src/a.ts");
+        assert_eq!(syms_a.len(), 2);
+        assert_eq!(syms_a[0].stable_id, SymbolId::new("sym::A"));
+        assert_eq!(syms_a[1].stable_id, SymbolId::new("sym::B"));
+    }
+
+    #[test]
+    fn test_remove_symbol_and_replace_file_edges() {
+        let mut graph = DependencyGraph::new();
+        graph.add_node(make_symbol("sym::A", "src/a.ts", "fn", "A"));
+        graph.add_node(make_symbol("sym::B", "src/b.ts", "fn", "B"));
+        graph.add_node(make_symbol("sym::C", "src/c.ts", "fn", "C"));
+
+        graph.add_edge(make_edge("sym::A", "sym::B", EdgeKind::Calls, "call_ab"));
+        let mut located_edge = make_edge("sym::C", "sym::B", EdgeKind::References, "loc_ref");
+        located_edge.location = Some(SourceLocation {
+            path: "src/a.ts".to_string(),
+            start_line: 1,
+            end_line: 2,
+            start_col: None,
+            end_col: None,
+            symbol_id: None,
+        });
+        graph.add_edge(located_edge);
+
+        let mut source_syms = BTreeSet::new();
+        source_syms.insert(SymbolId::new("sym::A"));
+        graph.replace_file_edges(
+            "src/a.ts",
+            &source_syms,
+            vec![make_edge("sym::A", "sym::C", EdgeKind::Calls, "new_ac")],
+        );
+        assert_eq!(graph.edge_count(), 2);
+        assert_eq!(
+            graph
+                .edges_between(&SymbolId::new("sym::A"), &SymbolId::new("sym::C"))
+                .len(),
+            1
+        );
+
+        let removed = graph.remove_symbol(&SymbolId::new("sym::A"));
+        assert!(removed.is_some());
+        assert!(!graph.contains_node(&SymbolId::new("sym::A")));
+        assert!(
+            graph
+                .remove_symbol(&SymbolId::new("sym::missing"))
+                .is_none()
+        );
+        assert_eq!(graph.symbols_in_file("src/a.ts").len(), 0);
+    }
+
+    #[test]
+    fn test_self_loop_missing_reachability_subgraph_and_serde() {
+        let mut graph = DependencyGraph::new();
+        graph.add_node(make_symbol("sym::S", "src/s.ts", "fn", "S"));
+        graph.add_node(make_symbol("sym::T", "src/t.ts", "fn", "T"));
+        graph.add_node(make_symbol("sym::U", "src/u.ts", "fn", "U"));
+        graph.add_edge(make_edge("sym::S", "sym::S", EdgeKind::Calls, "self_call"));
+        graph.add_edge(make_edge("sym::S", "sym::T", EdgeKind::Calls, "st"));
+        graph.add_edge(make_edge("sym::T", "sym::U", EdgeKind::Calls, "tu"));
+
+        let cycles = graph.find_cycles();
+        assert_eq!(cycles, vec![vec![SymbolId::new("sym::S")]]);
+
+        assert!(
+            graph
+                .bounded_forward_reachability(&SymbolId::new("sym::none"), 3)
+                .is_empty()
+        );
+        assert!(
+            graph
+                .bounded_backward_reachability(&SymbolId::new("sym::none"), 3)
+                .is_empty()
+        );
+
+        let mut subset = BTreeSet::new();
+        subset.insert(SymbolId::new("sym::S"));
+        subset.insert(SymbolId::new("sym::T"));
+        let sub = graph.subgraph_for_symbols(&subset);
+        assert_eq!(sub.node_count(), 2);
+        assert_eq!(sub.edge_count(), 2);
+
+        let json = serde_json::to_string(&graph).unwrap();
+        let restored: DependencyGraph = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored.node_count(), graph.node_count());
+        assert_eq!(restored.edge_count(), graph.edge_count());
+        assert_eq!(restored.compute_digest(), graph.compute_digest());
+    }
 }

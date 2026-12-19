@@ -86,3 +86,32 @@ pub fn federation_coverage(registry: &Registry) -> CoverageState {
 
 pub mod monorepo;
 pub use monorepo::{MonorepoKind, MonorepoPackage, MonorepoWorkspace};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_registry_default_and_coverage() {
+        let mut reg = Registry::default();
+        assert_eq!(federation_coverage(&reg), CoverageState::Unknown);
+        reg.register(RepoEntry {
+            id: "r1".to_string(),
+            provider: "gh".to_string(),
+            org: "org".to_string(),
+            repo: "a".to_string(),
+            accessible: true,
+        })
+        .unwrap();
+        assert_eq!(federation_coverage(&reg), CoverageState::Verified);
+        reg.register(RepoEntry {
+            id: "r2".to_string(),
+            provider: "gh".to_string(),
+            org: "org".to_string(),
+            repo: "b".to_string(),
+            accessible: false,
+        })
+        .unwrap();
+        assert_eq!(federation_coverage(&reg), CoverageState::Partial);
+    }
+}

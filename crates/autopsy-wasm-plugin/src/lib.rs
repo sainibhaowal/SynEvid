@@ -422,7 +422,188 @@ mod tests {
         let report = register_wasm_policy_plugins(&registry, &root);
         assert_eq!(report.loaded_plugin_ids, vec!["gate.wasm.policy"]);
         assert!(report.rejected_plugins.is_empty());
-        assert!(registry.get_gate("gate.wasm.policy").is_some());
+        let gate = registry.get_gate("gate.wasm.policy").unwrap();
+        assert_eq!(gate.version(), "0.2.0");
+        assert_eq!(gate.display_name(), "WASM Policy: policy");
+        assert!(gate.description().contains("policy.wasm"));
+        assert_eq!(gate.gate_id(), "wasm.policy");
+        let eval = gate.evaluate(None, &candidate()).unwrap();
+        assert_eq!(eval.verdict, "PASS");
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn loader_skips_non_wasm_and_records_rejected_and_unreadable_dirs() {
+        let root = std::env::temp_dir().join(format!("synevid_wasm_misc_{}", std::process::id()));
+        let plugin_dir = root.join(".autopsy").join("plugins");
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&plugin_dir).unwrap();
+        fs::write(plugin_dir.join("notes.txt"), "ignore").unwrap();
+        fs::write(plugin_dir.join("broken.wasm"), b"not wasm").unwrap();
+
+        let registry = PluginRegistry::new();
+        let report = register_wasm_policy_plugins(&registry, &root);
+        assert!(report.loaded_plugin_ids.is_empty());
+        assert_eq!(report.rejected_plugins.len(), 1);
+        assert!(report.rejected_plugins[0].contains("broken.wasm"));
+        let _ = fs::remove_dir_all(&root);
+
+        // When `.autopsy/plugins` is a file instead of a directory, read_dir fails with non-NotFound.
+        let bad_root =
+            std::env::temp_dir().join(format!("synevid_wasm_bad_dir_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&bad_root);
+        fs::create_dir_all(bad_root.join(".autopsy")).unwrap();
+        fs::write(bad_root.join(".autopsy").join("plugins"), "not a dir").unwrap();
+        let report = register_wasm_policy_plugins(&PluginRegistry::new(), &bad_root);
+        assert!(report.loaded_plugin_ids.is_empty());
+        assert_eq!(report.rejected_plugins.len(), 1);
+        let _ = fs::remove_dir_all(&bad_root);
+    }
+
+    #[test]
+    fn validate_module_rejects_oversize_and_invalid_abi() {
+        let oversize = vec![0u8; MAX_INPUT_BYTES + 1];
+        assert!(matches!(
+            validate_module(&oversize),
+            Err(WasmPluginError::Module(_))
+        ));
+
+        let cases = [
+            // Missing memory export
+            r#"(module
+                (func (export "alloc") (param i32) (result i32) (i32.const 0))
+                (func (export "evaluate") (param i32 i32) (result i64) (i64.const 0))
+            )"#,
+            // Memory minimum > MAX_MEMORY_PAGES
+            r#"(module
+                (memory (export "memory") 17 17)
+                (func (export "alloc") (param i32) (result i32) (i32.const 0))
+                (func (export "evaluate") (param i32 i32) (result i64) (i64.const 0))
+            )"#,
+            // Memory missing maximum
+            r#"(module
+                (memory (export "memory") 1)
+                (func (export "alloc") (param i32) (result i32) (i32.const 0))
+                (func (export "evaluate") (param i32 i32) (result i64) (i64.const 0))
+            )"#,
+            // Missing alloc export
+            r#"(module
+                (memory (export "memory") 1 1)
+                (func (export "evaluate") (param i32 i32) (result i64) (i64.const 0))
+            )"#,
+            // Wrong alloc signature
+            r#"(module
+                (memory (export "memory") 1 1)
+                (func (export "alloc") (param i64) (result i32) (i32.const 0))
+                (func (export "evaluate") (param i32 i32) (result i64) (i64.const 0))
+            )"#,
+        ];
+
+        for wat_src in cases {
+            let bytes = wat::parse_str(wat_src).unwrap();
+            assert!(
+                matches!(validate_module(&bytes), Err(WasmPluginError::Abi(_))),
+                "expected Abi error for: {wat_src}"
+            );
+        }
+    }
+
+    #[test]
+    fn execute_module_validates_pointers_json_gate_id_and_verdict() {
+        // Negative alloc pointer
+        let neg_alloc = wat::parse_str(
+            r#"(module
+                (memory (export "memory") 1 1)
+                (func (export "alloc") (param i32) (result i32) (i32.const -1))
+                (func (export "evaluate") (param i32 i32) (result i64) (i64.const 0))
+            )"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            execute_module(&neg_alloc, "wasm.policy", None, &candidate()),
+            Err(WasmPluginError::Execution(_))
+        ));
+
+        // Out-of-bounds alloc pointer
+        let oob_alloc = wat::parse_str(
+            r#"(module
+                (memory (export "memory") 1 1)
+                (func (export "alloc") (param i32) (result i32) (i32.const 65536))
+                (func (export "evaluate") (param i32 i32) (result i64) (i64.const 0))
+            )"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            execute_module(&oob_alloc, "wasm.policy", None, &candidate()),
+            Err(WasmPluginError::Execution(_))
+        ));
+
+        // Output exceeds MAX_OUTPUT_BYTES
+        let big_len = (MAX_OUTPUT_BYTES + 1) as u64;
+        let big_output = wat::parse_str(format!(
+            r#"(module
+                (memory (export "memory") 1 1)
+                (func (export "alloc") (param i32) (result i32) (i32.const 1024))
+                (func (export "evaluate") (param i32 i32) (result i64) (i64.const {big_len}))
+            )"#
+        ))
+        .unwrap();
+        assert!(matches!(
+            execute_module(&big_output, "wasm.policy", None, &candidate()),
+            Err(WasmPluginError::Output(_))
+        ));
+
+        // Output outside linear memory
+        let oob_output = wat::parse_str(
+            r#"(module
+                (memory (export "memory") 1 1)
+                (func (export "alloc") (param i32) (result i32) (i32.const 1024))
+                (func (export "evaluate") (param i32 i32) (result i64) (i64.const 281474976710657))
+            )"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            execute_module(&oob_output, "wasm.policy", None, &candidate()),
+            Err(WasmPluginError::Output(_))
+        ));
+
+        // Invalid JSON output
+        let bad_json = wat::parse_str(fixture_wat("{not json", false)).unwrap();
+        assert!(matches!(
+            execute_module(&bad_json, "wasm.policy", None, &candidate()),
+            Err(WasmPluginError::Output(_))
+        ));
+
+        // Empty gate_id defaults to expected_gate_id
+        let empty_gate = wat::parse_str(fixture_wat(
+            r#"{"gate_id":"","verdict":"WARN","violations_count":1,"summary":"warn","details_json":"{}"}"#,
+            false,
+        ))
+        .unwrap();
+        let res = execute_module(&empty_gate, "wasm.policy", None, &candidate()).unwrap();
+        assert_eq!(res.gate_id, "wasm.policy");
+        assert_eq!(res.verdict, "WARN");
+
+        // Mismatched gate_id rejected
+        let wrong_gate = wat::parse_str(fixture_wat(
+            r#"{"gate_id":"wasm.other","verdict":"PASS","violations_count":0,"summary":"ok","details_json":"{}"}"#,
+            false,
+        ))
+        .unwrap();
+        assert!(matches!(
+            execute_module(&wrong_gate, "wasm.policy", None, &candidate()),
+            Err(WasmPluginError::Output(_))
+        ));
+
+        // Unsupported verdict rejected
+        let bad_verdict = wat::parse_str(fixture_wat(
+            r#"{"gate_id":"wasm.policy","verdict":"MAYBE","violations_count":0,"summary":"ok","details_json":"{}"}"#,
+            false,
+        ))
+        .unwrap();
+        assert!(matches!(
+            execute_module(&bad_verdict, "wasm.policy", None, &candidate()),
+            Err(WasmPluginError::Output(_))
+        ));
     }
 }

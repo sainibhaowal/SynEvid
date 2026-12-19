@@ -947,3 +947,126 @@ pub fn parse_otlp_traces(document_path: &str, text: &str) -> Result<TraceRequest
         notes,
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn type_name_and_numeric_readers_cover_variants_and_errors() {
+        assert_eq!(type_name(&Value::Null), "null");
+        assert_eq!(type_name(&Value::Bool(true)), "a boolean");
+        assert!(matches!(
+            read_u64(&Value::Bool(true), "p", "/x", "a u64"),
+            Err(OtlpError::BadValue { .. })
+        ));
+        assert_eq!(read_i64(&json!(42.0), "p", "/x", "an i64").unwrap(), 42);
+        assert!(matches!(
+            read_i64(&Value::Bool(false), "p", "/x", "an i64"),
+            Err(OtlpError::BadValue { .. })
+        ));
+    }
+
+    #[test]
+    fn parse_otlp_traces_rejects_malformed_nested_shapes_and_allows_empty_arrays() {
+        let missing_array_values = r#"{
+            "resourceSpans": [{
+                "scopeSpans": [{
+                    "spans": [{
+                        "traceId": "0102030405060708090a0b0c0d0e0f10",
+                        "spanId": "0102030405060708",
+                        "name": "op",
+                        "attributes": [{"key": "a", "value": {"arrayValue": {}}}]
+                    }]
+                }]
+            }]
+        }"#;
+        let parsed = parse_otlp_traces("a.json", missing_array_values).unwrap();
+        assert_eq!(parsed.resource_spans.len(), 1);
+
+        let bad_array_values = r#"{
+            "resourceSpans": [{
+                "scopeSpans": [{
+                    "spans": [{
+                        "traceId": "0102030405060708090a0b0c0d0e0f10",
+                        "spanId": "0102030405060708",
+                        "attributes": [{"key": "a", "value": {"arrayValue": {"values": "nope"}}}]
+                    }]
+                }]
+            }]
+        }"#;
+        assert!(matches!(
+            parse_otlp_traces("b.json", bad_array_values),
+            Err(OtlpError::WrongShape { .. })
+        ));
+
+        let bad_kvlist_values = r#"{
+            "resourceSpans": [{
+                "scopeSpans": [{
+                    "spans": [{
+                        "traceId": "0102030405060708090a0b0c0d0e0f10",
+                        "spanId": "0102030405060708",
+                        "attributes": [{"key": "k", "value": {"kvlistValue": {"values": 123}}}]
+                    }]
+                }]
+            }]
+        }"#;
+        assert!(matches!(
+            parse_otlp_traces("c.json", bad_kvlist_values),
+            Err(OtlpError::WrongShape { .. })
+        ));
+
+        let bad_event_name = r#"{
+            "resourceSpans": [{
+                "scopeSpans": [{
+                    "spans": [{
+                        "traceId": "0102030405060708090a0b0c0d0e0f10",
+                        "spanId": "0102030405060708",
+                        "events": [{"name": 99}]
+                    }]
+                }]
+            }]
+        }"#;
+        assert!(matches!(
+            parse_otlp_traces("d.json", bad_event_name),
+            Err(OtlpError::WrongShape { .. })
+        ));
+
+        let bad_link_trace = r#"{
+            "resourceSpans": [{
+                "scopeSpans": [{
+                    "spans": [{
+                        "traceId": "0102030405060708090a0b0c0d0e0f10",
+                        "spanId": "0102030405060708",
+                        "links": [{"traceId": 42}]
+                    }]
+                }]
+            }]
+        }"#;
+        assert!(matches!(
+            parse_otlp_traces("e.json", bad_link_trace),
+            Err(OtlpError::WrongShape { .. })
+        ));
+
+        let bad_link_span = r#"{
+            "resourceSpans": [{
+                "scopeSpans": [{
+                    "spans": [{
+                        "traceId": "0102030405060708090a0b0c0d0e0f10",
+                        "spanId": "0102030405060708",
+                        "links": [{"spanId": true}]
+                    }]
+                }]
+            }]
+        }"#;
+        assert!(matches!(
+            parse_otlp_traces("f.json", bad_link_span),
+            Err(OtlpError::WrongShape { .. })
+        ));
+
+        let empty_scope = r#"{"resourceSpans": [{}]}"#;
+        let parsed = parse_otlp_traces("g.json", empty_scope).unwrap();
+        assert_eq!(parsed.resource_spans.len(), 1);
+    }
+}

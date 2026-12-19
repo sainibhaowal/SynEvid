@@ -490,4 +490,179 @@ mod tests {
         assert!(res.is_breaking);
         assert_eq!(res.reasons, vec!["Property 'name' removed from interface"]);
     }
+
+    #[test]
+    fn test_builders_accessors_digest_and_domain_conversion() {
+        let param = ParameterModel::new("x")
+            .with_type("number")
+            .optional()
+            .with_default();
+        assert!(param.is_optional && param.has_default);
+
+        let prop = PropertyModel::new("id")
+            .with_type("string")
+            .optional()
+            .readonly();
+        assert!(prop.is_optional && prop.is_readonly);
+
+        let callable = NormalizedContract::Callable(CallableContract {
+            owner: SymbolId::new("m::fn"),
+            name: "fn".to_string(),
+            visibility: Visibility::Public,
+            parameters: vec![param, ParameterModel::new("y")],
+            return_type: Some("void".to_string()),
+            type_parameters: vec!["T".to_string()],
+            is_async: true,
+        });
+        assert_eq!(callable.owner(), &SymbolId::new("m::fn"));
+        assert_eq!(callable.visibility(), Visibility::Public);
+        assert_eq!(callable.digest().unwrap(), callable.digest().unwrap());
+        let domain_c = callable.to_domain_contract();
+        assert_eq!(domain_c.inputs, vec!["x?: number", "y: any"]);
+        assert_eq!(domain_c.output.as_deref(), Some("void"));
+
+        let mut properties = BTreeMap::new();
+        properties.insert("id".to_string(), prop);
+        properties.insert("raw".to_string(), PropertyModel::new("raw"));
+        let iface = NormalizedContract::Interface(InterfaceContract {
+            owner: SymbolId::new("m::I"),
+            name: "I".to_string(),
+            visibility: Visibility::Protected,
+            properties,
+            methods: BTreeMap::new(),
+        });
+        assert_eq!(iface.owner(), &SymbolId::new("m::I"));
+        assert_eq!(iface.visibility(), Visibility::Protected);
+        assert_eq!(iface.digest().unwrap().len(), 64);
+        let domain_i = iface.to_domain_contract();
+        assert_eq!(domain_i.inputs, vec!["id?: string", "raw: any"]);
+        assert_eq!(domain_i.output, None);
+    }
+
+    #[test]
+    fn test_kind_mismatch_and_callable_breaking_changes() {
+        let checker = ContractCompatibilityChecker::new();
+        let callable = NormalizedContract::Callable(CallableContract {
+            owner: SymbolId::new("m::f"),
+            name: "f".to_string(),
+            visibility: Visibility::Public,
+            parameters: vec![
+                ParameterModel::new("a").with_type("string"),
+                ParameterModel::new("b").with_type("number"),
+            ],
+            return_type: Some("boolean".to_string()),
+            type_parameters: Vec::new(),
+            is_async: false,
+        });
+        let iface = NormalizedContract::Interface(InterfaceContract {
+            owner: SymbolId::new("m::I"),
+            name: "I".to_string(),
+            visibility: Visibility::Public,
+            properties: BTreeMap::new(),
+            methods: BTreeMap::new(),
+        });
+
+        assert!(matches!(
+            checker.check(&callable, &iface),
+            Err(ContractError::KindMismatch {
+                before_kind: "callable",
+                after_kind: "interface"
+            })
+        ));
+        assert!(matches!(
+            checker.check(&iface, &callable),
+            Err(ContractError::KindMismatch {
+                before_kind: "interface",
+                after_kind: "callable"
+            })
+        ));
+
+        let after = NormalizedContract::Callable(CallableContract {
+            owner: SymbolId::new("m::f"),
+            name: "f".to_string(),
+            visibility: Visibility::Private,
+            parameters: vec![
+                ParameterModel::new("a").with_type("number"),
+                ParameterModel::new("c").with_type("boolean").with_default(),
+            ],
+            return_type: Some("string".to_string()),
+            type_parameters: Vec::new(),
+            is_async: false,
+        });
+        let res = checker.check(&callable, &after).unwrap();
+        assert!(res.is_breaking);
+        assert_eq!(
+            res.reasons,
+            vec![
+                "Parameter 'a' type changed from Some(\"string\") to Some(\"number\")",
+                "Parameter 'b' removed",
+                "Return type modified from Some(\"boolean\") to Some(\"string\")",
+                "Visibility reduced from Public to Private",
+            ]
+        );
+    }
+
+    #[test]
+    fn test_interface_breaking_changes_and_visibility_ranks() {
+        let make_method = |ret: &str, vis: Visibility| CallableContract {
+            owner: SymbolId::new("m::I::run"),
+            name: "run".to_string(),
+            visibility: vis,
+            parameters: Vec::new(),
+            return_type: Some(ret.to_string()),
+            type_parameters: Vec::new(),
+            is_async: false,
+        };
+
+        let before = NormalizedContract::Interface(InterfaceContract {
+            owner: SymbolId::new("m::I"),
+            name: "I".to_string(),
+            visibility: Visibility::Protected,
+            properties: BTreeMap::from([
+                ("x".to_string(), PropertyModel::new("x").with_type("string")),
+                ("y".to_string(), PropertyModel::new("y").with_type("number")),
+            ]),
+            methods: BTreeMap::from([
+                (
+                    "keep".to_string(),
+                    make_method("void", Visibility::Internal),
+                ),
+                ("drop".to_string(), make_method("void", Visibility::Public)),
+            ]),
+        });
+        let after = NormalizedContract::Interface(InterfaceContract {
+            owner: SymbolId::new("m::I"),
+            name: "I".to_string(),
+            visibility: Visibility::Internal,
+            properties: BTreeMap::from([
+                ("x".to_string(), PropertyModel::new("x").with_type("number")),
+                (
+                    "y".to_string(),
+                    PropertyModel::new("y").with_type("number").readonly(),
+                ),
+                ("z".to_string(), PropertyModel::new("z").with_type("bool")),
+            ]),
+            methods: BTreeMap::from([(
+                "keep".to_string(),
+                make_method("number", Visibility::Private),
+            )]),
+        });
+
+        let res = ContractCompatibilityChecker::new()
+            .check(&before, &after)
+            .unwrap();
+        assert!(res.is_breaking);
+        assert_eq!(
+            res.reasons,
+            vec![
+                "Method 'drop' removed from interface",
+                "Method 'keep': Return type modified from Some(\"void\") to Some(\"number\")",
+                "Method 'keep': Visibility reduced from Internal to Private",
+                "Property 'x' type changed from Some(\"string\") to Some(\"number\")",
+                "Property 'y' became readonly",
+                "Required property 'z' added to interface",
+                "Visibility reduced from Protected to Internal",
+            ]
+        );
+    }
 }

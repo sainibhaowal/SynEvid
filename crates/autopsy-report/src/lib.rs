@@ -963,4 +963,247 @@ mod tests {
         let again = convert_impact_result_top_k(&impact, Some(2));
         assert_eq!(top2.ranked_top, again.ranked_top);
     }
+
+    #[test]
+    fn test_human_text_and_sarif_edge_cases() {
+        let ranked_top: Vec<String> = (0..12).map(|i| format!("sym::{i}")).collect();
+        let impact = ImpactSummary {
+            query: serde_json::json!({"seed_symbols": ["sym::0"]}),
+            impacted_entities: ranked_top.clone(),
+            likely_affected: Vec::new(),
+            possibly_affected: Vec::new(),
+            ranked_top,
+            total_impacted: Some(15),
+            summary: None,
+            paths: Vec::new(),
+            traversal_profile: "default".to_string(),
+            truncated: false,
+        };
+        let findings = vec![
+            FindingSummary {
+                id: "f-warn".to_string(),
+                rule_id: "r-warn".to_string(),
+                status: "unknown".to_string(),
+                severity: "warning".to_string(),
+                message: "warn msg".to_string(),
+                entities: vec![],
+                coverage: Some("unknown".to_string()),
+            },
+            FindingSummary {
+                id: "f-info".to_string(),
+                rule_id: "r-info".to_string(),
+                status: "pass".to_string(),
+                severity: "info".to_string(),
+                message: "info msg".to_string(),
+                entities: vec![],
+                coverage: None,
+            },
+        ];
+        let evidence = vec![EvidenceSummary {
+            finding_id: "f-warn".to_string(),
+            rule_id: "r-warn".to_string(),
+            locations: vec![
+                LocationSummary {
+                    path: "src/a.ts".to_string(),
+                    start_line: Some(7),
+                    end_line: None,
+                    symbol_id: None,
+                },
+                LocationSummary {
+                    path: "src/b.ts".to_string(),
+                    start_line: None,
+                    end_line: None,
+                    symbol_id: None,
+                },
+            ],
+            paths: vec![],
+            deltas: vec![],
+            evidence_digest: "d".to_string(),
+        }];
+        let coverage = CoverageSummary {
+            state: "partial".to_string(),
+            unsupported_constructs: vec!["eval".to_string()],
+            files_scanned: Some(3),
+        };
+        let report = AutopsyReport::new(
+            "run-e".to_string(),
+            "verify".to_string(),
+            "0.0.1".to_string(),
+            None,
+            vec![],
+            None,
+            Some(impact),
+            findings.clone(),
+            Some(evidence),
+            coverage.clone(),
+        )
+        .unwrap();
+
+        let text = report.to_human_text();
+        assert!(text.contains("Unsupported     : eval"));
+        assert!(text.contains("... and 2 more entities"));
+        assert!(text.contains("... and 3 more beyond top-12"));
+        assert!(text.contains("Location: src/a.ts:7"));
+        assert!(text.contains("Location: src/b.ts\n"));
+
+        let sarif_val: serde_json::Value =
+            serde_json::from_str(&report.to_sarif().unwrap()).unwrap();
+        let results = sarif_val["runs"][0]["results"].as_array().unwrap();
+        assert!(results.iter().any(|r| r["level"] == "warning"));
+        assert!(results.iter().any(|r| r["level"] == "note"));
+
+        // Report with evidence: None exercises the empty locations branch in to_sarif
+        let no_ev = AutopsyReport::new(
+            "run-ne".to_string(),
+            "verify".to_string(),
+            "0.0.1".to_string(),
+            None,
+            vec![],
+            None,
+            None,
+            findings,
+            None,
+            coverage,
+        )
+        .unwrap();
+        let sarif_ne: serde_json::Value = serde_json::from_str(&no_ev.to_sarif().unwrap()).unwrap();
+        assert!(sarif_ne["runs"][0]["results"][0].get("locations").is_none());
+    }
+
+    #[test]
+    fn test_convert_domain_findings_and_semantic_diff() {
+        use autopsy_diff::{
+            ChangedFrontier, ContractDelta, DiffSummary, EdgeDelta, FileDelta, SymbolDelta,
+        };
+        use autopsy_domain::{
+            Contract, Edge, EdgeKind, FindingStatus, SnapshotId, SourceLocation, Symbol, Visibility,
+        };
+
+        let mk_finding =
+            |id: &str, status: FindingStatus, sev: Severity, cov: CoverageState| Finding {
+                id: id.to_string(),
+                rule_id: "rule".to_string(),
+                status,
+                severity: sev,
+                message: "msg".to_string(),
+                entities: vec!["e".to_string()],
+                coverage: cov,
+            };
+        let findings = vec![
+            mk_finding(
+                "f1",
+                FindingStatus::Fail,
+                Severity::Info,
+                CoverageState::Partial,
+            ),
+            mk_finding(
+                "f2",
+                FindingStatus::Pass,
+                Severity::Warning,
+                CoverageState::Unsupported,
+            ),
+            mk_finding(
+                "f3",
+                FindingStatus::Unknown,
+                Severity::Error,
+                CoverageState::Unknown,
+            ),
+        ];
+        let evidence = vec![EvidenceReceipt {
+            finding_id: "f1".to_string(),
+            rule_id: "rule".to_string(),
+            snapshots: vec![SnapshotId::new("s1")],
+            analyzer_version: "0.0.1".to_string(),
+            locations: vec![SourceLocation {
+                path: "src/x.ts".to_string(),
+                start_line: 1,
+                end_line: 2,
+                start_col: None,
+                end_col: None,
+                symbol_id: Some(SymbolId::new("sym::x")),
+            }],
+            paths: vec![vec!["a".to_string()]],
+            deltas: vec!["d".to_string()],
+            evidence_digest: "evd".to_string(),
+        }];
+        let (fs, es) = convert_domain_findings(&findings, &evidence);
+        assert_eq!(fs.len(), 3);
+        assert_eq!(fs[0].status, "fail");
+        assert_eq!(fs[0].severity, "info");
+        assert_eq!(fs[0].coverage.as_deref(), Some("partial"));
+        assert_eq!(fs[1].severity, "warning");
+        assert_eq!(fs[1].coverage.as_deref(), Some("unsupported"));
+        assert_eq!(fs[2].coverage.as_deref(), Some("unknown"));
+        assert_eq!(es[0].locations[0].symbol_id.as_deref(), Some("sym::x"));
+        assert_eq!(es[0].paths.len(), 1);
+        assert_eq!(es[0].deltas.len(), 1);
+
+        let sym = Symbol {
+            stable_id: SymbolId::new("sym::s"),
+            language_id: "ts".to_string(),
+            kind: "fn".to_string(),
+            qualified_name: "s".to_string(),
+            range: None,
+            normalized_signature: None,
+            visibility: Visibility::Public,
+        };
+        let diff = SemanticDiff {
+            before_snapshot_id: SnapshotId::new("s1"),
+            after_snapshot_id: SnapshotId::new("s2"),
+            file_deltas: vec![FileDelta::Added {
+                path: "a.ts".to_string(),
+                content_hash: "h".to_string(),
+                language: "ts".to_string(),
+            }],
+            symbol_deltas: vec![SymbolDelta::Added { symbol: sym }],
+            contract_deltas: vec![ContractDelta::Added {
+                contract: Contract {
+                    owner: SymbolId::new("sym::s"),
+                    visibility: Visibility::Public,
+                    inputs: vec![],
+                    output: None,
+                    effects: vec![],
+                },
+            }],
+            edge_deltas: vec![EdgeDelta::Added {
+                edge: Edge {
+                    source: SymbolId::new("a"),
+                    target: SymbolId::new("b"),
+                    kind: EdgeKind::Calls,
+                    coverage: CoverageState::Verified,
+                    location: None,
+                    provenance: "p".to_string(),
+                },
+            }],
+            frontier: ChangedFrontier {
+                direct_symbols: Default::default(),
+                impacted_boundary: Default::default(),
+                affected_files: Default::default(),
+            },
+            summary: DiffSummary::default(),
+            diff_digest: "dd".to_string(),
+        };
+        let cs = convert_semantic_diff(&diff);
+        assert_eq!(cs.file_deltas.len(), 1);
+        assert_eq!(cs.symbol_deltas.len(), 1);
+        assert_eq!(cs.contract_deltas.len(), 1);
+        assert_eq!(cs.edge_deltas.len(), 1);
+    }
+
+    #[test]
+    fn test_convert_impact_result_possibly_affected() {
+        let mut impact = test_impact_result("seed", &["seed", "poss"], &[]);
+        impact.likely_affected = vec![SymbolId::new("seed")];
+        impact.possibly_affected = vec![SymbolId::new("poss")];
+
+        let summary_mode = convert_impact_result_detail(&impact, None, true);
+        assert_eq!(summary_mode.possibly_affected, vec!["poss".to_string()]);
+        let tiers = summary_mode.summary.unwrap();
+        assert_eq!(tiers.possible_top.len(), 1);
+        assert_eq!(tiers.possible_top[0].id, "poss");
+        assert_eq!(tiers.possible_top[0].grade, 0);
+
+        let full = convert_impact_result(&impact);
+        assert_eq!(full.possibly_affected, vec!["poss".to_string()]);
+    }
 }

@@ -222,6 +222,22 @@ CI run for this change: recorded after push (see git history for this file).
 - `cargo fmt` & `cargo clippy --all-targets -- -D warnings` on all 4 crates: exit 0
 - `cargo llvm-cov -p autopsy-envelope -p autopsy-graph-layout -p autopsy-repo -p autopsy-invariants --all-targets --lcov`: exit 0
 
+## Round 12 — Parallel 3-agent sweep: ALL 7 crates ≥ 95% (`autopsy-contracts` 100%, `autopsy-report` 99.88%, 2026-12-19)
+
+Three parallel subagents closed **637** missed lines across 7 disjoint crates (781 → 144 missed):
+- `crates/autopsy-contracts`: `70.26%` → **100.00% (`453/453`, `0` missed)**
+- `crates/autopsy-report`: `92.41%` → **99.88% (`836/837`, `1` missed)**
+- `crates/autopsy-diff`: `80.68%` → **97.94% (`760/776`, `16` missed)**
+- `crates/autopsy-telemetry`: `94.90%` → **97.75% (`2,306/2,359`, `53` missed)**
+- `crates/autopsy-wasm-plugin`: `75.50%` → **96.80% (`423/437`, `14` missed)**
+- `crates/autopsy-graph`: `74.85%` → **95.52% (`618/647`, `29` missed)**
+- `crates/autopsy-workspace-registry`: `59.92%` → **95.38% (`640/671`, `31` missed)**
+
+### Verification
+- `cargo fmt` & `cargo clippy --all-targets -- -D warnings` on all 7 crates: exit 0
+- `cargo llvm-cov -p autopsy-workspace-registry -p autopsy-contracts -p autopsy-graph -p autopsy-diff -p autopsy-report -p autopsy-wasm-plugin -p autopsy-telemetry --all-targets --lcov`: exit 0
+
+
 
 
 

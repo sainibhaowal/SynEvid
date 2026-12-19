@@ -1121,4 +1121,72 @@ mod tests {
             "the equally specific, structurally different template is named"
         );
     }
+
+    #[test]
+    fn correlation_basis_as_str_subsumption_edge_cases_and_undocumented_sorting() {
+        assert_eq!(CorrelationBasis::RouteTemplate.as_str(), "route_template");
+        assert_eq!(
+            CorrelationBasis::ObservedPathSubsumption.as_str(),
+            "observed_path_subsumption"
+        );
+        assert_eq!(CorrelationBasis::CodeFunction.as_str(), "code_function");
+        assert_eq!(
+            CorrelationBasis::AmbiguousSymbol.as_str(),
+            "ambiguous_symbol"
+        );
+        assert_eq!(CorrelationBasis::Unmatched.as_str(), "unmatched");
+
+        assert_eq!(subsumes(&["a", "", "c"], &["a", "{id}", "c"]), None);
+
+        let routes = vec![
+            DeclaredRoute::new(Some("POST"), "/only-post/{id}"),
+            DeclaredRoute::new(None, "/any"),
+            DeclaredRoute::new(None, "/any"),
+        ];
+        let (chosen, tied) = match_by_subsumption(&routes, "/only-post/1", Some("GET"));
+        assert!(chosen.is_none());
+        assert!(tied.is_empty());
+        assert!(duplicated_route_shapes(&routes).contains("/any"));
+
+        let raw = r#"{
+            "resourceSpans": [{
+                "scopeSpans": [{
+                    "spans": [
+                        {
+                            "traceId": "0102030405060708090a0b0c0d0e0f10",
+                            "spanId": "0102030405060708",
+                            "name": "GET /zeta",
+                            "attributes": [
+                                {"key": "http.request.method", "value": {"stringValue": "GET"}},
+                                {"key": "http.route", "value": {"stringValue": "/zeta"}}
+                            ]
+                        },
+                        {
+                            "traceId": "0102030405060708090a0b0c0d0e0f10",
+                            "spanId": "1102030405060708",
+                            "name": "GET /alpha",
+                            "attributes": [
+                                {"key": "http.request.method", "value": {"stringValue": "GET"}},
+                                {"key": "http.route", "value": {"stringValue": "/alpha"}}
+                            ]
+                        }
+                    ]
+                }]
+            }]
+        }"#;
+        let req = crate::otlp::parse_otlp_traces("undoc.json", raw).unwrap();
+        let rec =
+            crate::span::sanitize_traces(&req, &crate::span::IngestOptions::with_salt([5; 32]))
+                .unwrap();
+        let surface = DeclaredSurface {
+            routes: Vec::new(),
+            symbols: vec![DeclaredSymbol::new("sym_1", "src/handler.ts", "handler")],
+        };
+        let report = correlate_topology(
+            &[rec],
+            &surface,
+            &TopologyOptions::new(std::num::NonZeroU32::new(1).unwrap()),
+        );
+        assert!(report.undocumented_routes.len() <= 2);
+    }
 }

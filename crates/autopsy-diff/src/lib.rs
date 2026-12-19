@@ -1099,4 +1099,199 @@ mod tests {
             _ => panic!("Expected Modified contract delta"),
         }
     }
+
+    #[test]
+    fn test_symbol_moved_kind_visibility_and_body_modified() {
+        let mut g1 = DependencyGraph::new();
+        let mut g2 = DependencyGraph::new();
+
+        // Symbol moved, changed kind, changed visibility, and changed body range
+        let s1 = sample_sym("sym::m", "src/a.ts", "m", "fn() -> void");
+        let mut s2 = sample_sym("sym::m", "src/b.ts", "m", "fn() -> void");
+        s2.kind = "method".to_string();
+        s2.visibility = Visibility::Private;
+        if let Some(ref mut r) = s2.range {
+            r.end_line = 20;
+        }
+        g1.add_node(s1);
+        g2.add_node(s2);
+
+        let deltas = DiffEngine::compute_symbol_deltas(&g1, &g2, &BTreeMap::new());
+        assert!(
+            deltas
+                .iter()
+                .any(|d| matches!(d, SymbolDelta::Moved { .. }))
+        );
+        assert!(
+            deltas
+                .iter()
+                .any(|d| matches!(d, SymbolDelta::KindModified { .. }))
+        );
+        assert!(
+            deltas
+                .iter()
+                .any(|d| matches!(d, SymbolDelta::VisibilityModified { .. }))
+        );
+        assert!(
+            deltas
+                .iter()
+                .any(|d| matches!(d, SymbolDelta::BodyModified { .. }))
+        );
+        for d in &deltas {
+            assert_eq!(d.symbol_id(), &SymbolId::new("sym::m"));
+        }
+    }
+
+    #[test]
+    fn test_symbol_rename_across_renamed_file_and_ambiguous_symbols() {
+        let mut g1 = DependencyGraph::new();
+        let mut g2 = DependencyGraph::new();
+
+        // Unique rename across a renamed file
+        g1.add_node(sample_sym("sym::old_u", "src/old.ts", "oldU", "fn(u: i32)"));
+        g2.add_node(sample_sym("sym::new_u", "src/new.ts", "newU", "fn(u: i32)"));
+
+        // Ambiguous symbols with identical signature remain Removed + Added
+        g1.add_node(sample_sym("sym::old_d1", "src/old.ts", "d1", "fn()"));
+        g1.add_node(sample_sym("sym::old_d2", "src/old.ts", "d2", "fn()"));
+        g2.add_node(sample_sym("sym::new_d1", "src/new.ts", "nd1", "fn()"));
+
+        let mut renames = BTreeMap::new();
+        renames.insert("src/old.ts".to_string(), "src/new.ts".to_string());
+
+        let deltas = DiffEngine::compute_symbol_deltas(&g1, &g2, &renames);
+        let renamed = deltas
+            .iter()
+            .filter(|d| matches!(d, SymbolDelta::Renamed { .. }))
+            .count();
+        let removed = deltas
+            .iter()
+            .filter(|d| matches!(d, SymbolDelta::Removed { .. }))
+            .count();
+        let added = deltas
+            .iter()
+            .filter(|d| matches!(d, SymbolDelta::Added { .. }))
+            .count();
+        assert_eq!(renamed, 1);
+        assert_eq!(removed, 2);
+        assert_eq!(added, 1);
+    }
+
+    #[test]
+    fn test_full_compute_diff_edges_contracts_frontier_and_changeset() {
+        let mut before_files = BTreeMap::new();
+        before_files.insert("src/del.ts".to_string(), sample_unit("src/del.ts", "h_del"));
+        before_files.insert("src/mod.ts".to_string(), sample_unit("src/mod.ts", "h_m1"));
+        before_files.insert("src/old.ts".to_string(), sample_unit("src/old.ts", "h_ren"));
+
+        let mut after_files = BTreeMap::new();
+        after_files.insert("src/add.ts".to_string(), sample_unit("src/add.ts", "h_add"));
+        after_files.insert("src/mod.ts".to_string(), sample_unit("src/mod.ts", "h_m2"));
+        after_files.insert("src/new.ts".to_string(), sample_unit("src/new.ts", "h_ren"));
+
+        let mut g1 = DependencyGraph::new();
+        let mut g2 = DependencyGraph::new();
+        g1.add_node(sample_sym("sym::a", "src/old.ts", "a", "fn(a: i32)"));
+        g1.add_node(sample_sym("sym::b", "src/mod.ts", "b", "fn(b: i32)"));
+        g1.add_node(sample_sym("sym::c", "src/del.ts", "c", "fn(c: i32)"));
+
+        g2.add_node(sample_sym("sym::a_new", "src/new.ts", "aNew", "fn(a: i32)"));
+        g2.add_node(sample_sym("sym::b", "src/moved.ts", "b", "fn(b: i32)"));
+        g2.add_node(sample_sym("sym::d", "src/add.ts", "d", "fn(d: i32)"));
+
+        let mk_edge = |s: &str, t: &str, cov: CoverageState| Edge {
+            source: SymbolId::new(s),
+            target: SymbolId::new(t),
+            kind: EdgeKind::Calls,
+            coverage: cov,
+            location: None,
+            provenance: "p".to_string(),
+        };
+        // Removed edges (2 for sorting branch)
+        g1.add_edge(mk_edge("sym::c", "sym::b", CoverageState::Verified));
+        g1.add_edge(mk_edge("sym::b", "sym::c", CoverageState::Verified));
+        // Coverage-modified edges (2 for sorting branch)
+        g1.add_edge(mk_edge("sym::b", "sym::b", CoverageState::Verified));
+        g2.add_edge(mk_edge("sym::b", "sym::b", CoverageState::Partial));
+        g1.add_edge(Edge {
+            source: SymbolId::new("sym::b"),
+            target: SymbolId::new("sym::b"),
+            kind: EdgeKind::Calls,
+            coverage: CoverageState::Verified,
+            location: None,
+            provenance: "p2".to_string(),
+        });
+        g2.add_edge(Edge {
+            source: SymbolId::new("sym::b"),
+            target: SymbolId::new("sym::b"),
+            kind: EdgeKind::Calls,
+            coverage: CoverageState::Unknown,
+            location: None,
+            provenance: "p2".to_string(),
+        });
+        // Added edges (2 for sorting branch)
+        g2.add_edge(mk_edge("sym::d", "sym::b", CoverageState::Verified));
+        g2.add_edge(mk_edge("sym::a_new", "sym::d", CoverageState::Verified));
+
+        let c_removed = Contract {
+            owner: SymbolId::new("sym::rem"),
+            visibility: Visibility::Public,
+            inputs: vec![],
+            output: None,
+            effects: vec![],
+        };
+        let c_added = Contract {
+            owner: SymbolId::new("sym::add"),
+            visibility: Visibility::Public,
+            inputs: vec![],
+            output: None,
+            effects: vec![],
+        };
+        let c_mod_before = Contract {
+            owner: SymbolId::new("sym::mod"),
+            visibility: Visibility::Public,
+            inputs: vec!["x".to_string()],
+            output: None,
+            effects: vec![],
+        };
+        let c_mod_after = Contract {
+            owner: SymbolId::new("sym::mod"),
+            visibility: Visibility::Private,
+            inputs: vec!["y".to_string()],
+            output: None,
+            effects: vec![],
+        };
+
+        let diff = DiffEngine::compute_diff(DiffInput {
+            before_snapshot_id: SnapshotId::new("snap-1"),
+            after_snapshot_id: SnapshotId::new("snap-2"),
+            before_files: &before_files,
+            after_files: &after_files,
+            before_graph: &g1,
+            after_graph: &g2,
+            before_contracts: &[c_removed, c_mod_before],
+            after_contracts: &[c_added, c_mod_after],
+        });
+
+        assert_eq!(diff.summary.files_added, 1);
+        assert_eq!(diff.summary.files_deleted, 1);
+        assert_eq!(diff.summary.files_modified, 1);
+        assert_eq!(diff.summary.files_renamed, 1);
+        assert_eq!(diff.summary.symbols_renamed, 1);
+        assert_eq!(diff.summary.symbols_moved, 1);
+        assert_eq!(diff.summary.contracts_added, 1);
+        assert_eq!(diff.summary.contracts_removed, 1);
+        assert_eq!(diff.summary.contracts_modified, 1);
+        assert_eq!(diff.summary.breaking_contract_changes, 1);
+        assert_eq!(diff.summary.edges_added, 2);
+        assert_eq!(diff.summary.edges_removed, 2);
+        assert!(diff.frontier.affected_files.contains("src/moved.ts"));
+        assert!(diff.frontier.affected_files.contains("src/del.ts"));
+
+        let cs = diff.to_changeset();
+        assert_eq!(cs.file_deltas.len(), 4);
+        assert_eq!(cs.contract_deltas.len(), 3);
+        assert!(!cs.symbol_deltas.is_empty());
+        assert!(!cs.edge_deltas.is_empty());
+    }
 }
