@@ -123,6 +123,32 @@
 - **Loose Galaxy (P10-03):** diagnosed AV-bound cold file opens (3.59 s raw sequential) vs 140.47 ms warm PASS after 2× preload worker oversubscription in `autopsy-temporal`; loose budget now gated in the CI performance-gate job (strict step). Packed regression-checked at 59.33 ms.
 - **CI (P10-11):** loose strict step added to `performance-gate`. **First runner execution green** via PR #29 / run 49067671937: Performance Gate job success on ubuntu-latest — packed p95 12.47 ms, loose 28.64 ms, SSE p95 0.043 ms, browse p95 0.280 ms, SIM2000 p95 0.787 ms (evidence 134 Item 4). Other red jobs in that run are pre-existing base failures (`coverage_gaps` in catalog/mining), verified from logs.
 
+## [0.8.2](https://github.com/sainibhaowal/SynEvid/compare/v0.8.1...v0.8.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* **daemon,git-engine:** fix event dedup, RwLock deadlock, and add coverage tests ([2c1d561](https://github.com/sainibhaowal/SynEvid/commit/2c1d5614c8be051e7dbf09966df81d4442c453ce))
+
+
+### Tests
+
+* **autopsy-cli:** cover TUI render, daemon client, watch, and offline CLI (workspace 80.91% -&gt; 83.95% lcov) ([b2ec15b](https://github.com/sainibhaowal/SynEvid/commit/b2ec15b1049dccc674ec681751308779d3b2e0e9))
+* **catalog:** reach 100% lcov coverage and fix YAML/ownership edge cases ([a251c2c](https://github.com/sainibhaowal/SynEvid/commit/a251c2c8d50d7efbca3f2d103a4dae96ba4b23e4))
+* **coverage:** push synevid-ui to 81.41% and autopsy-git-engine to 75.25% lcov ([30c75ab](https://github.com/sainibhaowal/SynEvid/commit/30c75ab7484e67b349c11cbc9b7ed792420a03b1))
+* **coverage:** Round 10 - domain 98.32%, impact 95.68%, hidden-coupling 92.35% ([d50519e](https://github.com/sainibhaowal/SynEvid/commit/d50519e109e11285931a99cc1d958ac384f6484e))
+* **coverage:** Round 11 - repo 96.17%, envelope 90.26%, graph-layout 2D, invariants ([318b90b](https://github.com/sainibhaowal/SynEvid/commit/318b90b90d89642e90f1000c524be3746f820ef6))
+* **coverage:** Round 12 parallel sweep - all 7 crates &gt;=95% (contracts 100%, report 99.88%) ([68f5f77](https://github.com/sainibhaowal/SynEvid/commit/68f5f7736a6a252be301c927e7d1de8643fa9626))
+* **coverage:** round 13 sweep across 7 language adapters + 4 AST/tsconfig fixes ([b845e9a](https://github.com/sainibhaowal/SynEvid/commit/b845e9ac61ebe4c159a4d9394449a3c3bb4cc922))
+* **coverage:** round 14 sweep across storage, temporal, daemon, and synevid-lsp ([a352b3e](https://github.com/sainibhaowal/SynEvid/commit/a352b3eb3b48c35ba301045eadd95c0f8b80e372))
+* **coverage:** round 15 sweep across contracts-distributed, adapter-python, and git-engine ([6202957](https://github.com/sainibhaowal/SynEvid/commit/620295791afe0c07a5bc16443f92dd738b54056f))
+* **coverage:** round 16 sweep across autopsy-cli (92.36%) and synevid-ui (85.04%) + clap fix ([af474d2](https://github.com/sainibhaowal/SynEvid/commit/af474d2cdb43dec6449abc3b1fb3d2b5d528f5a0))
+* **coverage:** round 17 final 4-agent sweep across 10 crates (synevid-ui 89.31%) ([729a8fb](https://github.com/sainibhaowal/SynEvid/commit/729a8fb6bcc57386e1314dbbe635a3b58c2ed8ba))
+* **coverage:** Round 9 - protocol 100%, schema-registry 100%, test-impact 99.77% ([036e4ec](https://github.com/sainibhaowal/SynEvid/commit/036e4ec9e772c5181eca7bdce25815406df98ee4))
+* **coverage:** workspace 85.09% lcov (python 95.53%, cli 70.50%, contracts-distributed 89.86%) ([af00c3b](https://github.com/sainibhaowal/SynEvid/commit/af00c3b2ed932c61488246335b7d0a864aa1c6c1))
+* **daemon,git-engine:** cover runtime/handlers/error (daemon 92.33%) and virtual_tree/blame/differ ([9e13660](https://github.com/sainibhaowal/SynEvid/commit/9e136605decaf1cc294f3bbf83362dac917c0efd))
+* **synevid-ui:** expand indexer/HTTP/WS/OTLP/bisect coverage (64.13% -&gt; 79.22% lcov) ([b9e33e4](https://github.com/sainibhaowal/SynEvid/commit/b9e33e43cf5f2e2ff659509be2b72f461e1c5303))
+
 ## [0.8.1](https://github.com/sainibhaowal/SynEvid/compare/v0.8.0...v0.8.1) (2026-12-18)
 
 
