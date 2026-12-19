@@ -44,3 +44,45 @@ pub fn handle_ui(cli: &Cli, port: u16, host: &str, _open: bool) -> Result<i32, C
     eprintln!("Exiting. Please use 'autopsy-daemon' directly.");
     Ok(EXIT_PASS)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+
+    #[test]
+    fn handle_ui_text_and_json_return_pass() {
+        let root = std::env::temp_dir().join(format!("autopsy-ui-test-{}", std::process::id()));
+        let text_cli = Cli::try_parse_from([
+            "autopsy",
+            "--repo-root",
+            &root.display().to_string(),
+            "--format",
+            "text",
+            "ui",
+            "--port",
+            "8765",
+            "--host",
+            "127.0.0.1",
+        ])
+        .unwrap();
+        assert_eq!(
+            handle_ui(&text_cli, 8765, "127.0.0.1", false).unwrap(),
+            EXIT_PASS
+        );
+
+        let json_cli = Cli::try_parse_from([
+            "autopsy",
+            "--repo-root",
+            &root.display().to_string(),
+            "--format",
+            "json",
+            "ui",
+        ])
+        .unwrap();
+        assert_eq!(
+            handle_ui(&json_cli, 8765, "127.0.0.1", false).unwrap(),
+            EXIT_PASS
+        );
+    }
+}

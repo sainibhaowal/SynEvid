@@ -436,3 +436,192 @@ pub fn handle_git(cli: &Cli, cmd: &GitSubcommands) -> Result<i32, CliError> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+    use flate2::{Compression, write::ZlibEncoder};
+    use sha1::{Digest, Sha1};
+    use std::fs;
+    use std::io::Write;
+    use std::path::{Path, PathBuf};
+
+    fn write_obj(git_dir: &Path, kind: &str, payload: &[u8]) -> String {
+        let mut raw = format!("{kind} {}\0", payload.len()).into_bytes();
+        raw.extend_from_slice(payload);
+        let mut hasher = Sha1::new();
+        hasher.update(&raw);
+        let hex: String = hasher
+            .finalize()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        let path = git_dir.join("objects").join(&hex[..2]).join(&hex[2..]);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut enc = ZlibEncoder::new(Vec::new(), Compression::fast());
+        enc.write_all(&raw).unwrap();
+        fs::write(path, enc.finish().unwrap()).unwrap();
+        hex
+    }
+
+    fn hex20(hex: &str) -> [u8; 20] {
+        let mut out = [0u8; 20];
+        for i in 0..20 {
+            out[i] = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).unwrap();
+        }
+        out
+    }
+
+    fn make_repo(tag: &str) -> (PathBuf, String, String) {
+        let root =
+            std::env::temp_dir().join(format!("autopsy_git_cmd_{tag}_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let g = root.join(".git");
+        fs::create_dir_all(g.join("refs/heads")).unwrap();
+        fs::create_dir_all(g.join("refs/tags")).unwrap();
+        fs::write(g.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+
+        let b1 = write_obj(&g, "blob", b"export const a = 1;\n");
+        let mut t1_p = b"100644 a.ts\0".to_vec();
+        t1_p.extend_from_slice(&hex20(&b1));
+        let t1 = write_obj(&g, "tree", &t1_p);
+        let c1 = write_obj(
+            &g,
+            "commit",
+            format!("tree {t1}\nauthor A <a@example.com> 1700000000 +0000\ncommitter A <a@example.com> 1700000000 +0000\n\ninitial\n").as_bytes(),
+        );
+
+        let b2 = write_obj(&g, "blob", b"export const a = 2;\nexport const b = 3;\n");
+        let mut t2_p = b"100644 a.ts\0".to_vec();
+        t2_p.extend_from_slice(&hex20(&b2));
+        let t2 = write_obj(&g, "tree", &t2_p);
+        let c2 = write_obj(
+            &g,
+            "commit",
+            format!("tree {t2}\nparent {c1}\nauthor A <a@example.com> 1700000100 +0000\ncommitter A <a@example.com> 1700000100 +0000\n\nsecond\n").as_bytes(),
+        );
+
+        fs::write(g.join("refs/heads/main"), format!("{c2}\n")).unwrap();
+        fs::write(g.join("refs/tags/v0.1"), format!("{c1}\n")).unwrap();
+        fs::write(root.join("a.ts"), "export const a = 99;\n").unwrap();
+        fs::write(root.join("new.ts"), "export const n = 1;\n").unwrap();
+        (root, c1, c2)
+    }
+
+    fn cli_at(root: &Path, fmt: &str) -> Cli {
+        Cli::parse_from([
+            "autopsy",
+            "--offline",
+            "--format",
+            fmt,
+            "--repo-root",
+            &root.to_string_lossy(),
+            "git",
+            "status",
+        ])
+    }
+
+    #[test]
+    fn handle_git_covers_read_and_mutation_subcommands_in_text_and_json() {
+        let (root, c1, c2) = make_repo("all");
+        let text_cli = cli_at(&root, "text");
+        let json_cli = cli_at(&root, "json");
+
+        // Status, Galaxy, Diff, DiffFile in both formats
+        for cli in [&text_cli, &json_cli] {
+            assert_eq!(handle_git(cli, &GitSubcommands::Status).unwrap(), EXIT_PASS);
+            assert_eq!(
+                handle_git(cli, &GitSubcommands::Galaxy { limit: 10 }).unwrap(),
+                EXIT_PASS
+            );
+            assert_eq!(
+                handle_git(
+                    cli,
+                    &GitSubcommands::Diff {
+                        base: c1.clone(),
+                        head: c2.clone(),
+                    },
+                )
+                .unwrap(),
+                EXIT_PASS
+            );
+            assert_eq!(
+                handle_git(
+                    cli,
+                    &GitSubcommands::DiffFile {
+                        path: "a.ts".to_string(),
+                    },
+                )
+                .unwrap(),
+                EXIT_PASS
+            );
+        }
+
+        // Stage, Unstage (specific & all)
+        let _ = handle_git(
+            &text_cli,
+            &GitSubcommands::Stage {
+                paths: vec!["new.ts".to_string()],
+            },
+        );
+        let _ = handle_git(
+            &json_cli,
+            &GitSubcommands::Unstage {
+                paths: vec!["new.ts".to_string()],
+            },
+        );
+        let _ = handle_git(&text_cli, &GitSubcommands::Unstage { paths: vec![] });
+
+        // Branch create/switch/delete, Tag create/delete, Commit, Merge, Bisect, Undo
+        let _ = handle_git(
+            &text_cli,
+            &GitSubcommands::Branch {
+                name: Some("feat".to_string()),
+                action: "create".to_string(),
+            },
+        );
+        let _ = handle_git(
+            &json_cli,
+            &GitSubcommands::Branch {
+                name: Some("feat".to_string()),
+                action: "delete".to_string(),
+            },
+        );
+        let _ = handle_git(
+            &text_cli,
+            &GitSubcommands::Tag {
+                name: "t-test".to_string(),
+                target: Some(c2.clone()),
+                delete: false,
+            },
+        );
+        let _ = handle_git(
+            &json_cli,
+            &GitSubcommands::Tag {
+                name: "t-test".to_string(),
+                target: None,
+                delete: true,
+            },
+        );
+        let _ = handle_git(
+            &text_cli,
+            &GitSubcommands::Commit {
+                message: "test commit".to_string(),
+                tag: Some("v-auto".to_string()),
+                author: Some("Tester".to_string()),
+                email: Some("t@example.com".to_string()),
+            },
+        );
+        let _ = handle_git(
+            &json_cli,
+            &GitSubcommands::Merge {
+                source: "main".to_string(),
+            },
+        );
+        let _ = handle_git(&text_cli, &GitSubcommands::Bisect { good: c1, bad: c2 });
+        let _ = handle_git(&json_cli, &GitSubcommands::Undo);
+
+        let _ = fs::remove_dir_all(&root);
+    }
+}

@@ -1714,19 +1714,367 @@ mod tests {
         assert!(handle_disconnect(&cli).is_ok());
 
         // handle_via_daemon across subcommands
+        let temp_dir =
+            std::env::temp_dir().join(format!("synevid_daemon_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&temp_dir);
+        std::fs::create_dir_all(&temp_dir).unwrap();
+        let salt_file = temp_dir.join("salt.hex");
+        std::fs::write(&salt_file, "01".repeat(32)).unwrap();
+        let not_a_dir = salt_file.clone();
+
         for args in [
-            vec!["autopsy", "--format", "json", "baseline"],
-            vec!["autopsy", "--format", "json", "diff"],
-            vec!["autopsy", "--format", "json", "impact", "-s", "foo"],
-            vec!["autopsy", "--format", "json", "verify"],
-            vec!["autopsy", "--format", "json", "symbols"],
-            vec!["autopsy", "--format", "json", "find", "foo"],
-            vec!["autopsy", "--format", "json", "edges", "--source", "foo"],
-            vec!["autopsy", "--format", "json", "map"],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "baseline".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "diff".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "impact".to_string(),
+                "-s".to_string(),
+                "foo".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "verify".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "symbols".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "find".to_string(),
+                "foo".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "edges".to_string(),
+                "--source".to_string(),
+                "foo".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "map".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "session".to_string(),
+                "start".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "session".to_string(),
+                "record".to_string(),
+                "--session-id".to_string(),
+                "s1".to_string(),
+                "--exit-code".to_string(),
+                "0".to_string(),
+                "--note".to_string(),
+                "ok".to_string(),
+                "--".to_string(),
+                "verify".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "session".to_string(),
+                "show".to_string(),
+                "--session-id".to_string(),
+                "s1".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "session".to_string(),
+                "close".to_string(),
+                "--session-id".to_string(),
+                "s1".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "session".to_string(),
+                "report".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "session".to_string(),
+                "list".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "git".to_string(),
+                "status".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "git".to_string(),
+                "galaxy".to_string(),
+                "--limit".to_string(),
+                "5".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "git".to_string(),
+                "diff".to_string(),
+                "--base".to_string(),
+                "a".to_string(),
+                "--head".to_string(),
+                "b".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "git".to_string(),
+                "stage".to_string(),
+                "a.ts".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "git".to_string(),
+                "commit".to_string(),
+                "-m".to_string(),
+                "msg".to_string(),
+                "--tag".to_string(),
+                "v1".to_string(),
+                "--author".to_string(),
+                "A".to_string(),
+                "--email".to_string(),
+                "a@b.c".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "git".to_string(),
+                "branch".to_string(),
+                "feat".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "git".to_string(),
+                "tag".to_string(),
+                "v1".to_string(),
+                "--target".to_string(),
+                "abc".to_string(),
+                "--delete".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "git".to_string(),
+                "merge".to_string(),
+                "feat".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "git".to_string(),
+                "diff-file".to_string(),
+                "a.ts".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "git".to_string(),
+                "unstage".to_string(),
+                "a.ts".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "git".to_string(),
+                "bisect".to_string(),
+                "--good".to_string(),
+                "a".to_string(),
+                "--bad".to_string(),
+                "b".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "git".to_string(),
+                "undo".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "analytics-report".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "temporal".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "lineage".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "cochange".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "contract-dist".to_string(),
+                "a.json".to_string(),
+                "b.json".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "test-select".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "catalog".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "blast-radius".to_string(),
+                "component:default/svc".to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "telemetry".to_string(),
+                "traces.json".to_string(),
+                "--salt-file".to_string(),
+                salt_file.to_string_lossy().to_string(),
+            ],
+            vec![
+                "autopsy".to_string(),
+                "--format".to_string(),
+                "json".to_string(),
+                "telemetry".to_string(),
+                "traces.json".to_string(),
+                "--salt".to_string(),
+                "01".repeat(32),
+            ],
         ] {
             let parsed = Cli::parse_from(args);
             assert!(handle_via_daemon(&parsed).is_ok());
         }
+
+        // handle_analytics_report: invalid format, json, text summary, text evidence
+        assert!(handle_analytics_report(&cli, "xml", false, false, None, None).is_err());
+        let json_cli = Cli::parse_from(["autopsy", "--format", "json", "analytics-report"]);
+        assert!(
+            handle_analytics_report(
+                &json_cli,
+                "json",
+                true,
+                true,
+                Some("verified"),
+                Some("error")
+            )
+            .is_ok()
+        );
+        let text_cli = Cli::parse_from(["autopsy", "--format", "text", "analytics-report"]);
+        assert!(handle_analytics_report(&text_cli, "json", false, false, None, None).is_ok());
+        assert!(handle_analytics_report(&text_cli, "json", false, true, None, None).is_ok());
+        let rich_report = serde_json::json!({
+            "static_unreferenced": {
+                "verified_candidates": [{
+                    "qualified_name": "pkg::unused",
+                    "stable_id": "s1",
+                    "file_path": "src/a.ts",
+                    "line": 12,
+                    "finding_state": "verified",
+                    "evidence": {
+                        "evidence_basis": "static",
+                        "coverage_state": "verified",
+                        "reason": "no incoming edges",
+                        "analysis_method": "graph",
+                        "residual_unknowns": ["dynamic-eval"]
+                    },
+                    "false_positive_controls": [{
+                        "category": "export",
+                        "description": "checked re-exports"
+                    }]
+                }]
+            }
+        });
+        print_evidence_findings(&rich_report, "static_unreferenced", "verified_candidates");
+
+        // handle_attach: valid dir, file-not-dir error, missing dir error
+        assert!(handle_attach(&cli, &temp_dir, Some("demo")).is_ok());
+        assert!(handle_attach(&cli, &not_a_dir, None).is_err());
+        assert!(handle_attach(&cli, &temp_dir.join("missing"), None).is_err());
+
+        // print_result text & sarif formats
+        let sample_payload = serde_json::json!({
+            "status": "ok",
+            "active_repo_id": "r1",
+            "active_repo_path": "/repo",
+            "snapshot_id": "snap1",
+            "last_event_seq": 3,
+            "storage_health": "healthy"
+        });
+        assert!(print_result(&text_cli, &sample_payload).is_ok());
+        let sarif_cli = Cli::parse_from(["autopsy", "--format", "sarif", "status"]);
+        assert!(print_result(&sarif_cli, &sample_payload).is_ok());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
 
         // HTTP 500 error path
         let err = fetch_find(&cli, "force_err", None, false, 10, 0, None).unwrap_err();

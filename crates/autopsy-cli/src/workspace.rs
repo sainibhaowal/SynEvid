@@ -410,4 +410,93 @@ mod tests {
             "repos": workspace.entries.values().collect::<Vec<_>>(),
         })
     }
+
+    #[test]
+    fn workspace_text_mode_errors_and_edge_cases() {
+        let root = std::env::temp_dir().join(format!("synevid-ws-edge-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let real_repo = root.join("analyzed_repo");
+        fs::create_dir_all(real_repo.join(".autopsy")).unwrap();
+        // Corrupt storage.db file triggers Err(_) branch of repo_is_analyzed.
+        fs::write(real_repo.join(".autopsy/storage.db"), b"not sqlite").unwrap();
+
+        let text_cli = |extra: &[&str]| -> Cli {
+            let mut args = vec![
+                "autopsy".to_string(),
+                "--repo-root".to_string(),
+                root.display().to_string(),
+                "--format".to_string(),
+                "text".to_string(),
+                "--offline".to_string(),
+            ];
+            args.extend(extra.iter().map(|s| (*s).to_string()));
+            clap::Parser::try_parse_from(&args).unwrap()
+        };
+
+        // List on empty workspace creates store file.
+        assert_eq!(
+            handle_workspace_list(&text_cli(&["workspace", "list"])).unwrap(),
+            EXIT_PASS
+        );
+
+        // Register absolute path with corrupt db (accessible=true, analyzed=false) in text mode.
+        assert_eq!(
+            handle_workspace_register(
+                &text_cli(&["workspace", "register", "x"]),
+                &real_repo,
+                Some("abs"),
+            )
+            .unwrap(),
+            EXIT_PASS
+        );
+
+        // Register non-existent relative path (accessible=false, analyzed=false).
+        assert_eq!(
+            handle_workspace_register(
+                &text_cli(&["workspace", "register", "missing"]),
+                std::path::Path::new("missing"),
+                None,
+            )
+            .unwrap(),
+            EXIT_PASS
+        );
+
+        // List in text mode shows both entries.
+        assert_eq!(
+            handle_workspace_list(&text_cli(&["workspace", "list"])).unwrap(),
+            EXIT_PASS
+        );
+
+        // Remove by normalized path in text mode.
+        let abs_norm = real_repo.to_string_lossy().replace('\\', "/");
+        assert_eq!(
+            handle_workspace_remove(
+                &text_cli(&["workspace", "remove", "--id", "abs"]),
+                &abs_norm
+            )
+            .unwrap(),
+            EXIT_PASS
+        );
+
+        // Remove nonexistent entry returns error.
+        assert!(
+            handle_workspace_remove(&text_cli(&["workspace", "remove", "--id", "nope"]), "nope")
+                .is_err()
+        );
+
+        // Corrupt workspace.json returns Storage error.
+        fs::write(root.join(".autopsy/workspace.json"), b"{bad").unwrap();
+        assert!(handle_workspace_list(&text_cli(&["workspace", "list"])).is_err());
+
+        // Root org fallback when path has no slash.
+        let slashless = WorkspaceEntry {
+            id: "r".to_string(),
+            path: "noslash".to_string(),
+            accessible: false,
+            analyzed: false,
+        };
+        assert_eq!(workspace_root_org(&slashless), "/");
+
+        fs::remove_dir_all(&root).ok();
+    }
 }

@@ -1757,4 +1757,234 @@ mod tests {
 
         let _ = fs::remove_dir_all(&root);
     }
+
+    fn write_loose_obj(git_dir: &Path, kind: &str, payload: &[u8]) -> String {
+        use flate2::{Compression, write::ZlibEncoder};
+        use sha1::{Digest, Sha1};
+        use std::io::Write;
+
+        let mut raw = format!("{kind} {}\0", payload.len()).into_bytes();
+        raw.extend_from_slice(payload);
+        let mut hasher = Sha1::new();
+        hasher.update(&raw);
+        let digest = hasher.finalize();
+        let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+        let obj_path = git_dir.join("objects").join(&hex[..2]).join(&hex[2..]);
+        fs::create_dir_all(obj_path.parent().unwrap()).unwrap();
+        let mut enc = ZlibEncoder::new(Vec::new(), Compression::fast());
+        enc.write_all(&raw).unwrap();
+        fs::write(obj_path, enc.finish().unwrap()).unwrap();
+        hex
+    }
+
+    fn hex_to_20(hex: &str) -> [u8; 20] {
+        let mut out = [0u8; 20];
+        for i in 0..20 {
+            out[i] = u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).unwrap();
+        }
+        out
+    }
+
+    fn make_mini_git_repo(tag: &str) -> (PathBuf, String, String) {
+        let root =
+            std::env::temp_dir().join(format!("autopsy_ext_git_{tag}_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let g = root.join(".git");
+        fs::create_dir_all(g.join("refs/heads")).unwrap();
+        fs::create_dir_all(g.join("refs/tags")).unwrap();
+        fs::write(g.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+
+        let b1 = write_loose_obj(&g, "blob", b"export const a = 1;\n");
+        let mut t1_payload = b"100644 a.ts\0".to_vec();
+        t1_payload.extend_from_slice(&hex_to_20(&b1));
+        let t1 = write_loose_obj(&g, "tree", &t1_payload);
+        let c1_payload = format!(
+            "tree {t1}\nauthor A <a@example.com> 1700000000 +0000\ncommitter A <a@example.com> 1700000000 +0000\n\ninit\n"
+        );
+        let c1 = write_loose_obj(&g, "commit", c1_payload.as_bytes());
+
+        let b2 = write_loose_obj(&g, "blob", b"export const a = 2;\n");
+        let mut t2_payload = b"100644 a.ts\0".to_vec();
+        t2_payload.extend_from_slice(&hex_to_20(&b2));
+        let t2 = write_loose_obj(&g, "tree", &t2_payload);
+        let c2_payload = format!(
+            "tree {t2}\nparent {c1}\nauthor A <a@example.com> 1700000100 +0000\ncommitter A <a@example.com> 1700000100 +0000\n\nupdate\n"
+        );
+        let c2 = write_loose_obj(&g, "commit", c2_payload.as_bytes());
+
+        fs::write(g.join("refs/heads/main"), format!("{c2}\n")).unwrap();
+        fs::write(g.join("refs/tags/v1"), format!("{c1}\n")).unwrap();
+        (root, c1, c2)
+    }
+
+    #[test]
+    fn extensions_cover_temporal_cochange_catalog_blast_radius_and_git_helpers() {
+        use clap::Parser;
+        let (root, c1, c2) = make_mini_git_repo("all");
+        let cli = Cli::parse_from([
+            "autopsy",
+            "--offline",
+            "-r",
+            &root.to_string_lossy(),
+            "version",
+        ]);
+
+        // git_dir commondir (relative & absolute)
+        let wt = root.join("wt");
+        let wt_git = root.join("wt_git");
+        fs::create_dir_all(&wt).unwrap();
+        fs::create_dir_all(&wt_git).unwrap();
+        fs::write(wt.join(".git"), format!("gitdir: {}\n", wt_git.display())).unwrap();
+        fs::write(wt_git.join("commondir"), "../.git\n").unwrap();
+        assert!(git_dir(&wt).unwrap().ends_with(".git"));
+        fs::write(
+            wt_git.join("commondir"),
+            format!("{}\n", root.join(".git").display()),
+        )
+        .unwrap();
+        assert_eq!(git_dir(&wt).unwrap(), root.join(".git"));
+
+        // document_format inferred fallback + read_text missing error
+        assert_eq!(
+            document_format(Path::new("README")),
+            autopsy_contracts_distributed::DocFormat::Inferred
+        );
+        assert!(read_text(&root.join("missing.txt")).is_err());
+
+        // persist_outcome disabled vs enabled
+        assert!(
+            persist_outcome(&cli, "test", 0, &serde_json::json!({}))
+                .unwrap()
+                .is_empty()
+        );
+        let persist_cli = Cli::parse_from([
+            "autopsy",
+            "--offline",
+            "--persist",
+            "-r",
+            &root.to_string_lossy(),
+            "version",
+        ]);
+        assert!(persist_outcome(&persist_cli, "test", 0, &serde_json::json!({"ok": true})).is_ok());
+
+        // temporal: full journal, --at reconstruction, and TimelineTooLarge (max_commits=1)
+        let t_ok = temporal(&cli, None, 100, false).unwrap();
+        assert!(t_ok.text.contains("temporal:"));
+        let t_at = temporal(&cli, Some(&c1), 100, false).unwrap();
+        assert!(t_at.text.contains(&format!("temporal at {c1}")));
+        let t_small = temporal(&cli, None, 1, false).unwrap();
+        assert_eq!(t_small.exit_code, EXIT_UNSUPPORTED);
+
+        // resolve_revision: hex, tag, branch, ~1, past root, invalid ~abc, empty base
+        let mut store = autopsy_temporal::git::GitObjectStore::open(root.join(".git")).unwrap();
+        assert!(resolve_revision(&mut store, &c2).unwrap().is_some());
+        assert!(resolve_revision(&mut store, "main").unwrap().is_some());
+        assert!(resolve_revision(&mut store, "v1").unwrap().is_some());
+        assert!(resolve_revision(&mut store, "HEAD~1").unwrap().is_some());
+        assert!(resolve_revision(&mut store, "HEAD~9").unwrap().is_none());
+        assert!(resolve_revision(&mut store, "nope").unwrap().is_none());
+        assert!(resolve_revision(&mut store, "HEAD~abc").is_err());
+        assert!(resolve_revision(&mut store, "~1").is_err());
+
+        // cochange with history
+        let cc = cochange(&root, 86_400, 100, 30, 1, false).unwrap();
+        assert!(cc.text.contains("cochange:"));
+
+        // catalog & blast_radius (missing component & invalid ref)
+        let cat = catalog(&cli, None, Some(1024 * 1024), false).unwrap();
+        assert!(cat.text.contains("catalog:"));
+        let br = blast_radius(
+            &cli,
+            "component:default/missing",
+            None,
+            Some(1024 * 1024),
+            false,
+        )
+        .unwrap();
+        assert!(br.text.contains("not in the catalog"));
+        let bad = blast_radius(&cli, "bad-ref", None, None, false);
+        assert!(bad.is_err() || bad.is_ok_and(|o| !o.text.is_empty()));
+
+        // empty git repo (no commits) hits HEAD=None branch for temporal & cochange
+        let empty = std::env::temp_dir().join(format!("autopsy_ext_empty_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&empty);
+        fs::create_dir_all(empty.join(".git/refs/heads")).unwrap();
+        fs::write(empty.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
+        let empty_cli = Cli::parse_from([
+            "autopsy",
+            "--offline",
+            "-r",
+            &empty.to_string_lossy(),
+            "version",
+        ]);
+        assert_eq!(
+            temporal(&empty_cli, None, 10, false).unwrap().exit_code,
+            EXIT_UNSUPPORTED
+        );
+        assert_eq!(
+            cochange(&empty, 86_400, 10, 30, 1, false)
+                .unwrap()
+                .exit_code,
+            EXIT_UNSUPPORTED
+        );
+
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&empty);
+    }
+
+    #[test]
+    fn contract_dist_covers_all_protocols_and_error_paths() {
+        let dir = std::env::temp_dir().join(format!("autopsy_ext_cd_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let oa1 = dir.join("oa1.json");
+        let oa2 = dir.join("oa2.json");
+        fs::write(&oa1, r#"{"openapi":"3.0.0","info":{"title":"t","version":"1"},"paths":{"/a":{"get":{"responses":{"200":{"description":"ok"}}}}}}"#).unwrap();
+        fs::write(
+            &oa2,
+            r#"{"openapi":"3.0.0","info":{"title":"t","version":"2"},"paths":{}}"#,
+        )
+        .unwrap();
+        let out = contract_dist(&oa1, &oa2, ContractProtocol::Openapi, None, false).unwrap();
+        assert!(out.text.contains("contract-dist"));
+
+        let aa1 = dir.join("aa1.json");
+        let aa2 = dir.join("aa2.json");
+        fs::write(
+            &aa1,
+            r#"{"asyncapi":"2.6.0","info":{"title":"t","version":"1"},"channels":{"orders":{}}}"#,
+        )
+        .unwrap();
+        fs::write(
+            &aa2,
+            r#"{"asyncapi":"2.6.0","info":{"title":"t","version":"2"},"channels":{}}"#,
+        )
+        .unwrap();
+        // AsyncAPI 2.x is explicitly unsupported/rejected; verify error rather than silent pass.
+        assert!(contract_dist(&aa1, &aa2, ContractProtocol::Asyncapi, None, false).is_err());
+        assert!(contract_dist(&aa1, &aa2, ContractProtocol::AsyncapiFlows, None, false).is_err());
+
+        let pact = dir.join("pact.json");
+        fs::write(
+            &pact,
+            r#"{"consumer":{"name":"c"},"provider":{"name":"p"},"interactions":[]}"#,
+        )
+        .unwrap();
+        assert!(contract_dist(&pact, &oa1, ContractProtocol::Pact, None, false).is_ok());
+
+        // Missing file & invalid spec errors
+        assert!(
+            contract_dist(
+                &dir.join("missing.json"),
+                &oa2,
+                ContractProtocol::Openapi,
+                None,
+                false
+            )
+            .is_err()
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

@@ -303,4 +303,74 @@ mod tests {
         let _ = OutputFormat::Json;
         fs::remove_dir_all(&root).ok();
     }
+
+    #[test]
+    fn record_suggestion_handles_corrupt_store_and_disable_flag() {
+        let root = temp_repo("corrupt");
+        let disabled = cli_at(
+            &root,
+            &["doctor", "--suggestion", "skip", "--disable-suggestion"],
+        );
+        assert!(
+            record_suggestion(&disabled, &["autopsy".to_string()], 0)
+                .unwrap()
+                .is_none()
+        );
+
+        fs::create_dir_all(root.join(".autopsy")).unwrap();
+        fs::write(root.join(".autopsy/suggestions.json"), b"{not json").unwrap();
+        let enabled = cli_at(&root, &["doctor", "--suggestion", "note"]);
+        let err = record_suggestion(&enabled, &["autopsy".to_string()], 0).unwrap_err();
+        assert!(err.to_string().contains("suggestions store unreadable"));
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
+    fn record_suggestion_covers_all_command_names() {
+        let root = temp_repo("cmds");
+        let cases: &[(&[&str], &str)] = &[
+            (&["attach", "."], "attach"),
+            (&["status"], "status"),
+            (&["analytics-report"], "analytics-report"),
+            (&["active-repo"], "active-repo"),
+            (&["events"], "events"),
+            (&["disconnect"], "disconnect"),
+            (&["baseline"], "baseline"),
+            (&["impact", "--symbol", "a"], "impact"),
+            (&["diff"], "diff"),
+            (&["verify"], "verify"),
+            (&["explain", "a"], "explain"),
+            (&["symbols"], "symbols"),
+            (&["edges", "--source", "a"], "edges"),
+            (&["map"], "map"),
+            (&["session", "list"], "session"),
+            (&["workspace", "list"], "workspace"),
+            (&["temporal"], "temporal"),
+            (&["lineage"], "lineage"),
+            (&["test-select"], "test-select"),
+            (&["contract-dist", "a.yml", "b.yml"], "contract-dist"),
+            (&["telemetry", "traces.json"], "telemetry"),
+            (&["cochange"], "cochange"),
+            (&["catalog"], "catalog"),
+            (&["blast-radius", "component:default/a"], "blast-radius"),
+            (&["tools"], "tools"),
+            (&["ui"], "ui"),
+            (&["tui"], "tui"),
+            (&["watch"], "watch"),
+            (&["version"], "version"),
+            (&["init"], "init"),
+            (&["git", "status"], "git"),
+        ];
+        for (sub, expected) in cases {
+            let mut extra = sub.to_vec();
+            extra.push("--suggestion");
+            extra.push("fix");
+            let args = cli_for(&root, &extra);
+            let cli: Cli = clap::Parser::try_parse_from(&args).unwrap();
+            let id = record_suggestion(&cli, &args, 0).unwrap().unwrap();
+            let store = load_store(&cli).unwrap();
+            assert_eq!(store.suggestions[&id].command, *expected);
+        }
+        fs::remove_dir_all(&root).ok();
+    }
 }

@@ -854,4 +854,162 @@ mod tests {
         fs::remove_dir_all(&root).ok();
         let _ = OutputFormat::Json;
     }
+
+    #[test]
+    fn session_covers_text_mode_pass_unknown_and_error_paths() {
+        let root =
+            std::env::temp_dir().join(format!("autopsy-session-edge-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+
+        let text_cli = |extra: &[&str]| -> Cli {
+            let mut args = vec![
+                "autopsy".to_string(),
+                "--repo-root".to_string(),
+                root.display().to_string(),
+                "--format".to_string(),
+                "text".to_string(),
+                "--offline".to_string(),
+            ];
+            args.extend(extra.iter().map(|s| (*s).to_string()));
+            clap::Parser::try_parse_from(&args).unwrap()
+        };
+
+        // Report with no sessions fails cleanly.
+        assert!(super::handle_session_report(&text_cli(&["session", "report"]), None).is_err());
+
+        // Start a session in text mode, record a passing verify step + show in text & json.
+        assert_eq!(
+            super::handle_session_start(&text_cli(&["session", "start"])).unwrap(),
+            EXIT_PASS
+        );
+        let sid = load_store(&cli_at_root(&root))
+            .unwrap()
+            .sessions
+            .keys()
+            .next()
+            .cloned()
+            .unwrap();
+
+        assert_eq!(
+            super::handle_session_record(
+                &text_cli(&["session", "list"]),
+                &sid,
+                vec!["verify".to_string()],
+                0,
+                Some("snap_1"),
+                Some("clean"),
+            )
+            .unwrap(),
+            EXIT_PASS
+        );
+        assert_eq!(
+            super::handle_session_show(&text_cli(&["session", "list"]), &sid).unwrap(),
+            EXIT_PASS
+        );
+        assert_eq!(
+            super::handle_session_show(&cli_at_root(&root), &sid).unwrap(),
+            EXIT_PASS
+        );
+        assert_eq!(
+            super::handle_session_list(&cli_at_root(&root)).unwrap(),
+            EXIT_PASS
+        );
+        assert_eq!(
+            super::handle_session_list(&text_cli(&["session", "list"])).unwrap(),
+            EXIT_PASS
+        );
+
+        // Close passing session in text mode -> EXIT_PASS.
+        assert_eq!(
+            super::handle_session_close(&text_cli(&["session", "list"]), &sid).unwrap(),
+            EXIT_PASS
+        );
+        // Show closed session in text mode prints receipt verdict.
+        assert_eq!(
+            super::handle_session_show(&text_cli(&["session", "list"]), &sid).unwrap(),
+            EXIT_PASS
+        );
+        // Report by explicit id in text mode.
+        assert_eq!(
+            super::handle_session_report(&text_cli(&["session", "report"]), Some(&sid)).unwrap(),
+            EXIT_PASS
+        );
+
+        // Recording on closed or missing session fails.
+        assert!(
+            super::handle_session_record(&cli_at_root(&root), &sid, vec![], 0, None, None).is_err()
+        );
+        assert!(
+            super::handle_session_record(&cli_at_root(&root), "missing", vec![], 0, None, None)
+                .is_err()
+        );
+        assert!(super::handle_session_show(&cli_at_root(&root), "missing").is_err());
+        assert!(super::handle_session_close(&cli_at_root(&root), "missing").is_err());
+        assert!(super::handle_session_report(&cli_at_root(&root), Some("missing")).is_err());
+
+        // Second session with no evidence step -> verdict "unknown", exit EXIT_ANALYSIS_ERROR.
+        assert_eq!(
+            super::handle_session_start(&cli_at_root(&root)).unwrap(),
+            EXIT_PASS
+        );
+        let sid2 = load_store(&cli_at_root(&root))
+            .unwrap()
+            .sessions
+            .keys()
+            .find(|k| *k != &sid)
+            .cloned()
+            .unwrap();
+        assert_eq!(
+            super::handle_session_record(
+                &cli_at_root(&root),
+                &sid2,
+                vec!["doctor".to_string()],
+                -1,
+                None,
+                None,
+            )
+            .unwrap(),
+            EXIT_PASS
+        );
+        assert_eq!(
+            super::handle_session_close(&cli_at_root(&root), &sid2).unwrap(),
+            EXIT_ANALYSIS_ERROR
+        );
+
+        // Third session with negative exit code on evidence step -> verdict "unknown".
+        assert_eq!(
+            super::handle_session_start(&cli_at_root(&root)).unwrap(),
+            EXIT_PASS
+        );
+        let sid3 = load_store(&cli_at_root(&root))
+            .unwrap()
+            .sessions
+            .keys()
+            .find(|k| *k != &sid && *k != &sid2)
+            .cloned()
+            .unwrap();
+        assert_eq!(
+            super::handle_session_record(
+                &cli_at_root(&root),
+                &sid3,
+                vec!["verify".to_string()],
+                -1,
+                None,
+                None,
+            )
+            .unwrap(),
+            EXIT_PASS
+        );
+        assert_eq!(
+            super::handle_session_close(&cli_at_root(&root), &sid3).unwrap(),
+            EXIT_ANALYSIS_ERROR
+        );
+
+        // Corrupt sessions.json returns Storage error.
+        fs::write(root.join(".autopsy/sessions.json"), b"{bad").unwrap();
+        assert!(load_store(&cli_at_root(&root)).is_err());
+
+        fs::remove_dir_all(&root).ok();
+    }
 }

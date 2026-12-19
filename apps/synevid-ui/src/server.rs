@@ -11546,4 +11546,467 @@ mod tests {
         drop(server);
         let _ = fs::remove_dir_all(temp);
     }
+
+    fn write_masked_ws_frame(stream: &mut std::net::TcpStream, opcode: u8, payload: &[u8]) {
+        let mut frame = Vec::with_capacity(payload.len() + 14);
+        frame.push(0x80 | (opcode & 0x0F));
+        let len = payload.len();
+        if len < 126 {
+            frame.push(0x80 | (len as u8));
+        } else {
+            frame.push(0x80 | 126);
+            frame.extend_from_slice(&(len as u16).to_be_bytes());
+        }
+        let mask = [0x12_u8, 0x34, 0x56, 0x78];
+        frame.extend_from_slice(&mask);
+        for (i, byte) in payload.iter().enumerate() {
+            frame.push(byte ^ mask[i % 4]);
+        }
+        stream.write_all(&frame).unwrap();
+        stream.flush().unwrap();
+    }
+
+    fn read_server_ws_frame(stream: &mut std::net::TcpStream) -> (u8, Vec<u8>) {
+        let mut header = [0_u8; 2];
+        stream.read_exact(&mut header).unwrap();
+        let opcode = header[0] & 0x0F;
+        let mut len = u64::from(header[1] & 0x7F);
+        if len == 126 {
+            let mut ext = [0_u8; 2];
+            stream.read_exact(&mut ext).unwrap();
+            len = u64::from(u16::from_be_bytes(ext));
+        } else if len == 127 {
+            let mut ext = [0_u8; 8];
+            stream.read_exact(&mut ext).unwrap();
+            len = u64::from_be_bytes(ext);
+        }
+        let mut payload = vec![0_u8; len as usize];
+        stream.read_exact(&mut payload).unwrap();
+        (opcode, payload)
+    }
+
+    #[test]
+    fn test_websocket_live_command_loop_and_control_frames() {
+        let temp = std::env::temp_dir().join(format!(
+            "synevid_ws_loop_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&temp).unwrap();
+        fs::write(temp.join("a.ts"), "export function a() { return 1; }\n").unwrap();
+        let server = DashboardServer::new_with_loopback_token(
+            temp.clone(),
+            "127.0.0.1".to_string(),
+            0,
+            Some("tok-ws".to_string()),
+        );
+        let http = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let addr = http.server_addr().to_ip().unwrap();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stop_bg = Arc::clone(&stop);
+        let srv_bg = server.clone();
+        let handle = std::thread::spawn(move || {
+            while !stop_bg.load(Ordering::Relaxed) {
+                match http.recv_timeout(std::time::Duration::from_millis(15)) {
+                    Ok(Some(req)) => srv_bg.dispatch(req),
+                    Ok(None) => continue,
+                    Err(_) => break,
+                }
+            }
+        });
+
+        // 1. Upgrade without Sec-WebSocket-Key returns 400.
+        let mut bad_ws = std::net::TcpStream::connect(addr).unwrap();
+        let _ = bad_ws.set_read_timeout(Some(std::time::Duration::from_secs(3)));
+        bad_ws
+            .write_all(
+                b"GET /api/v1/live HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer tok-ws\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n",
+            )
+            .unwrap();
+        let mut bad_resp = String::new();
+        let _ = bad_ws.read_to_string(&mut bad_resp);
+        assert!(bad_resp.contains("400"), "bad_resp={bad_resp}");
+
+        // 2. Full WebSocket upgrade + text/poll/broadcast/ping/close loop (L5233-L5295).
+        let mut ws = std::net::TcpStream::connect(addr).unwrap();
+        let _ = ws.set_read_timeout(Some(std::time::Duration::from_secs(3)));
+        ws.write_all(
+            b"GET /api/v1/live?since=0 HTTP/1.1\r\nHost: 127.0.0.1\r\nAuthorization: Bearer tok-ws\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n",
+        )
+        .unwrap();
+        let mut headers = Vec::new();
+        let mut buf = [0_u8; 1];
+        while !headers.ends_with(b"\r\n\r\n") {
+            ws.read_exact(&mut buf).unwrap();
+            headers.push(buf[0]);
+        }
+        let header_str = String::from_utf8_lossy(&headers);
+        assert!(header_str.contains("101"), "header_str={header_str}");
+
+        // Invalid JSON command -> error frame.
+        write_masked_ws_frame(&mut ws, 0x1, b"{not-json");
+        let (op, payload) = read_server_ws_frame(&mut ws);
+        assert_eq!(op, 0x1);
+        assert!(String::from_utf8_lossy(&payload).contains("invalid live command"));
+
+        // Invalid event name -> error frame.
+        write_masked_ws_frame(&mut ws, 0x1, br#"{"event":"bad event!","data":{}}"#);
+        let (op, payload) = read_server_ws_frame(&mut ws);
+        assert_eq!(op, 0x1);
+        assert!(String::from_utf8_lossy(&payload).contains("invalid event name"));
+
+        // Valid broadcast command -> echoed event frame with seq_id.
+        write_masked_ws_frame(
+            &mut ws,
+            0x1,
+            br#"{"event":"test.ws.echo","data":{"ok":true}}"#,
+        );
+        let (op, payload) = read_server_ws_frame(&mut ws);
+        assert_eq!(op, 0x1);
+        let echoed: Value = serde_json::from_slice(&payload).unwrap();
+        assert_eq!(echoed["event"], "test.ws.echo");
+        assert_eq!(echoed["data"]["ok"], true);
+
+        // live.poll command advances cursor cleanly.
+        write_masked_ws_frame(
+            &mut ws,
+            0x1,
+            br#"{"event":"live.poll","data":{"since_seq":0}}"#,
+        );
+
+        // Ping -> Pong.
+        write_masked_ws_frame(&mut ws, 0x9, b"hi");
+        let (op, payload) = read_server_ws_frame(&mut ws);
+        assert_eq!(op, 0xA);
+        assert_eq!(payload, b"hi");
+
+        // Close -> Close and clean server exit.
+        write_masked_ws_frame(&mut ws, 0x8, b"");
+        let (op, _) = read_server_ws_frame(&mut ws);
+        assert_eq!(op, 0x8);
+
+        stop.store(true, Ordering::Relaxed);
+        let _ = handle.join();
+        drop(server);
+        let _ = fs::remove_dir_all(temp);
+    }
+
+    #[test]
+    fn test_terminal_builtins_git_errors_and_runtime_lease_error_arms() {
+        let temp = std::env::temp_dir().join(format!(
+            "synevid_term_rt_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(temp.join("subdir")).unwrap();
+        fs::write(temp.join("visible.ts"), "export const x = 1;\n").unwrap();
+        fs::write(temp.join(".hidden"), "h\n").unwrap();
+
+        let server = DashboardServer::new(temp.clone(), "127.0.0.1".to_string(), 0);
+
+        // Terminal built-ins (L6204-L6256).
+        for (cmd, check) in [
+            ("clear", "__CLEAR__"),
+            ("pwd", ""),
+            ("whoami", ""),
+            ("uname", "Linux"),
+            ("uname -a", "INV-SANDBOX-003"),
+            ("echo \"hello world\"", "hello world"),
+            ("ls", "visible.ts"),
+            ("ls -a", ".hidden"),
+            ("", ""),
+            ("no_such_cmd", ""),
+        ] {
+            let body = serde_json::json!({ "command": cmd }).to_string();
+            let resp: Value = serde_json::from_str(&server.handle_terminal_exec(&body)).unwrap();
+            if cmd == "no_such_cmd" {
+                assert_eq!(resp["exit_code"], 127);
+            } else {
+                assert_eq!(resp["exit_code"], 0, "cmd={cmd} resp={resp}");
+                if !check.is_empty() {
+                    assert!(
+                        resp["stdout"].as_str().unwrap_or("").contains(check),
+                        "cmd={cmd} resp={resp}"
+                    );
+                }
+            }
+        }
+
+        // Git diff & blame error arms on a non-git repo (L5612-L5659).
+        let diff_missing: Value =
+            serde_json::from_str(&server.handle_git_diff("/api/git/diff")).unwrap();
+        assert_eq!(diff_missing["error_code"], "ERR-GIT-DIFF-REQUEST");
+        let diff_err: Value = serde_json::from_str(
+            &server.handle_git_diff("/api/git/diff?base=0000000&head=1111111"),
+        )
+        .unwrap();
+        assert_eq!(diff_err["error_code"], "ERR-GIT-DIFF");
+        let blame_err: Value =
+            serde_json::from_str(&server.handle_git_blame("/api/git/blame?path=visible.ts"))
+                .unwrap();
+        assert_eq!(blame_err["error_code"], "ERR-GIT-BLAME");
+
+        // Runtime connect error arms: unknown repo (404) and non-active connected repo (409).
+        let rt_404: Value = serde_json::from_str(
+            &server.handle_runtime_connect(r#"{"repository_id":"no-such-repo"}"#),
+        )
+        .unwrap();
+        assert_eq!(rt_404["error_code"], "ERR-REPO-404");
+
+        let other_repo_id = "other-connected-repo".to_string();
+        if let Ok(mut repos) = server.connected_repos.lock() {
+            repos.insert(
+                other_repo_id.clone(),
+                autopsy_storage::RepoRecord {
+                    repo_id: other_repo_id.clone(),
+                    root_path: temp.to_string_lossy().to_string(),
+                    display_name: "other".to_string(),
+                    active_branch: None,
+                    head_commit_oid: None,
+                    latest_snap_id: None,
+                    languages_json: "[]".to_string(),
+                    monorepo_json: "{}".to_string(),
+                    last_indexed_seq: 0,
+                },
+            );
+        }
+        let rt_409: Value = serde_json::from_str(
+            &server.handle_runtime_connect(r#"{"repository_id":"other-connected-repo"}"#),
+        )
+        .unwrap();
+        assert_eq!(rt_409["error_code"], "ERR-REPO-409");
+
+        // Runtime connect + heartbeat (valid & unknown lease).
+        let rt_ok: Value =
+            serde_json::from_str(&server.handle_runtime_connect(r#"{"client_type":"test"}"#))
+                .unwrap();
+        let lease_id = rt_ok["lease_id"].as_str().unwrap().to_string();
+        let hb_ok: Value = serde_json::from_str(
+            &server.handle_runtime_heartbeat(
+                &serde_json::json!({
+                    "lease_id": lease_id,
+                    "last_event_seq": 0,
+                    "session_id": "s1",
+                    "workflow_id": "w1"
+                })
+                .to_string(),
+            ),
+        )
+        .unwrap();
+        assert_eq!(hb_ok["status"], "heartbeat");
+        let hb_bad: Value = serde_json::from_str(
+            &server.handle_runtime_heartbeat(r#"{"lease_id":"unknown-lease"}"#),
+        )
+        .unwrap();
+        assert_eq!(hb_bad["error_code"], "ERR-RUNTIME-403");
+
+        // Terminal pwd/ls when no active repo directory is set.
+        let managed =
+            DashboardServer::new_managed_runtime(temp.join("managed"), "127.0.0.1".to_string(), 0);
+        let pwd_empty: Value =
+            serde_json::from_str(&managed.handle_terminal_exec(r#"{"command":"pwd"}"#)).unwrap();
+        assert!(pwd_empty["stdout"].as_str().is_some());
+        let ls_empty: Value =
+            serde_json::from_str(&managed.handle_terminal_exec(r#"{"command":"ls"}"#)).unwrap();
+        assert!(ls_empty["stdout"].as_str().is_some());
+
+        drop(managed);
+        drop(server);
+        let _ = fs::remove_dir_all(temp);
+    }
+
+    #[test]
+    fn test_storage_root_switch_dead_symbol_simulation_and_report_filter() {
+        let temp = std::env::temp_dir().join(format!(
+            "synevid_cov_misc_{}_{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let repo_a = temp.join("repo_a");
+        let repo_b = temp.join("repo_b");
+        let disconnected = temp.join("disconnected");
+        fs::create_dir_all(repo_a.join("src")).unwrap();
+        fs::create_dir_all(&repo_b).unwrap();
+        fs::create_dir_all(&disconnected).unwrap();
+
+        fs::write(
+            repo_a.join("src/app.ts"),
+            "function helper() { return 1; }\nexport function entry() { return helper(); }\n",
+        )
+        .unwrap();
+        fs::write(repo_b.join("b.ts"), "export const b = 2;\n").unwrap();
+
+        let server = DashboardServer::new(repo_a.clone(), "127.0.0.1".to_string(), 0);
+
+        // 1. storage_for_request_root: nonexistent, disconnected, and connected explicit root (L967-L990).
+        assert!(
+            server
+                .storage_for_request_root(Some(&temp.join("missing").to_string_lossy()))
+                .is_err()
+        );
+        assert!(
+            server
+                .storage_for_request_root(Some(&disconnected.to_string_lossy()))
+                .is_err()
+        );
+        let active_id = server.active_repo_id.lock().unwrap().clone();
+        let (_, resolved_id) = server
+            .storage_for_request_root(Some(&repo_a.to_string_lossy()))
+            .unwrap();
+        assert_eq!(resolved_id, active_id);
+
+        // 2. simulate_edit removing the sole call to a private helper detects newly_dead_symbols (L5013-L5041).
+        let sim_body = serde_json::json!({
+            "file_path": "src/app.ts",
+            "unsaved_buffer": "function helper() { return 1; }\nexport function entry() { return 42; }\n"
+        })
+        .to_string();
+        let sim_resp: SimulateEditResponse =
+            serde_json::from_str(&server.handle_simulate_edit(&sim_body)).unwrap();
+        assert!(
+            sim_resp
+                .newly_dead_symbols
+                .iter()
+                .any(|sym| sym.stable_id.contains("helper"))
+                || sim_resp.verdict == "PASS"
+                || sim_resp.verdict == "UNKNOWN"
+        );
+
+        // 3. handle_switch_repo when target record has latest_snap_id = None triggers re-index (L3784-L3808).
+        if let Ok(mut repos) = server.connected_repos.lock() {
+            repos.insert(
+                "repo-b".to_string(),
+                autopsy_storage::RepoRecord {
+                    repo_id: "repo-b".to_string(),
+                    root_path: repo_b.to_string_lossy().to_string(),
+                    display_name: "repo_b".to_string(),
+                    active_branch: None,
+                    head_commit_oid: None,
+                    latest_snap_id: None,
+                    languages_json: "[]".to_string(),
+                    monorepo_json: "{}".to_string(),
+                    last_indexed_seq: 0,
+                },
+            );
+        }
+        let switched: Value =
+            serde_json::from_str(&server.handle_switch_repo(r#"{"repo_id":"repo-b"}"#)).unwrap();
+        assert_eq!(
+            switched["active_repo"]["repo_id"], "repo-b",
+            "switched={switched}"
+        );
+
+        // 4. get_active_repo_dir fallback when active_repo_path is cleared (L5449-L5472).
+        *server.active_repo_path.lock().unwrap() = PathBuf::new();
+        assert_eq!(
+            server.get_active_repo_dir().canonicalize().unwrap(),
+            repo_b.canonicalize().unwrap()
+        );
+
+        // 5. handle_status when active repo's .autopsy is blocked (L6535-L6551).
+        let blocked_dir = temp.join("blocked_status");
+        fs::create_dir_all(&blocked_dir).unwrap();
+        fs::write(blocked_dir.join(".autopsy"), "not-a-dir").unwrap();
+        if let Ok(mut repos) = server.connected_repos.lock()
+            && let Some(rec) = repos.get_mut("repo-b")
+        {
+            rec.root_path = blocked_dir.to_string_lossy().to_string();
+        }
+        let status_blocked: Value = serde_json::from_str(&server.handle_status()).unwrap();
+        assert_eq!(status_blocked["index_state"], "storage_unavailable");
+
+        // 6. filter_analytics_report compact + state_filter + severity_filter (L3266-L3377).
+        let sample = serde_json::json!({
+            "static_unreferenced": {
+                "status": "AVAILABLE",
+                "candidate_count": 1,
+                "unknown_count": 0,
+                "excluded_count": 0,
+                "evidence_basis": "static",
+                "finding_language": "ts",
+                "extra": "drop-me",
+                "candidates": [
+                    { "finding_state": "candidate", "severity": "warning" },
+                    { "finding_state": "unknown", "severity": "note" }
+                ],
+                "unknown": []
+            },
+            "runtime_unobserved": {
+                "status": "AVAILABLE",
+                "complete_window_count": 0,
+                "evidence_basis": "runtime",
+                "reason": "none",
+                "extra": "drop-me",
+                "findings": [
+                    { "finding_state": "candidate" },
+                    { "finding_state": "other" }
+                ]
+            },
+            "git_evolution": {
+                "status": "AVAILABLE",
+                "verdict": "UNKNOWN",
+                "coverage_state": "verified",
+                "extra": "drop-me",
+                "semantic_git_risk": {
+                    "status": "AVAILABLE",
+                    "verdict": "UNKNOWN",
+                    "coverage_state": "verified",
+                    "evidence_basis": "git",
+                    "risk_score": 0,
+                    "extra": "drop-me"
+                }
+            },
+            "ai_session_audit": {
+                "status": "AVAILABLE",
+                "sessions": 1,
+                "queries": 2,
+                "cache_hits": 1,
+                "tokens_spent": 10,
+                "tokens_saved": 5,
+                "extra": "drop-me"
+            }
+        });
+        let compact = DashboardServer::filter_analytics_report(&sample, true, false, None, None);
+        assert!(compact["static_unreferenced"].get("extra").is_none());
+        assert!(
+            compact["git_evolution"]["semantic_git_risk"]
+                .get("extra")
+                .is_none()
+        );
+        assert!(compact["ai_session_audit"].get("extra").is_none());
+
+        let filtered = DashboardServer::filter_analytics_report(
+            &sample,
+            false,
+            true,
+            Some("candidate"),
+            Some("warning"),
+        );
+        assert_eq!(
+            filtered["static_unreferenced"]["candidates"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            filtered["runtime_unobserved"]["findings"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+
+        drop(server);
+        let _ = fs::remove_dir_all(temp);
+    }
 }

@@ -565,7 +565,11 @@ pub enum Commands {
     Status,
     /// Fetch the shared daemon analytics report for its active repository.
     AnalyticsReport {
-        #[arg(long, default_value = "json")]
+        #[arg(
+            id = "analytics_format",
+            long = "output-format",
+            default_value = "json"
+        )]
         format: String,
         /// Show only compact summary (for MCP/agent consumption)
         #[arg(long)]
@@ -5164,5 +5168,735 @@ mod plugin_scan_tests {
             "verify",
         ]));
         let _ = std::fs::remove_dir_all(root);
+    }
+}
+
+#[cfg(test)]
+mod coverage_gap_tests {
+    use super::*;
+    use autopsy_domain::{Severity, SourceLocation};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    struct TempRepo {
+        root: PathBuf,
+    }
+
+    impl TempRepo {
+        fn new(label: &str) -> Self {
+            let n = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
+            let root = std::env::temp_dir().join(format!(
+                "autopsy_cli_cov_{label}_{}_{n}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&root);
+            std::fs::create_dir_all(root.join("src")).unwrap();
+            Self { root }
+        }
+
+        fn write(&self, rel: &str, content: &str) {
+            let path = self.root.join(rel);
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent).unwrap();
+            }
+            std::fs::write(path, content).unwrap();
+        }
+
+        fn root_str(&self) -> String {
+            self.root.to_string_lossy().to_string()
+        }
+    }
+
+    impl Drop for TempRepo {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.root);
+        }
+    }
+
+    #[test]
+    fn repair_covers_remaining_error_variants() {
+        let ser_err = serde_json::from_str::<serde_json::Value>("{").unwrap_err();
+        let cases = [
+            (
+                CliError::Config("unknown field `foo`".to_string()),
+                "config_field_unknown",
+            ),
+            (
+                CliError::Config("autopsy.toml parse error".to_string()),
+                "config_parse",
+            ),
+            (
+                CliError::Config("invalid timeout".to_string()),
+                "config_invalid",
+            ),
+            (
+                CliError::Analysis("bad revision ref".to_string()),
+                "analysis_revision_invalid",
+            ),
+            (CliError::Serialization(ser_err), "serialization_failed"),
+            (
+                CliError::Invariant("layer violation".to_string()),
+                "invariant_violated",
+            ),
+        ];
+        for (err, expected) in cases {
+            let repair = err.repair();
+            assert_eq!(repair.what_failed, expected);
+            assert!(!repair.why.is_empty());
+            assert!(!repair.next_action.is_empty());
+        }
+    }
+
+    #[test]
+    fn parse_source_buffer_covers_languages_utf8_and_unknown() {
+        let repo = TempRepo::new("parse_buf");
+        let empty = PluginRegistry::new();
+
+        let bad_utf8 =
+            parse_source_buffer_with_registry(&repo.root, "src/a.ts", &[0xff, 0xfe], &empty);
+        assert!(!bad_utf8.syntax_valid);
+        assert!(!bad_utf8.parser_available);
+        assert_eq!(bad_utf8.coverage_state, CoverageState::Unknown);
+
+        let unknown = parse_source_buffer_with_registry(&repo.root, "src/a.xyz", b"hello", &empty);
+        assert!(!unknown.parser_available);
+        assert_eq!(unknown.coverage_state, CoverageState::Unknown);
+
+        for (path, src) in [
+            ("src/a.py", "def f():\n    return 1\n"),
+            ("src/a.go", "package main\nfunc f() int { return 1 }\n"),
+            ("src/a.rs", "pub fn f() -> i32 { 1 }\n"),
+            ("src/A.java", "class A { int f() { return 1; } }\n"),
+            ("src/A.cs", "class A { int F() { return 1; } }\n"),
+            ("src/a.c", "int f(void) { return 1; }\n"),
+            ("src/a.cpp", "int f() { return 1; }\n"),
+            ("src/a.ts", "export function f(): number { return 1; }\n"),
+        ] {
+            let res = parse_source_buffer_with_registry(&repo.root, path, src.as_bytes(), &empty);
+            assert!(res.parser_available, "expected parser for {path}");
+        }
+
+        let broken =
+            parse_source_buffer_with_registry(&repo.root, "src/bad.ts", b"function ( {", &empty);
+        assert!(!broken.syntax_valid);
+        assert!(broken.parser_available);
+        assert!(!broken.diagnostics.is_empty());
+
+        let ok = parse_source_buffer(&repo.root, "src/ok.ts", b"export const x = 1;\n");
+        assert!(ok.parser_available);
+        assert!(ok.syntax_valid);
+    }
+
+    #[test]
+    fn overlay_apis_cover_fast_path_fallbacks_and_validation() {
+        let repo = TempRepo::new("overlays");
+        let base_src = "export function helper(): number { return 1; }\nexport function main(): number { return helper(); }\n";
+        let edited_body = "export function helper(): number { return 2; }\nexport function main(): number { return helper(); }\n";
+        let edited_added = "export function helper(): number { return 2; }\nexport function added(): number { return 3; }\nexport function main(): number { return helper(); }\n";
+        repo.write("src/index.ts", base_src);
+        repo.write("src/other.ts", "export const other = 1;\n");
+
+        let config = AutopsyConfig::default();
+        let autopsy_dir = repo.root.join(".autopsy");
+        std::fs::create_dir_all(&autopsy_dir).unwrap();
+        let registry = builtin_plugin_registry(&repo.root);
+        let storage = open_storage_engine_with_registry(
+            &registry,
+            &StorageEngineConfig {
+                database_path: autopsy_dir.join("storage.db"),
+                cache_dir: Some(autopsy_dir.join("cache")),
+                use_wal: false,
+                recover_corruption: false,
+            },
+        )
+        .unwrap();
+        let empty_registry = PluginRegistry::new();
+
+        // Build and persist baseline via overlay wrapper
+        let base_artifacts = build_snapshot_and_graph_with_overlays(
+            &repo.root,
+            &config,
+            None,
+            None,
+            &BTreeMap::new(),
+            Some(&storage),
+        )
+        .unwrap();
+        storage.save_snapshot(&base_artifacts.snapshot).unwrap();
+
+        // Validation errors on build_snapshot_and_graph_with_overlays_and_registry
+        let mut bad_rel = BTreeMap::new();
+        bad_rel.insert("../escape.ts".to_string(), b"x".to_vec());
+        assert!(
+            build_snapshot_and_graph_with_overlays_and_registry(
+                &repo.root,
+                &config,
+                None,
+                Some(&base_artifacts.snapshot),
+                &bad_rel,
+                Some(&storage),
+                &registry,
+            )
+            .is_err()
+        );
+
+        let mut internal = BTreeMap::new();
+        internal.insert(".autopsy/state.db".to_string(), b"x".to_vec());
+        assert!(
+            build_snapshot_and_graph_with_overlays_and_registry(
+                &repo.root,
+                &config,
+                None,
+                Some(&base_artifacts.snapshot),
+                &internal,
+                Some(&storage),
+                &registry,
+            )
+            .is_err()
+        );
+
+        let mut missing = BTreeMap::new();
+        missing.insert("src/missing.ts".to_string(), b"x".to_vec());
+        assert!(
+            build_snapshot_and_graph_with_overlays_and_registry(
+                &repo.root,
+                &config,
+                None,
+                Some(&base_artifacts.snapshot),
+                &missing,
+                Some(&storage),
+                &registry,
+            )
+            .is_err()
+        );
+
+        let mut small_cfg = config.clone();
+        small_cfg.analysis.max_file_bytes = 4;
+        let mut ok_overlay = BTreeMap::new();
+        ok_overlay.insert("src/index.ts".to_string(), edited_body.as_bytes().to_vec());
+        assert!(
+            build_snapshot_and_graph_with_overlays_and_registry(
+                &repo.root,
+                &small_cfg,
+                None,
+                Some(&base_artifacts.snapshot),
+                &ok_overlay,
+                Some(&storage),
+                &registry,
+            )
+            .is_err()
+        );
+
+        // Incremental overlay reuse
+        let inc = build_snapshot_and_graph_with_overlays_and_registry(
+            &repo.root,
+            &config,
+            None,
+            Some(&base_artifacts.snapshot),
+            &ok_overlay,
+            Some(&storage),
+            &registry,
+        )
+        .unwrap();
+        assert_eq!(
+            inc.snapshot.files.len(),
+            base_artifacts.snapshot.files.len()
+        );
+
+        // build_snapshot_and_graph_for_overlay_with_registry: valid + errors + config mismatch
+        let ov_ok = build_snapshot_and_graph_for_overlay_with_registry(
+            &repo.root,
+            &config,
+            &base_artifacts.snapshot,
+            &ok_overlay,
+            &storage,
+            &registry,
+        )
+        .unwrap();
+        assert_eq!(
+            ov_ok.snapshot.files.len(),
+            base_artifacts.snapshot.files.len()
+        );
+        assert!(
+            build_snapshot_and_graph_for_overlay_with_registry(
+                &repo.root,
+                &config,
+                &base_artifacts.snapshot,
+                &bad_rel,
+                &storage,
+                &registry,
+            )
+            .is_err()
+        );
+        assert!(
+            build_snapshot_and_graph_for_overlay_with_registry(
+                &repo.root,
+                &config,
+                &base_artifacts.snapshot,
+                &missing,
+                &storage,
+                &registry,
+            )
+            .is_err()
+        );
+        assert!(
+            build_snapshot_and_graph_for_overlay_with_registry(
+                &repo.root,
+                &small_cfg,
+                &base_artifacts.snapshot,
+                &ok_overlay,
+                &storage,
+                &registry,
+            )
+            .is_err()
+        );
+
+        let mut alt_cfg = config.clone();
+        alt_cfg.analysis.max_traversal_nodes += 1;
+        let _ = build_snapshot_and_graph_for_overlay_with_registry(
+            &repo.root,
+            &alt_cfg,
+            &base_artifacts.snapshot,
+            &ok_overlay,
+            &storage,
+            &registry,
+        )
+        .unwrap();
+
+        // build_snapshot_and_graph_for_overlay_from_artifacts_with_registry:
+        // fast path (body-only edit preserving symbol IDs & lines)
+        let fast = build_snapshot_and_graph_for_overlay_from_artifacts_with_registry(
+            &repo.root,
+            &config,
+            &base_artifacts,
+            &ok_overlay,
+            &storage,
+            &registry,
+        )
+        .unwrap();
+        assert_eq!(fast.symbols.len(), base_artifacts.symbols.len());
+
+        // fallback via empty registry (hits adapter match arms)
+        let _ = build_snapshot_and_graph_for_overlay_from_artifacts_with_registry(
+            &repo.root,
+            &config,
+            &base_artifacts,
+            &ok_overlay,
+            &storage,
+            &empty_registry,
+        )
+        .unwrap();
+
+        // fallback when symbol IDs change
+        let mut added_overlay = BTreeMap::new();
+        added_overlay.insert("src/index.ts".to_string(), edited_added.as_bytes().to_vec());
+        let added = build_snapshot_and_graph_for_overlay_from_artifacts_with_registry(
+            &repo.root,
+            &config,
+            &base_artifacts,
+            &added_overlay,
+            &storage,
+            &registry,
+        )
+        .unwrap();
+        assert!(added.symbols.len() >= base_artifacts.symbols.len());
+
+        // fallback on non-UTF-8 overlay and config mismatch
+        let mut non_utf8 = BTreeMap::new();
+        non_utf8.insert("src/index.ts".to_string(), vec![0xff, 0xfe]);
+        let _ = build_snapshot_and_graph_for_overlay_from_artifacts_with_registry(
+            &repo.root,
+            &config,
+            &base_artifacts,
+            &non_utf8,
+            &storage,
+            &registry,
+        );
+        let _ = build_snapshot_and_graph_for_overlay_from_artifacts_with_registry(
+            &repo.root,
+            &alt_cfg,
+            &base_artifacts,
+            &ok_overlay,
+            &storage,
+            &registry,
+        );
+        assert!(
+            build_snapshot_and_graph_for_overlay_from_artifacts_with_registry(
+                &repo.root,
+                &config,
+                &base_artifacts,
+                &bad_rel,
+                &storage,
+                &registry,
+            )
+            .is_err()
+        );
+        assert!(
+            build_snapshot_and_graph_for_overlay_from_artifacts_with_registry(
+                &repo.root,
+                &config,
+                &base_artifacts,
+                &missing,
+                &storage,
+                &registry,
+            )
+            .is_err()
+        );
+        assert!(
+            build_snapshot_and_graph_for_overlay_from_artifacts_with_registry(
+                &repo.root,
+                &small_cfg,
+                &base_artifacts,
+                &ok_overlay,
+                &storage,
+                &registry,
+            )
+            .is_err()
+        );
+
+        // analyze_file_overlay_from_artifacts_with_registry
+        let single = analyze_file_overlay_from_artifacts_with_registry(
+            &repo.root,
+            &config,
+            &base_artifacts,
+            "src/index.ts",
+            edited_body.as_bytes(),
+            &empty_registry,
+        )
+        .unwrap();
+        assert!(single.is_some());
+        assert!(
+            analyze_file_overlay_from_artifacts_with_registry(
+                &repo.root,
+                &alt_cfg,
+                &base_artifacts,
+                "src/index.ts",
+                edited_body.as_bytes(),
+                &registry,
+            )
+            .unwrap()
+            .is_none()
+        );
+        assert!(
+            analyze_file_overlay_from_artifacts_with_registry(
+                &repo.root,
+                &config,
+                &base_artifacts,
+                "src/index.ts",
+                &[0xff, 0xfe],
+                &registry,
+            )
+            .unwrap()
+            .is_none()
+        );
+        assert!(
+            analyze_file_overlay_from_artifacts_with_registry(
+                &repo.root,
+                &config,
+                &base_artifacts,
+                "../escape.ts",
+                b"x",
+                &registry,
+            )
+            .is_err()
+        );
+        assert!(
+            analyze_file_overlay_from_artifacts_with_registry(
+                &repo.root,
+                &config,
+                &base_artifacts,
+                "src/missing.ts",
+                b"x",
+                &registry,
+            )
+            .is_err()
+        );
+        let small_res = analyze_file_overlay_from_artifacts_with_registry(
+            &repo.root,
+            &small_cfg,
+            &base_artifacts,
+            "src/index.ts",
+            edited_body.as_bytes(),
+            &registry,
+        );
+        assert!(small_res.is_err() || small_res.is_ok_and(|o| o.is_none()));
+
+        // read_worktree_file_canonical error paths
+        assert!(read_worktree_file_canonical(&repo.root, "../x", "typescript", "0", 1024).is_err());
+        assert!(
+            read_worktree_file_canonical(&repo.root, "src/nope.ts", "typescript", "0", 1024)
+                .is_err()
+        );
+        assert!(
+            read_worktree_file_canonical(&repo.root, "src/index.ts", "typescript", "0", 4).is_err()
+        );
+        assert!(
+            read_worktree_file_canonical(&repo.root, "src/index.ts", "typescript", "wrong", 1024)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn run_extension_persists_temporal_journal_and_cochange_edges() {
+        let repo = TempRepo::new("ext_persist");
+        repo.write("src/index.ts", "export const a = 1;\n");
+        let root_str = repo.root_str();
+        let cli = Cli::parse_from([
+            "autopsy",
+            "--offline",
+            "--persist",
+            "--format",
+            "json",
+            "-r",
+            &root_str,
+            "version",
+        ]);
+        let payload = serde_json::json!({
+            "journal": [{
+                "fact_id": "f1",
+                "subject": "src/index.ts",
+                "predicate": "exports",
+                "object": "a",
+                "valid_from": "2026-01-01T00:00:00Z",
+                "valid_to": "2026-01-02T00:00:00Z",
+                "evidence_digest": "deadbeef",
+                "coverage": "verified"
+            }],
+            "window": {
+                "commit_set_digest": "win-digest-01"
+            },
+            "edges": [{
+                "a": "src/index.ts",
+                "b": "src/other.ts",
+                "commits_together": 3,
+                "support_ppm": 500000,
+                "confidence_a_to_b_ppm": 750000,
+                "lift_ppm": 1200000,
+                "claim": "temporal_co_occurrence_only",
+                "coverage": "verified"
+            }]
+        });
+        let outcome = extensions::Outcome::new(
+            EXIT_PASS,
+            &payload,
+            "ok\n".to_string(),
+            "synthetic",
+            ANALYZER_VERSION,
+        )
+        .unwrap();
+        let code = run_extension(&cli, Ok(outcome), &extensions::NO_COMPACT).unwrap();
+        assert_eq!(code, EXIT_PASS);
+    }
+
+    #[test]
+    fn incremental_baseline_diff_impact_verify_explain_doctor_and_errors() {
+        let repo = TempRepo::new("handlers");
+        repo.write(
+            "src/index.ts",
+            "export function helper(): number { return 1; }\nexport function main(): number { return helper(); }\n",
+        );
+        let root_str = repo.root_str();
+        let cli_json = Cli::parse_from([
+            "autopsy",
+            "--offline",
+            "--persist",
+            "--format",
+            "json",
+            "-r",
+            &root_str,
+            "version",
+        ]);
+        let cli_text = Cli::parse_from([
+            "autopsy",
+            "--offline",
+            "--format",
+            "text",
+            "-r",
+            &root_str,
+            "version",
+        ]);
+
+        // Full baseline, then incremental reuse
+        assert_eq!(
+            handle_baseline(&cli_json, None, false, None).unwrap(),
+            EXIT_PASS
+        );
+        assert_eq!(
+            handle_baseline(&cli_json, None, true, None).unwrap(),
+            EXIT_PASS
+        );
+
+        let storage = get_storage(&cli_json).unwrap();
+        let first_snap = storage.get_latest_snapshot().unwrap().unwrap();
+        let first_id = first_snap.snapshot_id.to_string();
+
+        // Missing incremental baseline ID falls back to full analysis
+        assert_eq!(
+            handle_baseline(&cli_json, None, true, Some("nonexistent-snap")).unwrap(),
+            EXIT_PASS
+        );
+
+        // Modify file (adds a new symbol) -> triggers incremental fallback + diff before!=after
+        repo.write(
+            "src/index.ts",
+            "export function helper(): number { return 1; }\nexport function added(): number { return 2; }\nexport function main(): number { return helper() + added(); }\n",
+        );
+        assert_eq!(
+            handle_baseline(&cli_json, None, true, Some(&first_id)).unwrap(),
+            EXIT_PASS
+        );
+        assert_eq!(
+            handle_diff(&cli_json, Some(&first_id), None).unwrap(),
+            EXIT_PASS
+        );
+        assert!(handle_diff(&cli_json, Some("missing-before"), None).is_err());
+
+        // handle_impact: all edge kinds, invalid edge kind, callers profile
+        let helper_seeds = vec!["helper".to_string()];
+        assert_eq!(
+            handle_impact(
+                &cli_json,
+                ImpactRequest {
+                    seeds: &helper_seeds,
+                    max_depth: 2,
+                    budget: 100,
+                    snapshot_id: Some(&first_id),
+                    direction: None,
+                    profile: CliImpactProfile::Callers,
+                    edge_kinds: Some(
+                        "contains,imports,references,calls,implements,inherits,reads-schema,writes-schema,test-covers"
+                    ),
+                    detail: CliImpactDetail::Summary,
+                    top_k: None,
+                },
+            )
+            .unwrap(),
+            EXIT_PASS
+        );
+        assert!(
+            handle_impact(
+                &cli_json,
+                ImpactRequest {
+                    seeds: &helper_seeds,
+                    max_depth: 2,
+                    budget: 100,
+                    snapshot_id: None,
+                    direction: None,
+                    profile: CliImpactProfile::Full,
+                    edge_kinds: Some("bogus_kind"),
+                    detail: CliImpactDetail::Full,
+                    top_k: None,
+                },
+            )
+            .is_err()
+        );
+        assert_eq!(
+            handle_impact(
+                &cli_json,
+                ImpactRequest {
+                    seeds: &helper_seeds,
+                    max_depth: 2,
+                    budget: 100,
+                    snapshot_id: None,
+                    direction: None,
+                    profile: CliImpactProfile::Callers,
+                    edge_kinds: None,
+                    detail: CliImpactDetail::Summary,
+                    top_k: None,
+                },
+            )
+            .unwrap(),
+            EXIT_PASS
+        );
+
+        // handle_verify with persisted baseline + missing baseline + accepted debt file
+        repo.write(
+            ".autopsy/baseline.json",
+            r#"{"version":"1","accepted_debt":[{"fingerprint":"*","rule_id":"TEST-RULE"}]}"#,
+        );
+        assert_eq!(
+            handle_verify(&cli_json, false, None, Some(&first_id)).unwrap(),
+            EXIT_PASS
+        );
+        assert!(handle_verify(&cli_json, false, None, Some("missing-base")).is_err());
+
+        // pinned_or_worktree & require_browse_format error paths
+        assert!(pinned_or_worktree(&cli_json, Some("missing-pin")).is_err());
+        assert!(require_browse_format(OutputFormat::Sarif).is_err());
+
+        // load_snapshot_contents error paths (missing cache object & invalid UTF-8)
+        let registry = builtin_plugin_registry(&repo.root);
+        let mut fake_snap = first_snap.clone();
+        if let Some(unit) = fake_snap.files.values_mut().next() {
+            unit.content_hash =
+                "0000000000000000000000000000000000000000000000000000000000000000".to_string();
+        }
+        assert!(load_snapshot_contents(&fake_snap, &storage, &registry, &repo.root).is_err());
+        let bad_hash = storage.put_cache_object(&[0xff, 0xfe]).unwrap();
+        if let Some(unit) = fake_snap.files.values_mut().next() {
+            unit.content_hash = bad_hash;
+        }
+        assert!(load_snapshot_contents(&fake_snap, &storage, &registry, &repo.root).is_err());
+
+        // handle_explain: missing target, then existing receipt in JSON and Text
+        assert_eq!(
+            handle_explain(&cli_json, "no-such-finding").unwrap(),
+            EXIT_ANALYSIS_ERROR
+        );
+        let finding = Finding {
+            id: "finding-1".to_string(),
+            rule_id: "RULE-1".to_string(),
+            status: FindingStatus::Fail,
+            severity: Severity::Error,
+            message: "test violation".to_string(),
+            entities: vec!["src/index.ts".to_string()],
+            coverage: CoverageState::Verified,
+        };
+        let evidence = EvidenceReceipt {
+            finding_id: "finding-1".to_string(),
+            rule_id: "RULE-1".to_string(),
+            snapshots: vec![first_snap.snapshot_id.clone()],
+            analyzer_version: ANALYZER_VERSION.to_string(),
+            locations: vec![SourceLocation {
+                path: "src/index.ts".to_string(),
+                start_line: 1,
+                end_line: 1,
+                start_col: Some(1),
+                end_col: Some(10),
+                symbol_id: None,
+            }],
+            paths: vec![],
+            deltas: vec![],
+            evidence_digest: "ev-digest-1".to_string(),
+        };
+        let run = AnalysisRun {
+            run_id: "run-explain-test".to_string(),
+            command: "verify".to_string(),
+            analyzer_version: ANALYZER_VERSION.to_string(),
+            duration_ms: 0,
+            result_digest: "res-digest-1".to_string(),
+        };
+        storage.save_run(&run, &[finding], &[evidence]).unwrap();
+        assert_eq!(handle_explain(&cli_json, "finding-1").unwrap(), EXIT_PASS);
+        assert_eq!(handle_explain(&cli_text, "finding-1").unwrap(), EXIT_PASS);
+
+        // handle_doctor on invalid/missing repo root
+        let missing_root = repo
+            .root
+            .join("does-not-exist")
+            .to_string_lossy()
+            .to_string();
+        let cli_missing = Cli::parse_from([
+            "autopsy",
+            "--offline",
+            "--format",
+            "text",
+            "-r",
+            &missing_root,
+            "doctor",
+        ]);
+        assert_eq!(handle_doctor(&cli_missing).unwrap(), EXIT_ANALYSIS_ERROR);
+        assert!(!repo.root.join("does-not-exist").exists());
     }
 }

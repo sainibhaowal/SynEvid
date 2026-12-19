@@ -2725,4 +2725,391 @@ mod tests {
         let fresh = TuiApp::new(PathBuf::from("."));
         assert_eq!(fresh.selected_tab, 0);
     }
+
+    fn rich_analytics_report() -> serde_json::Value {
+        serde_json::json!({
+            "report_id": "rep-rich-001",
+            "coverage_state": "Partial",
+            "static_unreferenced": {
+                "status": "WARN",
+                "verified_candidates": [
+                    {
+                        "qualified_name": "pkg::verifiedFn",
+                        "stable_id": "sym::v1",
+                        "file_path": "src/v1.ts",
+                        "line": 10,
+                        "finding_state": "verified",
+                        "evidence": {
+                            "evidence_basis": "static_graph",
+                            "coverage_state": "Resolved",
+                            "analysis_method": "reachability",
+                            "reason": "no incoming callers",
+                            "residual_unknowns": ["dynamic require in loader.ts"],
+                            "false_positive_controls": [
+                                { "category": "entry_point", "description": "not exported" }
+                            ]
+                        }
+                    },
+                    {
+                        "qualified_name": "pkg::candidateFn",
+                        "stable_id": "sym::c1",
+                        "file_path": "src/c1.ts",
+                        "line": 20,
+                        "finding_state": "candidate"
+                    },
+                    {
+                        "qualified_name": "pkg::failFn",
+                        "stable_id": "sym::f1",
+                        "file_path": "src/f1.ts",
+                        "line": 30,
+                        "finding_state": "fail"
+                    },
+                    {
+                        "qualified_name": "pkg::warnFn",
+                        "stable_id": "sym::w1",
+                        "file_path": "src/w1.ts",
+                        "line": 40,
+                        "finding_state": "warn"
+                    },
+                    {
+                        "qualified_name": "pkg::otherFn",
+                        "stable_id": "sym::o1",
+                        "file_path": "src/o1.ts",
+                        "line": 50,
+                        "finding_state": "custom"
+                    }
+                ],
+                "unknown_candidates": [
+                    {
+                        "qualified_name": "pkg::dynFn",
+                        "stable_id": "sym::u1",
+                        "file_path": "src/dyn.ts",
+                        "line": 22,
+                        "finding_state": "unknown"
+                    }
+                ]
+            },
+            "runtime_unobserved": {
+                "status": "PARTIAL",
+                "windows_analyzed": 3,
+                "unobserved_candidates": [
+                    {
+                        "qualified_name": "pkg::coldFn",
+                        "stable_id": "sym::r1",
+                        "file_path": "src/cold.ts",
+                        "line": 5,
+                        "finding_state": "unobserved"
+                    }
+                ]
+            },
+            "git_evolution": {
+                "semantic_git_risk": {
+                    "status": "WARN",
+                    "risk_score": 0.72,
+                    "verified_findings": [
+                        {
+                            "file_path": "src/hot.ts",
+                            "commit_short": "abc1234",
+                            "finding_state": "high_risk",
+                            "qualified_name": "pkg::hotFn",
+                            "line": 12
+                        }
+                    ]
+                }
+            }
+        })
+    }
+
+    #[test]
+    fn test_tui_resolve_repo_root_and_load_runs() {
+        let from_empty = resolve_repo_root(std::path::Path::new(""));
+        assert!(!from_empty.as_os_str().is_empty());
+
+        let root = std::env::temp_dir().join(format!("synevid-tui-runs-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let runs_dir = root.join(".autopsy").join("runs");
+        fs::create_dir_all(&runs_dir).unwrap();
+        let nested = root.join("sub").join("dir");
+        fs::create_dir_all(&nested).unwrap();
+        assert_eq!(resolve_repo_root(&nested), root);
+
+        fs::write(
+            runs_dir.join("run_001.json"),
+            serde_json::json!({
+                "session_id": "session-alpha-0001",
+                "exit_code": 0,
+                "report_digest": "0123456789abcdef",
+                "next_agent_guidance": "proceed",
+                "steps": [{}, {}]
+            })
+            .to_string(),
+        )
+        .unwrap();
+        fs::write(runs_dir.join("run_002.json"), "{}").unwrap();
+        fs::write(runs_dir.join("latest.json"), "{}").unwrap();
+        fs::write(runs_dir.join("bad.json"), "not-json").unwrap();
+        fs::write(runs_dir.join("note.txt"), "ignored").unwrap();
+
+        let app = TuiApp::new(root.clone());
+        assert_eq!(app.runs.len(), 2);
+        assert_eq!(app.runs[0].session_id, "session-alpha-0001");
+        assert_eq!(app.runs[0].digest, "0123456789ab");
+        assert_eq!(app.runs[0].step_count, 2);
+        assert_eq!(app.runs[1].session_id, "unknown");
+        assert_eq!(app.runs[1].digest, "-");
+        assert_eq!(app.runs[1].step_count, 1);
+
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn test_tui_apply_daemon_impact_and_recompute_blast() {
+        let mut app = make_test_app();
+
+        // Full daemon impact payload with nested `impact` and `entity_meta`.
+        let ok = app.apply_daemon_impact(&serde_json::json!({
+            "verdict": "warn",
+            "impact": {
+                "coverage_state": "Partial",
+                "truncated": true,
+                "impact_digest": "abcdef1234567890",
+                "traversal_profile": "standard",
+                "query": {
+                    "direction": "reverse",
+                    "profile": { "budget": 64 }
+                },
+                "likely_affected": ["sym::a", "sym::missing_meta"],
+                "possibly_affected": ["sym::b"],
+                "entity_meta": {
+                    "sym::a": { "hops": 1 },
+                    "sym::b": { "hops": 3, "weakest_link": "dynamic_dispatch" }
+                }
+            }
+        }));
+        assert!(ok);
+        assert_eq!(app.impact_verdict, "WARN");
+        assert_eq!(app.impact_coverage, "Partial");
+        assert!(app.impact_truncated);
+        assert_eq!(app.impact_digest, "abcdef1234567890");
+        assert_eq!(app.impact_direction, "reverse");
+        assert_eq!(app.impact_profile, "standard");
+        assert_eq!(app.impact_budget, 64);
+        assert_eq!(
+            app.likely_affected,
+            vec![
+                ("sym::a".to_string(), 1),
+                ("sym::missing_meta".to_string(), 0)
+            ]
+        );
+        assert_eq!(
+            app.possibly_affected,
+            vec![("sym::b".to_string(), 3, "dynamic_dispatch".to_string())]
+        );
+
+        // Missing `impact` with `error` clears results and returns false.
+        let err_ok = app.apply_daemon_impact(&serde_json::json!({
+            "verdict": "fail",
+            "error": "not indexed"
+        }));
+        assert!(!err_ok);
+        assert!(app.likely_affected.is_empty());
+        assert!(app.possibly_affected.is_empty());
+
+        // Search submit with empty/whitespace seed returns early without changing freshness.
+        app.search_active = true;
+        app.input_buffer = "   ".to_string();
+        app.on_key(KeyCode::Left); // ignored while search_active
+        app.on_key(KeyCode::Enter);
+        assert!(!app.search_active);
+
+        // Search submit while disconnected marks UNAVAILABLE.
+        app.daemon_connected = false;
+        app.search_active = true;
+        app.input_buffer = "pkg::target".to_string();
+        app.on_key(KeyCode::Enter);
+        assert_eq!(app.impact_verdict, "UNAVAILABLE");
+        assert!(app.freshness.contains("daemon unavailable"));
+
+        // Search submit while connected without a live daemon leaves a defined verdict.
+        app.daemon_connected = true;
+        app.impact_seed = "pkg::target".to_string();
+        app.recompute_blast();
+        assert!(!app.impact_verdict.is_empty());
+    }
+
+    #[test]
+    fn test_tui_key_and_mouse_edge_paths() {
+        let mut app = make_test_app();
+
+        // Tab shortcuts 2, 3, refresh 'r', throttle, and analytics 'a' (daemon absent).
+        app.on_key(KeyCode::Char('2'));
+        assert_eq!(app.selected_tab, 1);
+        app.on_key(KeyCode::Char('3'));
+        assert_eq!(app.selected_tab, 2);
+        app.on_key(KeyCode::Char('r'));
+        let _throttled = app.sync_from_daemon();
+        app.on_key(KeyCode::Char('a'));
+        assert_eq!(app.analytics_report_status, "UNKNOWN");
+
+        // Scroll up/down across tabs 1, 2 (both columns), and 3.
+        app.selected_tab = 1;
+        app.findings_selected = 1;
+        app.on_key(KeyCode::Up);
+        assert_eq!(app.findings_selected, 0);
+        app.on_key(KeyCode::Up);
+        assert_eq!(app.findings_selected, 1);
+        app.on_key(KeyCode::Down);
+        assert_eq!(app.findings_selected, 0);
+
+        app.selected_tab = 2;
+        app.blast_column = 1;
+        app.blast_selected = 0;
+        app.on_key(KeyCode::Up);
+        app.on_key(KeyCode::Down);
+        assert_eq!(app.blast_selected, 0);
+
+        // Click search bar in tab 2 (rows 6..=8).
+        app.on_mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 10,
+            row: 7,
+            modifiers: KeyModifiers::NONE,
+        });
+        assert!(app.search_active);
+        app.search_active = false;
+
+        // Scroll up/down on trajectory tab 3.
+        app.selected_tab = 3;
+        app.runs_selected = 1;
+        app.on_key(KeyCode::Up);
+        assert_eq!(app.runs_selected, 0);
+        app.on_key(KeyCode::Up);
+        assert_eq!(app.runs_selected, 1);
+        app.on_key(KeyCode::Down);
+        assert_eq!(app.runs_selected, 0);
+
+        // Unhandled mouse event is ignored cleanly.
+        app.on_mouse(MouseEvent {
+            kind: MouseEventKind::Moved,
+            column: 1,
+            row: 1,
+            modifiers: KeyModifiers::NONE,
+        });
+
+        // Analytics tab (5): Enter FOCUS and mouse sub-tab + finding clicks.
+        app.selected_tab = 5;
+        app.analytics_report_data = Some(rich_analytics_report());
+        for sub in 0..=3 {
+            app.analytics_tab_selected = sub;
+            app.on_mouse(MouseEvent {
+                kind: MouseEventKind::Down(MouseButton::Left),
+                column: 10,
+                row: 7,
+                modifiers: KeyModifiers::NONE,
+            });
+            assert_eq!(app.analytics_findings_selected, 0);
+            app.on_key(KeyCode::Enter);
+            assert!(!app.freshness.is_empty());
+        }
+        // Out-of-range sub-tab index hits default arm cleanly.
+        app.analytics_tab_selected = 4;
+        app.on_mouse(MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: 10,
+            row: 7,
+            modifiers: KeyModifiers::NONE,
+        });
+        app.on_key(KeyCode::Enter);
+    }
+
+    #[test]
+    fn test_tui_renders_analytics_states_and_empty_panels() {
+        use ratatui::{Terminal, backend::TestBackend};
+
+        let backend = TestBackend::new(120, 40);
+        let mut terminal = Terminal::new(backend).unwrap();
+
+        let mut app = make_test_app();
+        app.analytics_report_data = Some(rich_analytics_report());
+
+        // Tab 5 (Analytics): all 4 sub-tabs + default arm, plus UNAVAILABLE border/title.
+        app.selected_tab = 5;
+        for sub in 0..=4 {
+            app.analytics_tab_selected = sub;
+            terminal.draw(|f| ui(f, &mut app)).unwrap();
+        }
+        app.analytics_report_status = "UNAVAILABLE".to_string();
+        app.analytics_report_data = None;
+        app.analytics_tab_selected = 0;
+        terminal.draw(|f| ui(f, &mut app)).unwrap();
+
+        // Search-active footer + fallback tab index 6.
+        app.search_active = true;
+        app.input_buffer = "my::seed".to_string();
+        app.selected_tab = 6;
+        terminal.draw(|f| ui(f, &mut app)).unwrap();
+        app.search_active = false;
+
+        // Overview: disconnected, non-verified coverage, and connected with None latency/budget.
+        app.selected_tab = 0;
+        app.daemon_connected = false;
+        app.coverage_state = "Partial".to_string();
+        terminal.draw(|f| ui(f, &mut app)).unwrap();
+        app.daemon_connected = true;
+        app.last_latency_ms = None;
+        app.last_budget_ms = None;
+        terminal.draw(|f| ui(f, &mut app)).unwrap();
+
+        // Verify: UNKNOWN finding, FAIL selected, and empty findings.
+        app.selected_tab = 1;
+        app.findings.push(FindingItem {
+            rule_id: "rule-3".to_string(),
+            status: "UNKNOWN".to_string(),
+            severity: "WARN".to_string(),
+            message: "Unknown".to_string(),
+            location: "src/c.ts".to_string(),
+            repair_action: "inspect".to_string(),
+        });
+        app.findings_selected = 1;
+        terminal.draw(|f| ui(f, &mut app)).unwrap();
+        app.findings.clear();
+        terminal.draw(|f| ui(f, &mut app)).unwrap();
+
+        // Blast: PASS verdict, truncated=false, empty digest, both columns populated & empty.
+        app.selected_tab = 2;
+        app.impact_verdict = "PASS".to_string();
+        app.impact_truncated = false;
+        app.impact_digest.clear();
+        app.blast_column = 1;
+        app.blast_selected = 0;
+        terminal.draw(|f| ui(f, &mut app)).unwrap();
+        app.possibly_affected.clear();
+        terminal.draw(|f| ui(f, &mut app)).unwrap();
+        app.blast_column = 0;
+        app.likely_affected.clear();
+        terminal.draw(|f| ui(f, &mut app)).unwrap();
+
+        // Trajectory: FAIL run selected and empty runs list.
+        app.selected_tab = 3;
+        app.runs_selected = 1;
+        terminal.draw(|f| ui(f, &mut app)).unwrap();
+        app.runs.clear();
+        terminal.draw(|f| ui(f, &mut app)).unwrap();
+
+        // Direct helper coverage for empty/invalid report branches.
+        let empty = serde_json::json!({});
+        assert_eq!(render_static_verified_list(&empty).len(), 1);
+        assert_eq!(render_static_unknown_list(&empty).len(), 1);
+        assert_eq!(render_runtime_unobserved_list(&empty).len(), 2);
+        assert_eq!(render_git_risk_list(&empty).len(), 2);
+        let rich = rich_analytics_report();
+        assert!(
+            !render_finding_detail(&rich, "static_unreferenced", "verified_candidates", 99)
+                .is_empty()
+        );
+        assert!(
+            !render_finding_detail(&empty, "static_unreferenced", "verified_candidates", 0)
+                .is_empty()
+        );
+    }
 }

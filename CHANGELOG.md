@@ -1,5 +1,11 @@
 ## Unreleased
 
+### Round 16 parallel coverage sweep: `autopsy-cli` `92.36%`, `synevid-ui` `85.04%` + `analytics-report` clap fix (2026-12-19)
+
+- 4 parallel agents closed **2,389** missed `lcov` lines across `crates/autopsy-cli` (`70.50%` → **92.36%**, `10,897/11,799`, `902` missed — `ui.rs` **100.00%**, `toolspec.rs` **99.84%**, `suggestions.rs` **99.62%**, `session.rs` **98.49%**, `init.rs` **98.40%**, `workspace.rs` **97.54%**, `daemon.rs` **94.57%**, `tui.rs` **93.83%**, `extensions.rs` **91.41%**, `git_cmd.rs` **89.56%**, `lib.rs` **89.23%**, `watch.rs` **77.69%**) and `apps/synevid-ui` (`81.43%` → **85.04%**, `8,526/10,026`, `1,500` missed — `indexer.rs` **96.76%**, `server.rs` **84.26%**).
+- Fixed a real clap runtime panic in `crates/autopsy-cli/src/lib.rs`: `AnalyticsReport::format` collided with global `Cli::format` (`id = "analytics_format", long = "output-format"`).
+- Evidence & additional TUI bugs noted: `docs/evidence/110-phase9-real-testing-coverage.md` (Round 16).
+
 ### Round 15 parallel coverage sweep: `contracts-distributed` `99.06%`, `adapter-python` `98.71%`, `git-engine` `89.15%` (2026-12-19)
 
 - 3 parallel agents closed 871 missed `lcov` lines across 3 crates (`1,285` → `414` missed): `autopsy-contracts-distributed` (`89.86%` → **99.06%**, `6,326/6,386`), `autopsy-adapter-python` (`95.53%` → **98.71%**, `2,516/2,549`), and `autopsy-git-engine` (`79.45%` → **89.15%**, `2,637/2,958`). Evidence: `docs/evidence/110-phase9-real-testing-coverage.md` (Round 15).

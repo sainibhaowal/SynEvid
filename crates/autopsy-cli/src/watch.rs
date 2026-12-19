@@ -412,4 +412,59 @@ mod tests {
         execute_verification(&cli, std::slice::from_ref(&file));
         let _ = std::fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn watch_covers_ignore_variants_errors_and_invariant_failure() {
+        assert!(should_ignore_path(Path::new("Makefile")));
+        assert!(should_ignore_path(Path::new("src/foo.tmp")));
+        assert!(should_ignore_path(Path::new("src/foo~")));
+        assert!(!should_ignore_path(Path::new("src/lib.rs")));
+
+        let dir = std::env::temp_dir().join(format!("autopsy_watch_err_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let src = dir.join("src");
+        std::fs::create_dir_all(dir.join(".autopsy")).unwrap();
+        std::fs::create_dir_all(&src).unwrap();
+        let a = src.join("a.ts");
+        let b = src.join("b.ts");
+        std::fs::write(&a, "import { y } from './b';\nexport const x = y;\n").unwrap();
+        std::fs::write(&b, "import { x } from './a';\nexport const y = x;\n").unwrap();
+
+        let cli = Cli::parse_from([
+            "autopsy",
+            "--offline",
+            "--repo-root",
+            &dir.to_string_lossy(),
+            "watch",
+        ]);
+
+        // Empty changed_files (manual verification) & invalid invariants.yml fallback.
+        std::fs::write(dir.join(".autopsy/invariants.yml"), "not: [valid").unwrap();
+        execute_verification(&cli, &[]);
+
+        // Multiple changed files with a valid cycle-detecting invariant that fails.
+        std::fs::write(
+            dir.join(".autopsy/invariants.yml"),
+            "version: \"0.0.1\"\ninvariants:\n  - id: \"no-cycle\"\n    description: \"no cycles\"\n    kind: \"no_new_cycle\"\n    severity: \"error\"\n",
+        )
+        .unwrap();
+        execute_verification(&cli, &[a, b]);
+
+        // Invalid autopsy.toml hits config error branch.
+        std::fs::write(dir.join("autopsy.toml"), "[[[invalid toml").unwrap();
+        execute_verification(&cli, &[]);
+
+        // run_watch on missing directory returns error cleanly without blocking.
+        let missing = dir.join("missing");
+        let missing_cli = Cli::parse_from([
+            "autopsy",
+            "--offline",
+            "--repo-root",
+            &missing.to_string_lossy(),
+            "watch",
+        ]);
+        assert!(run_watch(&missing_cli, 100).is_err());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

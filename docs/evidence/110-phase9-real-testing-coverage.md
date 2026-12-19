@@ -288,6 +288,32 @@ Confirmed remaining misses in `crates/autopsy-mining` (4 lines) and `crates/auto
 - `cargo fmt` & `cargo clippy --all-targets -- -D warnings` on all 3 crates: exit 0
 - `cargo llvm-cov -p autopsy-contracts-distributed -p autopsy-git-engine -p autopsy-adapter-python --all-targets --lcov`: exit 0 (all tests passing)
 
+## Round 16 — Parallel 4-agent sweep: `autopsy-cli` `92.36%` & `synevid-ui` `85.04%` (2026-12-19)
+
+Four parallel subagents mapped and closed **2,389** missed lines across `crates/autopsy-cli` and `apps/synevid-ui` (`4,791` → `2,402` missed):
+- `crates/autopsy-cli`: `70.50%` (3,012 missed) → **92.36% (`10,897/11,799`, `902` missed)**
+  - `ui.rs` **100.00% (`53/53`)**, `toolspec.rs` **99.84% (`606/607`)**, `suggestions.rs` **99.62% (`263/264`)**
+  - `session.rs` **98.49% (`654/664`)**, `init.rs` **98.40% (`307/312`)**, `workspace.rs` **97.54% (`317/325`)**
+  - `daemon.rs` **94.57% (`1,289/1,363`)**, `tui.rs` **93.83% (`2,282/2,432`)**, `extensions.rs` **91.41% (`1,118/1,223`)**
+  - `git_cmd.rs` **89.56% (`343/383`)**, `lib.rs` **89.23% (`3,463/3,881`)**, `watch.rs` **77.69% (`202/260`)**
+  - Uncovered entrypoints: `bin/verify-receipt.rs` (`0/25`), `main.rs` (`0/7`).
+- `apps/synevid-ui`: `81.43%` (1,779 missed) → **85.04% (`8,526/10,026`, `1,500` missed)**
+  - `indexer.rs` **96.76% (`686/709`)**, `server.rs` **84.26% (`7,840/9,304`)**, `main.rs` (`0/13`).
+
+### Real bug fixed
+- `crates/autopsy-cli/src/lib.rs`: `Commands::AnalyticsReport::format` shadowed global `Cli::format`, causing `clap` to panic at runtime on `autopsy analytics-report`. Fixed with `#[arg(id = "analytics_format", long = "output-format", default_value = "json")]`.
+
+### Real bugs noticed (documented, not altered)
+- `crates/autopsy-cli/src/tui.rs:680`: Analytics sub-tab click handler (`else if self.selected_tab == 5 && (3..=5).contains(&row)`) is shadowed by `if (3..=5).contains(&row)` at line 632.
+- `crates/autopsy-cli/src/tui.rs:1887`: `render_analytics` passes `"semantic_git_risk"` (an object) instead of `"verified_findings"` (the array used by `render_git_risk_list`).
+- `crates/autopsy-cli/src/tui.rs:534-535`: `Tab`/`BackTab` cycle `% 5` with no `Char('6')` binding, so tab 5 (Analytics) is unreachable via keyboard.
+- `crates/autopsy-cli/src/tui.rs:1005`: Footer contains mojibake `â”‚` instead of `│`.
+- `crates/autopsy-cli/src/workspace.rs:250-259`: `handle_workspace_list` clones `entries` after mutating it, so `changed` is always `false`.
+
+### Verification
+- `cargo fmt` & `cargo clippy -p synevid-ui -p autopsy-cli --all-targets -- -D warnings`: exit 0
+- `cargo llvm-cov -p synevid-ui -p autopsy-cli --all-targets --lcov`: exit 0 (`autopsy-cli` 47/47, `synevid-ui` 48/48 + 2/2 native integration tests, 2 ignored)
+
 
 
 

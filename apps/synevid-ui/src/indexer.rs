@@ -657,7 +657,127 @@ mod tests {
         )
         .unwrap();
         assert_eq!(git_head(&root), (Some("main".to_string()), Some(oid)));
+
+        // 5. Oversize packed-refs (> 4 MiB) returns commit = None
+        let oversize = vec![b'#'; 4 * 1024 * 1024 + 1];
+        fs::write(real_git.join("packed-refs"), oversize).unwrap();
+        assert_eq!(git_head(&root), (Some("main".to_string()), None));
+
+        // 6. gitdir pointing to a nonexistent directory fails canonicalize
+        fs::write(root.join(".git"), "gitdir: does-not-exist\n").unwrap();
+        assert_eq!(git_head(&root), (None, None));
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn graph_rows_handles_missing_locations_unknown_targets_and_confidence_variants() {
+        use super::graph_rows;
+        use autopsy_domain::{
+            CoverageState, Edge, EdgeKind, RepoSnapshot, SnapshotId, SourceLocation, Symbol,
+            SymbolId, Visibility,
+        };
+        use std::collections::BTreeMap;
+
+        let src_sym = Symbol {
+            stable_id: SymbolId::new("sym:src"),
+            language_id: "typescript".to_string(),
+            kind: "function".to_string(),
+            qualified_name: "src.fnA".to_string(),
+            range: Some(SourceLocation {
+                path: "src/a.ts".to_string(),
+                start_line: 3,
+                end_line: 5,
+                start_col: Some(0),
+                end_col: Some(10),
+                symbol_id: None,
+            }),
+            normalized_signature: Some("fnA()".to_string()),
+            visibility: Visibility::Public,
+        };
+        let no_range_sym = Symbol {
+            stable_id: SymbolId::new("sym:norange"),
+            language_id: "typescript".to_string(),
+            kind: "module".to_string(),
+            qualified_name: "src.virtual".to_string(),
+            range: None,
+            normalized_signature: None,
+            visibility: Visibility::Private,
+        };
+        let edges = vec![
+            Edge {
+                source: SymbolId::new("sym:src"),
+                target: SymbolId::new("sym:external-target"),
+                kind: EdgeKind::Calls,
+                coverage: CoverageState::Partial,
+                location: None,
+                provenance: "heuristic_call".to_string(),
+            },
+            Edge {
+                source: SymbolId::new("sym:missing-src"),
+                target: SymbolId::new("sym:norange"),
+                kind: EdgeKind::References,
+                coverage: CoverageState::Unknown,
+                location: None,
+                provenance: "dynamic_ref".to_string(),
+            },
+        ];
+        let artifacts = autopsy_cli::AnalysisArtifacts {
+            snapshot: RepoSnapshot {
+                snapshot_id: SnapshotId::new("snap-test"),
+                revision: "HEAD".to_string(),
+                config_hash: "cfg".to_string(),
+                file_set_digest: "files".to_string(),
+                files: BTreeMap::new(),
+                skipped_oversize_files: Vec::new(),
+                traversal_limit_reached: false,
+            },
+            graph: autopsy_graph::DependencyGraph::new(),
+            symbols: vec![src_sym, no_range_sym],
+            symbol_index: BTreeMap::new(),
+            edges,
+            contracts: Vec::new(),
+            file_coverage: BTreeMap::new(),
+            coverage_state: CoverageState::Partial,
+            unsupported_constructs: Vec::new(),
+        };
+
+        let (nodes, edge_rows) = graph_rows(&artifacts);
+        // External target and missing source become unknown nodes with "partial" coverage.
+        let ext_node = nodes
+            .iter()
+            .find(|n| n.stable_id == "sym:external-target")
+            .unwrap();
+        assert_eq!(ext_node.node_kind, "unknown");
+        assert_eq!(ext_node.coverage_state, "partial");
+
+        let src_node = nodes
+            .iter()
+            .find(|n| n.stable_id == "sym:missing-src")
+            .unwrap();
+        assert_eq!(src_node.node_kind, "unknown");
+        assert_eq!(src_node.coverage_state, "partial");
+
+        // Edge without location inherits source symbol's file path and maps confidence.
+        let partial_edge = edge_rows
+            .iter()
+            .find(|e| e.target_stable_id == "sym:external-target")
+            .unwrap();
+        assert_eq!(partial_edge.source_file, "src/a.ts");
+        assert_eq!(partial_edge.confidence, "heuristic");
+
+        let unknown_edge = edge_rows
+            .iter()
+            .find(|e| e.source_stable_id == "sym:missing-src")
+            .unwrap();
+        assert_eq!(unknown_edge.confidence, "dynamic_unknown");
+
+        // Only sym:src (with a range) gets a synthetic "contains" edge.
+        let contains_edges: Vec<_> = edge_rows
+            .iter()
+            .filter(|e| e.edge_kind == "contains")
+            .collect();
+        assert_eq!(contains_edges.len(), 1);
+        assert_eq!(contains_edges[0].target_stable_id, "sym:src");
     }
 
     #[test]

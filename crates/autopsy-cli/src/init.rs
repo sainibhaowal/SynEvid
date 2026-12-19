@@ -493,4 +493,75 @@ mod tests {
         );
         let _ = fs::remove_dir_all(&root);
     }
+
+    #[test]
+    fn init_detects_all_languages_handles_empty_and_missing_root_and_text_output() {
+        let root = temp_repo("all-langs");
+        fs::write(root.join("src/main.go"), "package main\n").unwrap();
+        fs::write(root.join("src/lib.rs"), "pub fn f() {}\n").unwrap();
+        fs::write(root.join("src/App.java"), "class App {}\n").unwrap();
+        fs::write(root.join("src/App.kt"), "fun main() {}\n").unwrap();
+        fs::write(root.join("src/Program.cs"), "class Program {}\n").unwrap();
+        fs::write(root.join("src/main.c"), "int main() { return 0; }\n").unwrap();
+        fs::write(root.join("src/main.cpp"), "int main() { return 0; }\n").unwrap();
+        fs::write(root.join("src/skip.txt"), "ignore\n").unwrap();
+
+        let (langs, layers) = super::scan_repo_shape(&root, 5_000);
+        for expected in [
+            "typescript",
+            "python",
+            "go",
+            "rust",
+            "java",
+            "kotlin",
+            "csharp",
+            "c",
+            "cpp",
+        ] {
+            assert!(langs.contains(expected), "missing {expected}");
+        }
+        assert!(layers.len() >= 2);
+        let toml = super::render_autopsy_toml(&langs);
+        for ext in ["*.go", "*.rs", "*.java", "*.kt", "*.cs", "*.c", "*.cpp"] {
+            assert!(toml.contains(ext), "toml missing {ext}");
+        }
+
+        // Text output with detected layers.
+        let cli: crate::Cli = clap::Parser::try_parse_from([
+            "autopsy",
+            "--repo-root",
+            &root.display().to_string(),
+            "--format",
+            "text",
+            "init",
+        ])
+        .unwrap();
+        assert_eq!(super::handle_init(&cli, false).unwrap(), EXIT_PASS);
+
+        // Truncated scan respects max_entries.
+        let _ = super::scan_repo_shape(&root, 1);
+        let _ = super::scan_repo_shape(&root, 0);
+
+        // Empty repo defaults to typescript.
+        let empty = std::env::temp_dir().join(format!("autopsy-init-empty-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&empty);
+        fs::create_dir_all(&empty).unwrap();
+        let (empty_langs, empty_layers) = super::scan_repo_shape(&empty, 100);
+        assert!(empty_langs.contains("typescript"));
+        assert!(empty_layers.is_empty());
+
+        // Missing root returns Config error.
+        let missing = root.join("does-not-exist");
+        let missing_cli: crate::Cli = clap::Parser::try_parse_from([
+            "autopsy",
+            "--repo-root",
+            &missing.display().to_string(),
+            "init",
+        ])
+        .unwrap();
+        assert!(super::handle_init(&missing_cli, false).is_err());
+
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&empty);
+    }
 }
