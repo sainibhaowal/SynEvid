@@ -487,6 +487,13 @@ fn canonicalize_value(val: &Value) -> Value {
             Value::Object(out)
         }
         Value::Array(arr) => Value::Array(arr.iter().map(canonicalize_value).collect()),
+        // Canonicalize finite floating-point numbers to fixed-precision decimal text
+        // so serde_json round-trips without `float_roundtrip` (or JS JSON.parse) never
+        // shift the BLAKE3 digest by 1 ULP.
+        Value::Number(n) if n.is_f64() => match n.as_f64() {
+            Some(f) if f.is_finite() => Value::String(format!("{f:.6}")),
+            _ => Value::Null,
+        },
         other => other.clone(),
     }
 }

@@ -1,9 +1,14 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { X, Sliders, ShieldCheck, Database, Layers, GitBranch, Cpu } from 'lucide-react';
 import { Capabilities } from '@/lib/api';
 import { FocusTrap } from '@/components/evidence/AccessibilityPrimitives';
+import DiagnosticsPanel from '@/components/DiagnosticsPanel';
+import type {
+  DiagnosticsBundlePayload,
+  DiagnosticsHealthPayload,
+} from '@/viewmodels/diagnostics';
 
 interface CapabilitiesModalProps {
   isOpen: boolean;
@@ -12,6 +17,50 @@ interface CapabilitiesModalProps {
 }
 
 export default function CapabilitiesModal({ isOpen, onClose, capabilities }: CapabilitiesModalProps) {
+  const [diagReachable, setDiagReachable] = useState(false);
+  const [diagError, setDiagError] = useState<string | null>(null);
+  const [diagHealth, setDiagHealth] = useState<DiagnosticsHealthPayload | null>(null);
+  const [diagBundle, setDiagBundle] = useState<DiagnosticsBundlePayload | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    const base =
+      typeof window !== 'undefined' && window.location?.origin
+        ? window.location.origin
+        : 'http://127.0.0.1:3333';
+    (async () => {
+      try {
+        const [hRes, bRes] = await Promise.all([
+          fetch(`${base}/api/v1/health`),
+          fetch(`${base}/api/v1/diagnostics/bundle`),
+        ]);
+        if (cancelled) return;
+        if (!hRes.ok) {
+          setDiagReachable(true);
+          setDiagError(`Health request failed (${hRes.status})`);
+          return;
+        }
+        const health = (await hRes.json()) as DiagnosticsHealthPayload;
+        const bundle = bRes.ok ? ((await bRes.json()) as DiagnosticsBundlePayload) : null;
+        if (cancelled) return;
+        setDiagReachable(true);
+        setDiagError(null);
+        setDiagHealth(health);
+        setDiagBundle(bundle);
+      } catch {
+        if (cancelled) return;
+        setDiagReachable(false);
+        setDiagError(null);
+        setDiagHealth(null);
+        setDiagBundle(null);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   return (
@@ -96,6 +145,13 @@ export default function CapabilitiesModal({ isOpen, onClose, capabilities }: Cap
           <div className="p-3.5 rounded-xl bg-[var(--card-elevated)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)] leading-relaxed">
             <strong className="text-[var(--text-primary)]">Correctness Guarantee:</strong> 100% offline deterministic execution. Zero LLMs in core crates. No vector DB or network sockets. Byte-identical BLAKE3 hash repeatability.
           </div>
+
+          <DiagnosticsPanel
+            daemonReachable={diagReachable}
+            errorMessage={diagError}
+            health={diagHealth}
+            bundle={diagBundle}
+          />
         </div>
 
         <div className="flex justify-end pt-2">

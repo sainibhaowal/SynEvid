@@ -54,21 +54,23 @@
 | MCP stderr JSON logs | Written strictly to stderr in `apps/mcp-server/src/index.ts` | YES |
 | No outbound OTLP exporter | Explicitly documented as not implemented in `TRACING_CONFIG.md` & `METRICS_EXPORT.md` | YES |
 
-## Real Bug Found & Fixed During Verification
+## Real Bugs Found & Fixed During Verification
 
-- **`autopsy-daemon` bundle verify digest mismatch**: `phase11_metrics_health_request_id_and_diagnostics_bundle_e2e` caught `ERR-DIAG-TAMPER` on an unmodified exported bundle because `budget_middleware` injects `latency_ms`, `budget_ms`, and `budget_exhausted` after handler execution. Fixed by excluding those additive operational fields and adding recursive canonical key sorting (`canonicalize_value`) in `compute_bundle_digest` (and matching operational-field exclusion in `synevid-ui::diagnostics_bundle_digest`).
+- **`autopsy-daemon` bundle verify digest mismatch (additive fields)**: `phase11_metrics_health_request_id_and_diagnostics_bundle_e2e` caught `ERR-DIAG-TAMPER` on an unmodified exported bundle because `budget_middleware` injects `latency_ms`, `budget_ms`, and `budget_exhausted` after handler execution. Fixed by excluding those additive operational fields and adding recursive canonical key sorting (`canonicalize_value`) in `compute_bundle_digest` (and matching operational-field exclusion in `synevid-ui::diagnostics_bundle_digest`).
+- **`autopsy-daemon` intermittent 1-ULP float round-trip flake (`ERR-DIAG-TAMPER`)**: Reproduced on runs 2 and 6 of stress loops. Root cause: `serde_json` without `float_roundtrip` can shift sub-millisecond `duration_ms` floats by 1 ULP across HTTP JSON round-trips inside `budget_middleware`. Fixed permanently in `canonicalize_value` by canonicalizing finite floating-point numbers to fixed-precision decimal text (`format!("{f:.6}")`). Proven green across **20/20** consecutive runs (`STRESS_PASSED=20/20`).
 
 ## Verification Results (Exact Measured Outputs)
 
 - `cargo test -p autopsy-daemon --lib`: **27 passed; 0 failed** (includes all 8 `observability::tests::*`, `redaction_parity_with_autopsy_telemetry`, `log_mode_determinism_text_json_and_off`, `bundle_digest_invariant_across_json_roundtrip_and_f64_durations`, and `phase11_metrics_health_request_id_and_diagnostics_bundle_e2e`).
+- 20× stress loop on `phase11_metrics_health_request_id_and_diagnostics_bundle_e2e`: **20/20 passed** (`STRESS_PASSED=20/20`).
 - `cargo test -p schema_validation`: **7 passed; 0 failed** (includes `test_structured_log_schema_conformance` and `test_diagnostics_bundle_schema_conformance`).
 - `cargo test -p synevid-ui --lib`: **51 passed; 0 failed; 2 ignored** on pre-test run, plus **1 passed; 0 failed** for new `test_phase11_metrics_request_id_and_diagnostics_bundle`.
 - `cargo test -p autopsy-cli --lib daemon::tests`: **4 passed; 0 failed**.
-- `node --test apps/web/test/phase11_diagnostics.test.mjs`: **4 passed; 0 failed**; `apps/web` `npm run typecheck` **exit 0** (including new `apps/web/src/components/DiagnosticsPanel.tsx`).
+- `node --test apps/web/test/phase11_diagnostics.test.mjs`: **4 passed; 0 failed**.
+- `apps/web`: `npm run typecheck` **exit 0**, `npm run build` **exit 0** (Next.js 16.5.1 Turbopack, compiled in 4.4s) with `DiagnosticsPanel.tsx` mounted live inside `CapabilitiesModal.tsx`.
 - `apps/mcp-server`: `npm run typecheck` **exit 0**, `npm run lint` **exit 0**, `node --test test/phase11_correlation.test.js` **1 passed; 0 failed**, prior full `npm test` **54 passed; 1 failed** (pre-existing missing local git object `8a2299a562a4878b47641968bcf315421d2b1e6e` at `test/server.test.js:710`, skipped in CI).
 
 ## Honest Scope Notes
 
 - `apps/synevid-ui/src/server.rs` records `"redactions": {}` in its diagnostics bundle manifest because cockpit structured API logs omit source snippets, query strings, and raw paths by construction.
-- `phase11_metrics_health_request_id_and_diagnostics_bundle_e2e` showed one intermittent `ERR-DIAG-TAMPER` failure during `task-2543` and passed on re-run (`task-2565`); follow up if reproduced in CI.
 - W3C `trace_id`/`span_id` and OTLP log/metric/trace export are intentionally **not** implemented (offline loopback architecture).

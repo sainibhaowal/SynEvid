@@ -7,6 +7,7 @@
 - Fixed bundle digest mismatch caused by `budget_middleware` injecting `latency_ms`/`budget_ms`/`budget_exhausted` after handler digesting by excluding additive operational envelope fields and canonicalizing JSON key order.
 - Rewrote `docs/observability/{LOGGING_STANDARDS,METRICS_EXPORT,TRACING_CONFIG,ALERTING_RULES}.md` to match implemented reality only. Evidence: `docs/evidence/139-phase11-observability-closeout.md`.
 - Closed remaining Phase 11 Gate G11(file) gaps: added `schema_validation` tests for `structured-log` and `diagnostics-bundle` schemas (`7/7`), `redaction_parity_with_autopsy_telemetry`, `log_mode_determinism_text_json_and_off`, `bundle_digest_invariant_across_json_roundtrip_and_f64_durations`, MCP `resolveRequestId` / `SYNEVID_REQUEST_ID` forwarding (`phase11_correlation.test.js`), `apps/web/src/components/DiagnosticsPanel.tsx`, and signed off `TR-021` + §11 checklist.
+- Fixed intermittent 1-ULP `serde_json` float round-trip flake in `compute_bundle_digest` (`canonicalize_value` formats finite floats as `format!("{f:.6}")`; verified **20/20** stress loop) and mounted `DiagnosticsPanel` live inside `apps/web/src/components/CapabilitiesModal.tsx` (`tsc --noEmit` + `next build` exit 0).
 
 ### Phase 10 Gate G10/G9 paperwork close-out & legacy `dashboard.html` removal (2026-12-19)
 
