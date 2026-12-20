@@ -428,7 +428,7 @@ pub struct DashboardServer {
     metrics_requests_total: Arc<Mutex<RequestMetricsMap>>,
     /// Phase 11: maintained error counters keyed by error_code.
     metrics_errors_total: Arc<Mutex<BTreeMap<String, u64>>>,
-    /// Phase 11: bounded redacted ring buffer of recent Â§4 log records (cap 200).
+    /// Phase 11: bounded redacted ring buffer of recent Ã‚Â§4 log records (cap 200).
     log_tail: Arc<Mutex<std::collections::VecDeque<Value>>>,
 }
 
@@ -1057,7 +1057,7 @@ impl DashboardServer {
             events.push(item);
             // Phase 10 back-pressure: the in-memory window is bounded (slow
             // consumers replay from persisted storage by cursor), and trimming
-            // is amortized â€” drain in bulk past 1,000 instead of an O(n)
+            // is amortized Ã¢â‚¬â€ drain in bulk past 1,000 instead of an O(n)
             // remove(0) shift on every publish past the cap.
             if events.len() > 1_000 {
                 let excess = events.len() - 500;
@@ -3315,7 +3315,7 @@ impl DashboardServer {
         let json_content =
             serde_json::to_string_pretty(&report).unwrap_or_else(|_| "{}".to_string());
         let markdown = format!(
-            "# SynEvid Analytics Report\n\n- Repository: `{}`\n- Snapshot: `{}`\n- Report ID / BLAKE3: `{}`\n\n## Structural health ({})\n\n- Files: {}\n- Graph nodes: {}\n- Edges: {}\n- Verified coverage: {}%\n- Cyclic dependency nodes: {}\n\n## Static unreferenced candidates ({})\n\n- Candidate count: {}\n- Coverage-unknown count: {}\n- These are graph-scoped candidates, not proof of global dead code.\n\n## Runtime-unobserved\n\n- Status: {} â€” {}\n\n## Git velocity ({})\n\n- Commits analyzed (bounded): {}\n- Top-author concentration: {}%\n\n## Semantic Git risk ({})\n\n- Verified findings: {}\n- Unknown commits: {}\n- File-count heuristics are reported separately and are not semantic findings.\n\n## AI session audit ({})\n\n- Sessions: {}\n- Queries: {}\n- Cache hits: {}\n- Tokens spent: {}\n- Tokens saved: {}\n\n## Performance & resources ({})\n\n- Total CPU: {} ms\n- Peak Memory: {} MB\n- Total Disk: {} bytes\n- Index Time: {} ms\n- Graph Build: {} ms\n- Analysis: {} ms\n- Export: {} ms\n\n## Errors & recovery ({})\n\n- Total Errors: {}\n- Unresolved: {}\n",
+            "# SynEvid Analytics Report\n\n- Repository: `{}`\n- Snapshot: `{}`\n- Report ID / BLAKE3: `{}`\n\n## Structural health ({})\n\n- Files: {}\n- Graph nodes: {}\n- Edges: {}\n- Verified coverage: {}%\n- Cyclic dependency nodes: {}\n\n## Static unreferenced candidates ({})\n\n- Candidate count: {}\n- Coverage-unknown count: {}\n- These are graph-scoped candidates, not proof of global dead code.\n\n## Runtime-unobserved\n\n- Status: {} Ã¢â‚¬â€ {}\n\n## Git velocity ({})\n\n- Commits analyzed (bounded): {}\n- Top-author concentration: {}%\n\n## Semantic Git risk ({})\n\n- Verified findings: {}\n- Unknown commits: {}\n- File-count heuristics are reported separately and are not semantic findings.\n\n## AI session audit ({})\n\n- Sessions: {}\n- Queries: {}\n- Cache hits: {}\n- Tokens spent: {}\n- Tokens saved: {}\n\n## Performance & resources ({})\n\n- Total CPU: {} ms\n- Peak Memory: {} MB\n- Total Disk: {} bytes\n- Index Time: {} ms\n- Graph Build: {} ms\n- Analysis: {} ms\n- Export: {} ms\n\n## Errors & recovery ({})\n\n- Total Errors: {}\n- Unresolved: {}\n",
             report["repository"]["display_name"]
                 .as_str()
                 .unwrap_or("repository"),
@@ -6372,9 +6372,8 @@ impl DashboardServer {
                     "undo" => {
                         let manager = GitMutationManager::new(&repo_root);
                         match manager.undo() {
-                            Ok(res) => {
-                                stdout.push_str(&format!("âœ” Undo successful: {}\n", res.message))
-                            }
+                            Ok(res) => stdout
+                                .push_str(&format!("Ã¢Å“â€ Undo successful: {}\n", res.message)),
                             Err(e) => {
                                 stderr.push_str(&format!("fatal: undo failed: {e}\n"));
                                 exit_code = 1;
@@ -12217,8 +12216,6 @@ mod tests {
             "ai_session_audit": {
                 "status": "AVAILABLE",
                 "sessions": 1,
-                "queries": 2,
-                "cache_hits": 1,
                 "tokens_spent": 10,
                 "tokens_saved": 5,
                 "extra": "drop-me"
