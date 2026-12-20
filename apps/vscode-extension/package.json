@@ -2,7 +2,7 @@
   "name": "synevid-vscode",
   "displayName": "SynEvid (Code Autopsy) — Blast Radius, Invariants & Agent Forensics",
   "description": "Offline, deterministic software verification, inline blast-radius CodeLens & hover (synevid-lsp), and agentic task-completion forensic trajectory viewer.",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "publisher": "sainibhaowal",
   "license": "Apache-2.0",
   "engines": {
