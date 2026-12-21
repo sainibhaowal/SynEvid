@@ -15,4 +15,4 @@ thiserror = { workspace = true }
 # rejects that grammar before parsing; keep this adapter on the ABI-15 runtime
 # while the other adapters remain on the workspace's 0.24 line.
 tree-sitter = "0.27.0"
-tree-sitter-c-sharp = "0.24.0"
+tree-sitter-c-sharp = "0.25.0"
