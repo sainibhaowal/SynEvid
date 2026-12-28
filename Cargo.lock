@@ -161,7 +161,7 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "autopsy-adapter-api"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -171,7 +171,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-adapter-c"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-adapter-api",
  "autopsy-domain",
@@ -184,7 +184,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-adapter-cpp"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-adapter-api",
  "autopsy-domain",
@@ -197,7 +197,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-adapter-csharp"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-adapter-api",
  "autopsy-domain",
@@ -211,7 +211,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-adapter-go"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-adapter-api",
  "autopsy-domain",
@@ -224,7 +224,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-adapter-java"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-adapter-api",
  "autopsy-domain",
@@ -238,7 +238,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-adapter-python"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-adapter-api",
  "autopsy-domain",
@@ -251,7 +251,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-adapter-rust"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-adapter-api",
  "autopsy-domain",
@@ -264,7 +264,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-adapter-typescript"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-adapter-api",
  "autopsy-domain",
@@ -279,7 +279,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-behavior-research"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -289,7 +289,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-catalog"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -302,7 +302,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-cli"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-adapter-api",
  "autopsy-adapter-c",
@@ -351,7 +351,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-contracts"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -362,7 +362,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-contracts-distributed"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -423,7 +423,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-diff"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-domain",
  "autopsy-graph",
@@ -435,7 +435,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-domain"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "blake3",
  "serde",
@@ -461,7 +461,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-evidence"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -472,7 +472,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-git-engine"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-adapter-api",
  "autopsy-adapter-c",
@@ -501,7 +501,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-graph"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -513,7 +513,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-graph-layout"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-plugin-api",
  "blake3",
@@ -524,7 +524,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-hidden-coupling"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -535,7 +535,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-impact"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-domain",
  "autopsy-graph",
@@ -548,7 +548,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-incidents"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -559,7 +559,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-invariants"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-contracts",
  "autopsy-diff",
@@ -576,7 +576,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-mining"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-domain",
  "autopsy-temporal",
@@ -589,7 +589,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-plugin-api"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-adapter-api",
  "autopsy-domain",
@@ -615,7 +615,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-repo"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -629,7 +629,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-report"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-diff",
  "autopsy-domain",
@@ -643,7 +643,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-schema-registry"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -654,7 +654,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-storage"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-domain",
  "autopsy-evidence",
@@ -667,7 +667,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-symbols"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -677,7 +677,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-telemetry"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -688,7 +688,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-temporal"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -703,7 +703,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-test-impact"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -714,7 +714,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-wasm-plugin"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-domain",
  "autopsy-plugin-api",
@@ -726,7 +726,7 @@ dependencies = [
 
 [[package]]
 name = "autopsy-workspace-registry"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-domain",
  "blake3",
@@ -2594,9 +2594,9 @@ dependencies = [
 
 [[package]]
 name = "notify"
-version = "9.0.0"
+version = "9.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5482d5bd11b91a337521980e5d52fe115bdccfb4c217099daaf0abd69159dc4e"
+checksum = "e881f5cf1b314c98756a76a7e169f7108228ab74654c749b1c7bcf9127ce257f"
 dependencies = [
  "bitflags",
  "inotify",
@@ -2608,7 +2608,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-services",
  "walkdir",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
  "xxhash-rust",
 ]
 
@@ -4125,7 +4125,7 @@ dependencies = [
 
 [[package]]
 name = "synevid-lsp"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-cli",
  "autopsy-domain",
@@ -4135,7 +4135,7 @@ dependencies = [
 
 [[package]]
 name = "synevid-ui"
-version = "0.7.8"
+version = "0.8.1"
 dependencies = [
  "autopsy-cli",
  "autopsy-diff",
@@ -4452,18 +4452,18 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.21"
+version = "2.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
+checksum = "c21300cb2a837045128c2d4c73955e9e85128ad08d789c1b41c24ee1b116d8d6"
 dependencies = [
  "thiserror-impl",
 ]
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.21"
+version = "2.0.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
+checksum = "a34eeede7ab47a68da2c8682932c532f95f05d48040854615b1abea0beb3f2a1"
 dependencies = [
  "proc-macro2",
  "quote",
@@ -4540,19 +4540,18 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "tokio"
-version = "1.54.2"
+version = "1.55.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
+checksum = "ecb21a858e7bdbe77dd1bc4a733743458aa1264d26f127ee7de297c57de2af1e"
 dependencies = [
  "bytes",
  "libc",
  "mio",
- "parking_lot 0.12.5",
  "pin-project-lite",
  "signal-hook-registry",
  "socket2",
  "tokio-macros",
- "windows-sys 0.61.2",
+ "windows-link 0.101.0",
 ]
 
 [[package]]
@@ -4848,9 +4847,9 @@ dependencies = [
 
 [[package]]
 name = "tree-sitter-c-sharp"
-version = "0.24.0"
+version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "54b3cdb7aeae9018e60908aa18937708de29338c83ecf3701de534b23d365c30"
+checksum = "08c32d24994e063f731000657d74dec6910ee6b1bcffa5db3c8f5deba97e3830"
 dependencies = [
  "cc",
  "tree-sitter-language",
@@ -5053,9 +5052,9 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 
 [[package]]
 name = "uuid"
-version = "1.29.3"
+version = "1.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
+checksum = "22fba122fa19a06b197404c06a270ca3f71336b6be37e3caacbb1f8060bd844b"
 dependencies = [
  "getrandom 0.4.4",
  "js-sys",
